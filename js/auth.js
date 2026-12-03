@@ -12,6 +12,7 @@
     kho: "Kho",
     sale: "Sale",
     truong_rd: "Trưởng team R&D",
+    rd: "Nhân viên R&D",
   };
   // Màn nào của bảng điều hành mỗi vai trò được xem.
   const VIEWS = {
@@ -27,6 +28,8 @@
     sale: ["tongquan", "nhansu", "donhang", "sanpham"],
     // Trưởng team R&D: nghiên cứu sản phẩm, chọn ngách hàng. KPI chỉ xem bản R&D; sửa nhóm sản phẩm ở Quản trị.
     truong_rd: ["sanpham", "kpi", "tonkho", "canhbao"],
+    // Nhân viên R&D: xem sản phẩm của dự án, KPI R&D của chính mình (database chỉ trả số của người đó).
+    rd: ["sanpham", "kpi"],
   };
 
   // Phạm vi xem: quyết định tài khoản thấy đơn nào.
@@ -36,7 +39,7 @@
     team: "Team được gán",
     self: "Chỉ của mình",
   };
-  const DEFAULT_SCOPE = { admin: "all", lanh_dao: "all", ke_toan: "all", quan_ly: "project", van_don: "project", kho: "project", truong_team: "team", marketing: "self", sale: "self", truong_rd: "all" };
+  const DEFAULT_SCOPE = { admin: "all", lanh_dao: "all", ke_toan: "all", quan_ly: "project", van_don: "project", kho: "project", truong_team: "team", marketing: "self", sale: "self", truong_rd: "all", rd: "project" };
 
   // Tab nào của trang Quản trị mỗi vai trò được vào.
   const ADMIN_TABS = {
