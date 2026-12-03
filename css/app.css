@@ -1240,3 +1240,12 @@ dialog.fbdlg{width:min(620px,calc(100vw - 32px))}
 .aclist .acit span{display:block;font-size:12.5px;color:var(--ink-2)}
 .aclist .acit:hover,.aclist .acit.on{background:var(--accent-soft)}
 .aclist .acempty{padding:10px;font-size:13px;color:var(--muted)}
+/* Ô chọn có ô tìm kiếm (shell.js, select từ 12 lựa chọn) */
+.sspop{position:fixed;z-index:70;display:flex;flex-direction:column;background:var(--panel);border:1px solid var(--line);border-radius:10px;box-shadow:var(--shadow-2);padding:6px;overflow:hidden}
+.sspop .ssq{flex:0 0 auto;width:100%;height:34px;min-height:34px;margin-bottom:6px}
+.sspop .sslist{overflow:auto;min-height:0;flex:1}
+.sspop .ssit{display:flex;justify-content:space-between;align-items:baseline;gap:10px;padding:7px 10px;border-radius:7px;cursor:pointer;font-size:13.5px;color:var(--ink)}
+.sspop .ssit small{color:var(--muted);font-size:12px;white-space:nowrap}
+.sspop .ssit.sel span{font-weight:650}.sspop .ssit.sel span::after{content:" ✓";color:var(--accent)}
+.sspop .ssit:hover,.sspop .ssit.on{background:var(--accent-soft)}
+.sspop .ssempty{padding:10px;color:var(--muted);font-size:13px}

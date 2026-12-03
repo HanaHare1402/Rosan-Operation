@@ -461,5 +461,61 @@
   window.addEventListener("scroll", followTip, true);
   window.addEventListener("resize", followTip);
 
+  // ---------- ô chọn có ô tìm kiếm ----------
+  // Mọi <select> từ 12 lựa chọn trở lên (trừ data-nosearch): bấm hoặc gõ chữ thì mở khung có ô tìm, lọc theo tên
+  // (không phân biệt dấu, khớp ở bất kỳ đâu, kể cả tên nhóm như team). Chọn xong đặt giá trị và báo "change" như chọn thường.
+  const SS_MIN = 12;
+  const fold = (v) => String(v || "").normalize("NFD").replace(/[̀-ͯ]/g, "").replace(/đ/g, "d").replace(/Đ/g, "D").toLowerCase();
+  let ss = null; // { sel, pop, items, at }
+  const ssOk = (el) => el && el.tagName === "SELECT" && !el.disabled && !el.multiple && !el.hasAttribute("data-nosearch") && el.options.length >= SS_MIN;
+  function ssClose(back) { if (!ss) return; const sel = ss.sel; ss.pop.remove(); ss = null; if (back && sel.isConnected) sel.focus(); }
+  function ssPos() {
+    if (!ss) return; if (!ss.sel.isConnected) return ssClose();
+    const r = ss.sel.getBoundingClientRect(), w = Math.min(Math.max(r.width, 280), window.innerWidth - 16), p = ss.pop;
+    p.style.left = Math.max(8, Math.min(r.left, window.innerWidth - w - 8)) + "px"; p.style.width = w + "px";
+    const below = window.innerHeight - r.bottom - 12, above = r.top - 12;
+    if (below < 220 && above > below) { p.style.top = ""; p.style.bottom = (window.innerHeight - r.top + 4) + "px"; p.style.maxHeight = Math.min(420, above) + "px"; }
+    else { p.style.bottom = ""; p.style.top = (r.bottom + 4) + "px"; p.style.maxHeight = Math.max(200, Math.min(420, below)) + "px"; }
+  }
+  function ssList(q) {
+    const f = fold(q).trim(), list = ss.pop.querySelector(".sslist");
+    ss.items = [...ss.sel.options].filter((o) => !o.disabled && !o.hidden).map((o) => ({ o, g: o.parentElement.tagName === "OPTGROUP" ? o.parentElement.label : "" }))
+      .filter((x) => !f || f.split(/\s+/).every((w) => fold(x.o.text + " " + x.g).includes(w)));
+    ss.at = Math.max(0, ss.items.findIndex((x) => x.o.selected && f === "")); if (f && ss.items.length) ss.at = 0;
+    list.innerHTML = ss.items.map((x, i) => `<div class="ssit${x.o.selected ? " sel" : ""}${i === ss.at ? " on" : ""}" role="option" id="ss${i}" data-ssi="${i}" aria-selected="${x.o.selected}"><span>${esc(x.o.text)}</span>${x.g ? `<small>${esc(x.g)}</small>` : ""}</div>`).join("")
+      || `<div class="ssempty">Không thấy “${esc(q)}”.</div>`;
+    const on = list.querySelector(".on"); if (on) on.scrollIntoView({ block: "nearest" });
+  }
+  function ssOpen(sel, q) {
+    ssClose();
+    const pop = document.createElement("div"); pop.className = "sspop";
+    pop.innerHTML = `<input class="ssq" type="search" autocomplete="off" placeholder="Gõ để tìm…" aria-label="Tìm trong danh sách" role="combobox" aria-expanded="true" aria-controls="sslist"><div class="sslist" id="sslist" role="listbox"></div>`;
+    document.body.appendChild(pop); ss = { sel, pop, items: [], at: 0 };
+    const inp = pop.querySelector(".ssq"); inp.value = q || ""; ssList(inp.value); ssPos(); inp.focus();
+    inp.addEventListener("input", () => ssList(inp.value));
+  }
+  function ssPick(i) {
+    const x = ss && ss.items[i]; if (!x) return; const sel = ss.sel;
+    ssClose(true); if (sel.value !== x.o.value) { sel.value = x.o.value; sel.dispatchEvent(new Event("input", { bubbles: true })); sel.dispatchEvent(new Event("change", { bubbles: true })); }
+  }
+  function ssMove(d) { if (!ss || !ss.items.length) return; ss.at = (ss.at + d + ss.items.length) % ss.items.length; ss.pop.querySelectorAll(".ssit").forEach((el, i) => el.classList.toggle("on", i === ss.at)); const el = ss.pop.querySelector(".ssit.on"); if (el) { el.scrollIntoView({ block: "nearest" }); ss.pop.querySelector(".ssq").setAttribute("aria-activedescendant", el.id); } }
+  document.addEventListener("mousedown", (e) => {
+    const it = e.target.closest && e.target.closest(".sspop .ssit"); if (it) { e.preventDefault(); ssPick(+it.dataset.ssi); return; }
+    if (ss && !e.target.closest(".sspop")) ssClose();
+    const sel = e.target.closest && e.target.closest("select"); if (ssOk(sel) && e.button === 0) { e.preventDefault(); sel.focus(); ssOpen(sel, ""); }
+  }, true);
+  document.addEventListener("keydown", (e) => {
+    if (ss && e.target.classList && e.target.classList.contains("ssq")) {
+      if (e.key === "ArrowDown") { e.preventDefault(); ssMove(1); } else if (e.key === "ArrowUp") { e.preventDefault(); ssMove(-1); }
+      else if (e.key === "Enter") { e.preventDefault(); ssPick(ss.at); } else if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); ssClose(true); } else if (e.key === "Tab") ssClose();
+      return;
+    }
+    const sel = e.target; if (!ssOk(sel) || e.ctrlKey || e.metaKey) return;
+    if (e.key === "Enter" || e.key === " " || (e.key === "ArrowDown" && e.altKey) || e.key === "F4") { e.preventDefault(); ssOpen(sel, ""); }
+    else if (e.key.length === 1 && !e.altKey) { e.preventDefault(); ssOpen(sel, e.key); }
+  }, true);
+  window.addEventListener("scroll", (e) => { if (ss && !(e.target.closest && e.target.closest(".sspop"))) ssPos(); }, true);
+  window.addEventListener("resize", () => ssPos());
+
   window.Shell = { render, icon, badge, empty, toast, fixHeads, online: ONLINE, signedImages: signed, FB_CAT, FB_ST };
 })();
