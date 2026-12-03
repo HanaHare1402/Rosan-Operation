@@ -11,6 +11,7 @@
     van_don: "Vận đơn",
     kho: "Kho",
     sale: "Sale",
+    truong_rd: "Trưởng team R&D",
   };
   // Màn nào của bảng điều hành mỗi vai trò được xem.
   const VIEWS = {
@@ -24,6 +25,8 @@
     van_don: ["donhang", "canhbao"],
     kho: ["sanpham", "tonkho", "donhang", "canhbao"],
     sale: ["tongquan", "nhansu", "donhang", "sanpham"],
+    // Trưởng team R&D: nghiên cứu sản phẩm, chọn ngách hàng. KPI chỉ xem bản R&D; sửa nhóm sản phẩm ở Quản trị.
+    truong_rd: ["sanpham", "kpi", "tonkho", "canhbao"],
   };
 
   // Phạm vi xem: quyết định tài khoản thấy đơn nào.
@@ -33,14 +36,14 @@
     team: "Team được gán",
     self: "Chỉ của mình",
   };
-  const DEFAULT_SCOPE = { admin: "all", lanh_dao: "all", ke_toan: "all", quan_ly: "project", van_don: "project", kho: "project", truong_team: "team", marketing: "self", sale: "self" };
+  const DEFAULT_SCOPE = { admin: "all", lanh_dao: "all", ke_toan: "all", quan_ly: "project", van_don: "project", kho: "project", truong_team: "team", marketing: "self", sale: "self", truong_rd: "all" };
 
   // Tab nào của trang Quản trị mỗi vai trò được vào.
   const ADMIN_TABS = {
     danhmuc: ["admin", "quan_ly"],
     chuakhaibao: ["admin", "quan_ly"],
     giavon: ["admin", "quan_ly", "ke_toan"],
-    nhomsp: ["admin", "quan_ly", "ke_toan"],
+    nhomsp: ["admin", "quan_ly", "ke_toan", "truong_rd"],
     pos: ["admin"],
     taikhoan: ["admin"],
     nhatky: ["admin"],
