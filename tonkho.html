@@ -61,11 +61,13 @@
 
   const CAN_WRITE = ["admin", "quan_ly", "ke_toan", "kho"].includes(ME.role);
   const CAN_CFG = ["admin", "quan_ly"].includes(ME.role);
+  let NT = null;
   let posPull = { busy: false, msg: "", cls: "" }; // trạng thái nút "Lấy phiếu nhập từ POS"
   const SEE_COST = ["admin", "lanh_dao", "quan_ly", "ke_toan"].includes(ME.role);
 
   // Định nghĩa cho nút (?) và trạng thái.
   const DEF = {
+    tn: "Tổng nhập = tổng số lượng của mọi phiếu nhập kho từ trước tới nay (phiếu lấy từ POS và phiếu nhập tay trên web), giống cột Tổng nhập trên POS. Dòng “tính vào tồn” là phần nhập từ ngày kiểm kho gần nhất, chỉ phần này được cộng vào tồn thực tế (phần nhập trước đó coi như đã nằm trong số kiểm kho).",
     av: "Có thể bán = tồn thực tế − chờ gửi. Chờ gửi là hàng của các đơn đã lên nhưng chưa gửi đi (mới, đã xác nhận, đang đóng gói, chờ lấy hàng…), không tính đơn huỷ. Số âm nghĩa là đã nhận đơn nhiều hơn số hàng đang có.",
     on: "Tồn thực tế = hàng đang nằm trong kho = số kiểm kho gần nhất + nhập kho ± chuyển kho ± điều chỉnh − hàng đã gửi đi + hàng hoàn về, tính từ ngày kiểm kho. Đơn trừ kho lúc chuyển sang “Đã gửi hàng”.",
     avg: "Bán trung bình mỗi ngày = số lượng đã gửi đi trong 30 ngày gần nhất ÷ 30.",
@@ -93,12 +95,13 @@
   async function fetchAll(mk) { let out = []; for (let i = 0; ; i += 1000) { const r = await mk().range(i, i + 999); if (r.error) return r; out = out.concat(r.data || []); if (!r.data || r.data.length < 1000) return { data: out }; } }
   async function loadAll() {
     loading = true; err = ""; paint();
-    const [w, r, c, mv, pw] = await Promise.all([
+    const [w, r, c, mv, pw, nt] = await Promise.all([
       sb.from("warehouses").select("*").order("sort").order("name"),
       sb.rpc("stock_report_all"),
       fetchAll(() => sb.from("stock_counts").select("wh_id,as_of,qty,created_by_name,created_at").order("as_of", { ascending: false }).order("id")),
       sb.from("stock_moves").select("*").order("created_at", { ascending: false }).limit(300),
       sb.rpc("stock_pos_warehouses"),
+      sb.rpc("stock_nhap_totals_all"),
     ]);
     loading = false;
     const e = [w, r, c, mv].find((x) => x.error);
@@ -106,6 +109,8 @@
     WH = w.data || []; COUNTS = c.data || []; MOVES = mv.data || []; POSWH = pw.error ? [] : (pw.data || []);
     R = (r.data || []).map((x) => ({ wh: x.wh_id, pk: x.product_key, code: x.code, name: x.name, as_of: x.as_of, base: +x.base, nhap: +x.nhap, chuyen: +x.chuyen, dc: +x.dieu_chinh, ban: +x.ban, hoan: +x.hoan,
       on: x.on_hand == null ? null : +x.on_hand, pend: +x.cho_gui || 0, s30: +x.sold_30d, last: x.last_sale, cost: x.unit_cost == null ? null : +x.unit_cost }));
+    // Tổng nhập từ trước tới nay theo kho × mã (null = database chưa có hàm, ẩn cột).
+    NT = nt.error ? null : new Map((nt.data || []).map((x) => [x.wh_id + "|" + x.product_key, +x.total || 0]));
     if (S.wh !== "all" && !WH.some((x) => x.id === S.wh)) S.wh = "all";
     R.forEach((x) => { if (x.code && !KNOWN.has(x.pk)) KNOWN.set(x.pk, { code: x.code, name: x.name || "" }); });
     fillDatalist();
@@ -126,7 +131,8 @@
     const m = new Map();
     R.filter((r) => wh === "all" || r.wh === wh).forEach((r) => {
       let a = m.get(r.pk);
-      if (!a) m.set(r.pk, a = { pk: r.pk, code: r.code, name: r.name, on: null, pend: 0, s30: 0, cost: r.cost, last: null, whs: [] });
+      if (!a) m.set(r.pk, a = { pk: r.pk, code: r.code, name: r.name, on: null, pend: 0, s30: 0, cost: r.cost, last: null, whs: [], tn: 0, nin: 0 });
+      a.tn += (NT && NT.get(r.wh + "|" + r.pk)) || 0; a.nin += r.nhap || 0;
       if (r.on != null) { a.on = (a.on || 0) + r.on; a.pend += r.pend; }
       a.s30 += r.s30; if (r.last && (!a.last || r.last > a.last)) a.last = r.last;
       if (a.cost == null) a.cost = r.cost; if (!a.name && r.name) a.name = r.name; a.whs.push(r);
@@ -220,17 +226,18 @@
     const gauge = (a) => a.av == null ? "" : `<span class="cvbar" aria-hidden="true"><i style="width:${(a.cover === Infinity ? (a.av > 0 ? 100 : 0) : Math.max(0, Math.min(1, a.cover / 30)) * 100).toFixed(1)}%;background:${STC[a.st]}"></i></span>`;
     const body = pg.map((a) => `<tr data-pk="${esc(a.pk)}" tabindex="0" class="${a.st === "het" ? "lossrow" : ""}" title="Bấm để xem chi tiết">
         <td class="l"><div class="pcell"><span class="pav" style="--gc:${STC[a.st]}" aria-hidden="true">${esc(ini(a.name || a.code))}</span><div><div class="pn">${esc(a.name || a.code)}</div><div class="sub2"><span class="mono">${esc(a.code)}</span><span class="monly"> · ${stPill(a.st)}${a.av != null ? ` · có thể bán <b class="${a.av < 0 ? "neg" : ""}">${Q(a.av)}</b>` : ""}</span></div></div></div></td>
+        ${NT ? `<td>${a.tn ? Q(a.tn) : '<span class="muted">0</span>'}${a.tn && Math.abs(a.tn - a.nin) >= 0.5 ? `<div class="sub2">tính vào tồn ${Q(a.nin)}</div>` : ""}</td>` : ""}
         <td>${onTxt(a.on)}${whCell(a)}</td>
         <td>${avTxt(a.av)}${avBar(a)}${a.pend ? `<div class="sub2">chờ gửi ${Q(a.pend)}</div>` : ""}</td>
         <td>${coverTxt(a)}${gauge(a)}<div class="sub2">${a.s30 ? "bán TB " + Q(Math.round(a.avg * 10) / 10) + " / ngày" : "30 ngày chưa bán"}</div></td>
         ${SEE_COST ? `<td>${a.cost == null ? (a.on > 0 ? '<span class="muted" title="Chưa có giá vốn">chưa có giá vốn</span>' : "–") : M(a.value)}</td>` : ""}
         <td class="l">${stPill(a.st)}</td></tr>`).join("");
-    const head = `<tr><th class="l">Sản phẩm</th><th>Tồn thực tế ${tip(DEF.on)}</th><th>Có thể bán ${tip(DEF.av)}</th><th><button type="button" class="thbtn" data-sortcover aria-pressed="${S.sortCover}" title="Sắp xếp theo số ngày đủ bán">Đủ bán${S.sortCover ? " ↑" : ""}</button> ${tip(DEF.cover)}</th>${SEE_COST ? `<th>Giá trị tồn ${tip(DEF.value)}</th>` : ""}<th class="l">Trạng thái ${tip(DEF.st)}</th></tr>`;
+    const head = `<tr><th class="l">Sản phẩm</th>${NT ? `<th>Tổng nhập ${tip(DEF.tn)}</th>` : ""}<th>Tồn thực tế ${tip(DEF.on)}</th><th>Có thể bán ${tip(DEF.av)}</th><th><button type="button" class="thbtn" data-sortcover aria-pressed="${S.sortCover}" title="Sắp xếp theo số ngày đủ bán">Đủ bán${S.sortCover ? " ↑" : ""}</button> ${tip(DEF.cover)}</th>${SEE_COST ? `<th>Giá trị tồn ${tip(DEF.value)}</th>` : ""}<th class="l">Trạng thái ${tip(DEF.st)}</th></tr>`;
     return `${cards}${attnCard}
       <div class="card c-blue"><div class="cardhead"><div><h2>Tồn theo sản phẩm${S.wh === "all" ? "" : " · " + esc(whName(S.wh))}</h2></div>
         <input type="search" id="stq" placeholder="Tìm mã hoặc tên sản phẩm" value="${esc(S.q)}" aria-label="Tìm sản phẩm" style="max-width:260px"></div>
         <div class="stchips" role="group" aria-label="Lọc theo trạng thái">${chips}</div>
-        <p class="hint keep" style="margin:0 0 10px">${N(rows.length)} sản phẩm · bấm một dòng để xem chi tiết từng kho và phiếu gần đây.</p>
+        <p class="hint keep" style="margin:0 0 10px">${N(rows.length)} sản phẩm${NT ? ` · tổng nhập ${Q(rows.reduce((t, a) => t + a.tn, 0))}` : ""} · bấm một dòng để xem chi tiết từng kho và phiếu gần đây.</p>
         ${rows.length ? `<div class="tw"><table class="stktab"><thead>${head}</thead><tbody>${body}</tbody></table></div>${pager(rows.length)}` : Shell.empty("inbox", S.q || S.st !== "all" ? "Không có sản phẩm khớp" : "Chưa có số tồn", S.q || S.st !== "all" ? "Thử bỏ lọc hoặc đổi từ khoá." : "Nhập số kiểm kho để bắt đầu theo dõi tồn.", "")}
       </div>`;
   }
