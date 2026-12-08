@@ -729,7 +729,7 @@
       <td class="l mono">${s.api_key_hint ? "••••" + esc(s.api_key_hint) : '<span class="pill p-warn">Chưa có</span>'}</td>
       <td class="l">${progressCell(s)}</td>
       <td class="actions"><button class="lnk" data-act="sync">Đồng bộ</button><button class="lnk" data-act="test">Thử kết nối</button>
-        <details class="more"><summary aria-label="Thao tác khác">⋯</summary><div class="menu"><button data-act="editshop">Sửa shop</button><button data-act="key">Đặt API key</button><button data-act="sample">Xem đơn mẫu</button><button data-act="reset">Kéo lại từ mốc</button></div></details></td></tr>`).join("") || `<tr><td colspan="6">${Shell.empty("plug", "Chưa có shop nào", "Bấm “+ Thêm shop”, điền Shop ID trên POS, rồi đặt API key.")}</td></tr>`;
+        <details class="more"><summary aria-label="Thao tác khác">⋯</summary><div class="menu"><button data-act="editshop">Sửa shop</button><button data-act="key">Đặt API key</button><button data-act="sample">Xem đơn mẫu</button><button data-act="probe_stock">Xem phiếu nhập kho mẫu</button><button data-act="reset">Kéo lại từ mốc</button></div></details></td></tr>`).join("") || `<tr><td colspan="6">${Shell.empty("plug", "Chưa có shop nào", "Bấm “+ Thêm shop”, điền Shop ID trên POS, rồi đặt API key.")}</td></tr>`;
     const cur = $("#kfShop").value;
     $("#kfShop").innerHTML = shops.map((s) => `<option value="${esc(s.id)}" ${s.id === cur ? "selected" : ""}>${esc(s.name)}${s.api_key_hint ? " (đã có key)" : ""}</option>`).join("");
     schedulePoll();
@@ -782,6 +782,18 @@
     if (act === "key") { openKey(id); return; }
     if (act === "sync") return runSync({ action: "sync", shop: id }, "Đang đồng bộ " + esc(s.name));
     if (act === "reset") { if (!confirm(`Kéo lại toàn bộ đơn của ${s.name} từ mốc đồng bộ? Trang sẽ tự chạy nhiều lượt cho tới khi xong, có thanh tiến độ.`)) return; return runSync({ action: "sync", shop: id, reset: true }, "Đang kéo lại " + esc(s.name)); }
+    // Dò dữ liệu kho trên POS (phiếu nhập, kiểm kho, chuyển kho, tồn): chỉ đọc, để người phát triển viết phần tự kéo nhập kho.
+    if (act === "probe_stock") {
+      say($("#shopsMsg"), "Đang hỏi POS về phiếu nhập kho của " + esc(s.name) + "…", "muted");
+      try {
+        const r = await Auth.callFn("pos", { action: "probe_stock", shop: id }); say($("#shopsMsg"), "", "");
+        const txt = JSON.stringify(r.probe, null, 2);
+        showOut("Dữ liệu kho trên POS · " + s.name, `<p class="hint">Mẫu dữ liệu kho POS trả về (phiếu nhập, kiểm kho, chuyển kho, tồn). Web chưa ghi gì cả. Bấm “Sao chép” rồi dán gửi cho người phát triển để làm phần tự kéo phiếu nhập kho.</p>
+          <div class="formrow"><button class="btn sm" type="button" id="probeCopy">Sao chép</button><span class="fmsg" id="probeMsg"></span></div><pre class="raw" id="probeRaw">${esc(txt)}</pre>`);
+        $("#probeCopy").onclick = async () => { try { await navigator.clipboard.writeText(txt); say($("#probeMsg"), "Đã sao chép.", "pos"); } catch (e) { say($("#probeMsg"), "Không sao chép được, hãy bôi đen khung dưới rồi Ctrl + C.", "neg"); } };
+      } catch (err) { say($("#shopsMsg"), "Chưa hỏi được POS: " + esc(err.message), "neg"); }
+      return;
+    }
     say($("#shopsMsg"), (act === "test" ? "Đang thử kết nối " : "Đang lấy đơn mẫu của ") + esc(s.name) + "…", "muted");
     try {
       const r = await Auth.callFn("pos", { action: act, shop: id });
