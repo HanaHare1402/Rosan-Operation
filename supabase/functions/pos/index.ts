@@ -292,6 +292,37 @@ async function handle(req: Request): Promise<Response> {
       });
     }
 
+    // Dò xem POS trả phiếu nhập kho / kiểm kho / chuyển kho / tồn theo kho thế nào (để viết phần kéo nhập kho cho đúng).
+    // Chỉ đọc: gọi vài đường dẫn có thể có, trả về tên các trường và một bản ghi mẫu đã cắt gọn.
+    if (body.action === "probe_stock") {
+      if (!isAdmin) return json({ error: "Chỉ admin" }, 403);
+      const { data: shop } = await sb.from("pos_shops").select("*").eq("id", body.shop).maybeSingle();
+      if (!shop) return json({ error: "Không tìm thấy shop" }, 404);
+      if (!shop.pos_shop_id) return json({ error: "Chưa điền Shop ID POS" }, 400);
+      const { data: key } = await sb.rpc("internal_get_pos_key", { p_shop: shop.id });
+      if (!key) return json({ error: "Shop chưa có API key" }, 400);
+      const base = `/shops/${encodeURIComponent(shop.pos_shop_id)}`;
+      // Cắt gọn: chuỗi dài, mảng chỉ giữ 2 phần tử đầu, sâu tối đa 5 tầng.
+      const trim = (v: any, d = 0): any => {
+        if (v == null || typeof v === "number" || typeof v === "boolean") return v;
+        if (typeof v === "string") return v.length > 80 ? v.slice(0, 80) + "…" : v;
+        if (d >= 5) return Array.isArray(v) ? `[${v.length} phần tử]` : "{…}";
+        if (Array.isArray(v)) return v.slice(0, 2).map((x) => trim(x, d + 1)).concat(v.length > 2 ? [`… còn ${v.length - 2} phần tử`] : []);
+        return Object.fromEntries(Object.entries(v).slice(0, 60).map(([k, x]) => [k, trim(x, d + 1)]));
+      };
+      const paths = ["/purchases", "/purchase_orders", "/stocktakings", "/transfers", "/inventory_histories", "/products/variations", "/warehouses"];
+      const out: Record<string, unknown> = {};
+      await Promise.all(paths.map(async (p) => {
+        try {
+          const r = await posGet(base + p, key, { page_number: 1, page_size: 2 });
+          const list = Array.isArray(r.data) ? r.data : Array.isArray(r) ? r : null;
+          out[p] = { ok: true, keys: Object.keys(r), total: r.total_entries ?? r.total ?? null, total_pages: r.total_pages ?? null,
+            count: list ? list.length : null, first: list ? trim(list[0] ?? null) : trim(r) };
+        } catch (e) { out[p] = { ok: false, error: String((e as Error).message || e).slice(0, 300) }; }
+      }));
+      return json({ ok: true, shop: shop.name, probe: out });
+    }
+
     if (body.action === "sync") {
       if (trigger !== "cron" && !["admin", "quan_ly"].includes(role || "")) return json({ error: "Chỉ admin hoặc quản lý" }, 403);
       let q = sb.from("pos_shops").select("*").eq("active", true).not("api_key_secret_id", "is", null);
