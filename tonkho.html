@@ -3,14 +3,14 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'unsafe-inline' https://cdnjs.cloudflare.com https://cdn.jsdelivr.net https://challenges.cloudflare.com; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' data: https://fonts.gstatic.com; img-src 'self' data: blob: https://*.supabase.co; connect-src 'self' https://*.supabase.co wss://*.supabase.co https://challenges.cloudflare.com; frame-src https://challenges.cloudflare.com; object-src 'none'; base-uri 'self'; form-action 'self'; worker-src 'self' blob:">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'unsafe-inline' https://cdnjs.cloudflare.com https://cdn.jsdelivr.net https://challenges.cloudflare.com; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' data: https://fonts.gstatic.com; img-src 'self' data: blob: https://*.supabase.co https://*.pancake.vn; connect-src 'self' https://*.supabase.co wss://*.supabase.co https://challenges.cloudflare.com; frame-src https://challenges.cloudflare.com; object-src 'none'; base-uri 'self'; form-action 'self'; worker-src 'self' blob:">
 <meta name="referrer" content="strict-origin-when-cross-origin">
 <title>Tồn kho - Rosan</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Be+Vietnam+Pro:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap">
 <link rel="icon" type="image/png" href="img/favicon.png">
-<link rel="stylesheet" href="css/app.css?v=20261208c">
+<link rel="stylesheet" href="css/app.css?v=20261208d">
 </head>
 <body>
 <div class="app">
@@ -24,10 +24,10 @@
   </main>
 </div>
 <script defer src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
-<script src="config.js?v=20261208c"></script>
+<script src="config.js?v=20261208d"></script>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.109.0/dist/umd/supabase.js"></script>
-<script src="js/auth.js?v=20261208c"></script>
-<script src="js/shell.js?v=20261208c"></script>
+<script src="js/auth.js?v=20261208d"></script>
+<script src="js/shell.js?v=20261208d"></script>
 <script>
 (async function () {
   const ME = await Auth.requireAuth();
@@ -62,6 +62,8 @@
   const CAN_WRITE = ["admin", "quan_ly", "ke_toan", "kho"].includes(ME.role);
   const CAN_CFG = ["admin", "quan_ly"].includes(ME.role);
   let NT = null;
+  let IMG = {}; // ảnh sản phẩm từ POS: { mã hoặc tên viết thường: đường dẫn }
+  let imgPull = { busy: false, msg: "", cls: "" }; // trạng thái nút "Lấy ảnh từ POS"
   let posPull = { busy: false, msg: "", cls: "" }; // trạng thái nút "Lấy phiếu nhập từ POS"
   const SEE_COST = ["admin", "lanh_dao", "quan_ly", "ke_toan"].includes(ME.role);
 
@@ -96,13 +98,14 @@
   async function fetchAll(mk) { let out = []; for (let i = 0; ; i += 1000) { const r = await mk().range(i, i + 999); if (r.error) return r; out = out.concat(r.data || []); if (!r.data || r.data.length < 1000) return { data: out }; } }
   async function loadAll() {
     loading = true; err = ""; paint();
-    const [w, r, c, mv, pw, nt] = await Promise.all([
+    const [w, r, c, mv, pw, nt, im] = await Promise.all([
       sb.from("warehouses").select("*").order("sort").order("name"),
       sb.rpc("stock_report_all"),
       fetchAll(() => sb.from("stock_counts").select("wh_id,as_of,qty,created_by_name,created_at").order("as_of", { ascending: false }).order("id")),
       sb.from("stock_moves").select("*").order("created_at", { ascending: false }).limit(300),
       sb.rpc("stock_pos_warehouses"),
       sb.rpc("stock_nhap_totals_all"),
+      sb.rpc("product_images_all"),
     ]);
     loading = false;
     const e = [w, r, c, mv].find((x) => x.error);
@@ -111,6 +114,7 @@
     R = (r.data || []).map((x) => ({ wh: x.wh_id, pk: x.product_key, code: x.code, name: x.name, as_of: x.as_of, base: +x.base, nhap: +x.nhap, chuyen: +x.chuyen, dc: +x.dieu_chinh, ban: +x.ban, hoan: +x.hoan,
       on: x.on_hand == null ? null : +x.on_hand, pend: +x.cho_gui || 0, s30: +x.sold_30d, last: x.last_sale, cost: x.unit_cost == null ? null : +x.unit_cost }));
     // Tổng nhập từ trước tới nay theo kho × mã (null = database chưa có hàm, ẩn cột).
+    IMG = im && !im.error && im.data && typeof im.data === "object" ? im.data : {};
     NT = nt.error ? null : new Map((nt.data || []).map((x) => [x.wh_id + "|" + x.product_key, +x.total || 0]));
     if (S.wh !== "all" && !WH.some((x) => x.id === S.wh)) S.wh = "all";
     R.forEach((x) => { if (x.code && !KNOWN.has(x.pk)) KNOWN.set(x.pk, { code: x.code, name: x.name || "" }); });
@@ -162,6 +166,7 @@
     if (loading && !WH.length) return;
     const keepFocus = document.activeElement && document.activeElement.id, selStart = document.activeElement && document.activeElement.selectionStart;
     $("#view").innerHTML = ({ ton: vTon, phieu: vPhieu, kiem: vKiem, combo: vCombo, kho: vKho })[tab]();
+    fitTable();
     if (keepFocus) { const e = document.getElementById(keepFocus); if (e) { e.focus(); try { if (selStart != null) e.setSelectionRange(selStart, selStart); } catch (x) {} } }
   }
 
@@ -170,11 +175,11 @@
     if (S.detail) return vDetail(S.detail);
     const whs = activeWH(), unmapped = POSWH.filter((p) => !p.wh_id);
     const STC = { het: "var(--bad)", sap: "var(--warn)", lau: "var(--info)", on: "var(--good)", chua: "var(--faint)" };
-    // Chọn kho: một hàng nút gọn (Tất cả kho + từng kho). Bấm kho nào thì bảng bên dưới là sản phẩm và tồn của kho đó.
-    const whBtn = (id, name) => { const on = S.wh === id, none = id !== "all" && !asOf(id);
-      return `<button type="button" class="chip${on ? " on" : ""}" data-wh="${esc(id)}" aria-pressed="${on}">${esc(name)}${none ? ' <span class="muted">· chưa kiểm kho</span>' : ""}</button>`; };
+    // Chọn kho bằng ô sổ xuống (như POS): chọn kho nào thì bảng bên dưới là sản phẩm và tồn của kho đó.
+    const whOpt = (id, name) => `<option value="${esc(id)}" ${S.wh === id ? "selected" : ""}>${esc(name)}${id !== "all" && !asOf(id) ? " (chưa kiểm kho)" : ""}</option>`;
     const whMeta = S.wh === "all" ? `${N(whs.length)} kho${whs.some((w) => !asOf(w.id)) ? ` · ${N(whs.filter((w) => !asOf(w.id)).length)} kho chưa kiểm kho` : ""}` : asOf(S.wh) ? "Kiểm kho đầu ngày " + fmtD(asOf(S.wh)) : "";
-    const cards = `<div class="tools whpick"><span class="flabel">Kho</span><div class="chips" role="group" aria-label="Chọn kho">${whBtn("all", "Tất cả kho")}${whs.map((w) => whBtn(w.id, w.name)).join("")}</div>${whMeta ? `<span class="muted">${whMeta}</span>` : ""}</div>`;
+    const whSel = `<label class="whsel"><span class="flabel">Kho</span><select id="whSel" aria-label="Chọn kho">${whOpt("all", "Tất cả kho")}${whs.map((w) => whOpt(w.id, w.name)).join("")}</select></label>`;
+    const cards = `<div class="stkbar">${whSel}${whMeta ? `<span class="muted">${whMeta}</span>` : ""}</div>`;
     const all = products(S.wh);
     // Cần chú ý: đơn chưa biết trừ kho nào, mã đang bán quá.
     const over = all.filter((a) => a.av != null && a.av < 0);
@@ -198,12 +203,13 @@
     const n = Math.max(1, Math.ceil(rows.length / S.per)); if (S.page > n - 1) S.page = n - 1;
     const pg = rows.slice(S.page * S.per, (S.page + 1) * S.per);
     const ini = (t) => String(t || "?").replace(/[^\p{L}\p{N} ]/gu, " ").trim().split(/\s+/).slice(0, 2).map((w) => w[0]).join("").toUpperCase() || "?";
+    const thumb = (a) => { const u = imgOf(a); return `<span class="pimg" aria-hidden="true">${u ? `<img src="${esc(u)}" alt="" loading="lazy" referrerpolicy="no-referrer">` : esc(ini(a.name || a.code))}</span>`; };
     const whCell = (a) => S.wh === "all" && a.whs.length > 1 ? `<div class="sub2">${a.whs.filter((r) => r.on != null).map((r) => esc(whName(r.wh)) + " " + Q(r.on)).join(" · ")}</div>` : "";
     // Bảng kiểu POS: Mã SP · Tên · Tổng nhập · Có thể bán · Chờ gửi · Tổng tồn kho, dòng Tổng cố định ở cuối, dòng tóm tắt bên dưới.
     const neg = (v) => v == null ? '<span class="muted" title="Kho chưa kiểm kho">–</span>' : v < 0 ? `<span class="neg" title="Âm: đã xuất nhiều hơn số kiểm kho + nhập">${Shell.icon("alert", ' class="negic" aria-hidden="true"')} ${Q(v)}</span>` : Q(v);
     const body = pg.map((a) => `<tr data-pk="${esc(a.pk)}" tabindex="0" class="${a.st === "het" ? "lossrow" : ""}" title="Bấm để xem chi tiết">
         <td class="l mono codecell">${esc(a.code)}</td>
-        <td class="l"><div class="pn">${esc(a.name || a.code)}</div>${whCell(a)}<div class="sub2 monly">${stPill(a.st)}</div></td>
+        <td class="l"><div class="pcell">${thumb(a)}<div><div class="pn">${esc(a.name || a.code)}</div>${whCell(a)}<div class="sub2 monly">${stPill(a.st)}</div></div></div></td>
         ${NT ? `<td>${a.tn ? Q(a.tn) : '<span class="muted">0</span>'}${a.tn && Math.abs(a.tn - a.nin) >= 0.5 ? `<div class="sub2">tính vào tồn ${Q(a.nin)}</div>` : ""}</td>` : ""}
         <td>${neg(a.av)}</td>
         <td>${a.pend ? Q(a.pend) : '<span class="muted">0</span>'}</td>
@@ -216,14 +222,27 @@
     const sum = (f) => rows.reduce((t, a) => t + (f(a) || 0), 0), T = { tn: sum((a) => a.tn), av: sum((a) => a.av), pend: sum((a) => a.pend), on: sum((a) => a.on), value: sum((a) => a.value) };
     const foot = `<tr><td class="l" colspan="2"><b>Tổng</b> <span class="muted">${N(rows.length)} sản phẩm</span></td>${NT ? `<td><b>${Q(T.tn)}</b></td>` : ""}<td><b>${Q(T.av)}</b></td><td><b>${Q(T.pend)}</b></td><td><b>${Q(T.on)}</b></td>${SEE_COST ? `<td><b>${M(T.value)}</b></td>` : ""}<td></td></tr>`;
     const sumLine = `<p class="stksum" role="status">Số SP: <b>${N(rows.length)}</b> · Tổng có thể bán: <b>${Q(T.av)}</b> · Tổng tồn kho: <b>${Q(T.on)}</b>${SEE_COST ? ` · Giá trị tồn: <b>${M(T.value)}</b>` : ""}</p>`;
-    return `${cards}${attnCard}
-      <div class="card c-blue"><div class="cardhead"><div><h2>Tồn theo sản phẩm${S.wh === "all" ? "" : " · " + esc(whName(S.wh))}</h2></div>
-        <input type="search" id="stq" placeholder="Tìm mã hoặc tên sản phẩm" value="${esc(S.q)}" aria-label="Tìm sản phẩm" style="max-width:260px"></div>
+    return `<div class="stkbar">${whSel}
+        <input type="search" id="stq" placeholder="Tìm mã hoặc tên sản phẩm" value="${esc(S.q)}" aria-label="Tìm sản phẩm">
         <div class="stchips" role="group" aria-label="Lọc theo trạng thái">${chips}</div>
-        <p class="hint keep" style="margin:0 0 10px">Bấm tiêu đề cột để sắp xếp, bấm một dòng để xem chi tiết từng kho và phiếu gần đây.</p>
-        ${rows.length ? `<div class="tw stkscroll" tabindex="0" role="region" aria-label="Bảng tồn theo sản phẩm, cuộn được"><table class="stktab pos"><thead>${head}</thead><tbody>${body}</tbody><tfoot>${foot}</tfoot></table></div>${sumLine}${pager(rows.length)}` : Shell.empty("inbox", S.q || S.st !== "all" ? "Không có sản phẩm khớp" : "Chưa có số tồn", S.q || S.st !== "all" ? "Thử bỏ lọc hoặc đổi từ khoá." : "Nhập số kiểm kho để bắt đầu theo dõi tồn.", "")}
-      </div>`;
+        ${whMeta ? `<span class="muted">${whMeta}</span>` : ""}${CAN_WRITE && !Object.keys(IMG).length ? `<button type="button" class="btn ghost sm" id="imgPull" ${imgPull.busy ? "disabled" : ""} title="Lấy ảnh sản phẩm đang có trên POS về hiện ở bảng này. Sau đó web tự cập nhật ảnh mỗi 6 giờ.">${imgPull.busy ? '<span class="spinner"></span> Đang lấy ảnh…' : "Lấy ảnh từ POS"}</button>` : ""}</div>
+      ${imgPull.msg ? `<div class="msg ${imgPull.cls}" role="status">${imgPull.msg}</div>` : ""}${attnCard}
+      ${rows.length ? `<div class="tw stkscroll" id="stkScroll" tabindex="0" role="region" aria-label="Bảng tồn theo sản phẩm, cuộn được. Bấm tiêu đề cột để sắp xếp, bấm một dòng để xem chi tiết."><table class="stktab pos"><thead>${head}</thead><tbody>${body}</tbody><tfoot>${foot}</tfoot></table></div><div class="stkfoot">${sumLine}${pager(rows.length)}</div>` : `<div class="card">${Shell.empty("inbox", S.q || S.st !== "all" ? "Không có sản phẩm khớp" : "Chưa có số tồn", S.q || S.st !== "all" ? "Thử bỏ lọc hoặc đổi từ khoá." : "Nhập số kiểm kho để bắt đầu theo dõi tồn.", "")}</div>`}`;
   }
+  const imgOf = (a) => IMG[pk(a.code)] || IMG[pk(a.name)] || "";
+  // Một lớp cuộn: bảng tồn cao vừa khít phần còn lại của màn hình, trang không cuộn thêm.
+  function fitTable() {
+    const el = document.getElementById("stkScroll"); if (!el) return;
+    // Điện thoại: không cuộn trong khung, cả trang là một lớp cuộn.
+    if (window.innerWidth <= 600) { el.style.maxHeight = "none"; return; }
+    const foot = el.nextElementSibling, main = el.closest("main");
+    const below = (foot ? foot.offsetHeight + 8 : 0) + (main ? parseFloat(getComputedStyle(main).paddingBottom) || 0 : 0) + 2;
+    const top = el.getBoundingClientRect().top + window.scrollY;
+    el.style.maxHeight = Math.max(260, Math.floor(window.innerHeight - top - below)) + "px";
+  }
+  window.addEventListener("resize", fitTable);
+  // Ảnh từ POS không tải được thì hiện chữ viết tắt thay cho ô ảnh vỡ.
+  document.addEventListener("error", (e) => { const t = e.target; if (t && t.tagName === "IMG" && t.parentNode && t.parentNode.classList.contains("pimg")) { const b = t.parentNode, r = b.closest("tr"), n = r && r.querySelector(".pn"); b.textContent = n ? n.textContent.trim().split(/\s+/).slice(0, 2).map((w) => w[0]).join("").toUpperCase() : "?"; } }, true);
   function pager(total) {
     const n = Math.max(1, Math.ceil(total / S.per)), p = S.page, a = total ? p * S.per + 1 : 0, b = Math.min(total, (p + 1) * S.per);
     const btn = (to, label, aria, dis, cur) => `<button type="button" data-pgto="${to}" ${dis ? "disabled" : ""} aria-label="${aria}" title="${aria}" ${cur ? 'aria-current="page" class="on"' : ""}>${label}</button>`;
@@ -582,6 +601,15 @@
     if (e.target.closest("#mAdd")) { readForm(); form.lines.push({ code: "", name: "", qty: "" }); paint(); const c = document.querySelectorAll(".mCode"); c[c.length - 1].focus(); return; }
     const dl = e.target.closest("[data-delline]"); if (dl) { readForm(); form.lines.splice(+dl.dataset.delline, 1); return paint(); }
     if (e.target.closest("#mCancel")) { form = null; return paint(); }
+    if (e.target.closest("#imgPull")) {
+      imgPull = { busy: true, msg: "", cls: "muted" }; paint();
+      try {
+        const r = await Auth.callFn("pos", { action: "images" });
+        imgPull = { busy: false, cls: (r.errors || []).length ? "neg" : r.images ? "pos" : "warn",
+          msg: (r.images ? `Đã lấy ảnh của <b>${N(r.images)}</b> mã / tên sản phẩm từ POS.` : "POS chưa có ảnh sản phẩm nào để lấy.") + (r.partial ? " Chưa lấy hết vì nhiều sản phẩm, bấm lấy lần nữa." : "") + ((r.errors || []).length ? (/product_images|schema cache/i.test(r.errors.join(" ")) ? " Database chưa có bảng lưu ảnh: nhờ admin chạy file SQL 20261208030000_product_images.sql trên Supabase rồi bấm lại." : " Lỗi: " + esc(r.errors.join("; "))) : "") };
+      } catch (err) { imgPull = { busy: false, msg: "Chưa lấy được ảnh từ POS: " + esc(err.message) + ". Nếu vừa cập nhật web, nhờ admin chạy file SQL 20261208030000_product_images.sql trên Supabase.", cls: "neg" }; }
+      return loadAll();
+    }
     if (e.target.closest("#posPull")) {
       posPull = { busy: true, msg: "", cls: "muted" }; paint();
       try {
@@ -644,6 +672,7 @@
     if (form && e.target.closest(".mline")) { readForm(); document.querySelectorAll(".mline").forEach((r, i) => { const h = document.getElementById("mh" + i); if (h) h.innerHTML = lineHint(form.lines[i]); }); }
   });
   document.addEventListener("change", (e) => {
+    if (e.target.id === "whSel") { S.wh = e.target.value; store.set("stk_wh", S.wh); S.page = 0; S.st = "all"; return paint(); }
     if (e.target.id === "stper") { S.per = +e.target.value; S.page = 0; store.set("per_stk", String(S.per)); return paint(); }
     if (form && (e.target.id === "fWh" || e.target.id === "fTo")) { readForm(); return paint(); }
     if (e.target.id === "kWh" || e.target.id === "kDay" || e.target.name === "kEnd") { readKiem(); if (e.target.id === "kWh") kiem.rows = null; return paint(); }
