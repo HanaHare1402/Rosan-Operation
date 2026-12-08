@@ -8,7 +8,8 @@ language sql stable security definer set search_path = public as $$
     select m.wh_id, m.product_key, max(m.code) as code, max(m.name) as name, sum(m.qty) as total
     from public.stock_moves m
     where m.kind = 'nhap'
-      and (select public.has_role('admin','lanh_dao','quan_ly','ke_toan','kho','truong_team','marketing','truong_rd'))
+      -- So vai trò bằng chữ: chạy được cả khi database chưa có vai trò truong_rd.
+      and (select public.my_role())::text in ('admin','lanh_dao','quan_ly','ke_toan','kho','truong_team','marketing','truong_rd')
     group by m.wh_id, m.product_key
   ) t
 $$;
