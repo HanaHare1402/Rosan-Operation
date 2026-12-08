@@ -36,6 +36,61 @@ async function posGet(path: string, key: string, params: Record<string, string |
   throw new Error("POS báo quá nhiều yêu cầu (429), thử lại sau");
 }
 
+// Kéo phiếu nhập kho của mọi shop từ POS thành phiếu nhập trên web (stock_import_purchases).
+// Chỉ lấy phiếu đã nhập kho (status 1) và chưa xoá; phiếu ở trạng thái khác thì gỡ khỏi web nếu trước đó đã ghi.
+// Mã hàng lấy giống mã trên đơn (mã sản phẩm, rồi mã biến thể) để khớp với phần trừ đơn bán.
+// since: chỉ ghi lại phiếu có thay đổi trên POS từ mốc này (lịch tự động); bỏ trống = ghi lại tất cả (nút bấm tay).
+async function syncPurchases(sb: any, deadline: number, since = 0) {
+  const { data: shops, error } = await sb.from("pos_shops").select("*").eq("active", true).not("api_key_secret_id", "is", null);
+  if (error) throw error;
+  const out = { purchases: 0, lines: 0, read: 0, by_status: {} as Record<string, number>, no_wh: [] as string[], errors: [] as string[], partial: false };
+  const seen = new Set<string>();
+  for (const shop of (shops || []) as Shop[]) {
+    if (!shop.pos_shop_id) continue;
+    try {
+      const { data: key } = await sb.rpc("internal_get_pos_key", { p_shop: shop.id });
+      if (!key) continue;
+      for (let page = 1, pages = 1; page <= pages && page <= 200; page++) {
+        if (Date.now() > deadline) { out.partial = true; break; }
+        const body = await posGet(`/shops/${encodeURIComponent(shop.pos_shop_id)}/purchases`, key, { page_number: page, page_size: PAGE_SIZE });
+        const list: any[] = Array.isArray(body.data) ? body.data : [];
+        pages = Number(body.total_pages) || pages;
+        const rows = [];
+        for (const pu of list) {
+          const id = pu?.id != null ? String(pu.id) : "";
+          if (!id || seen.has(id)) continue;
+          seen.add(id); out.read++;
+          const upd = ts(pu.updated_at);
+          if (since && upd && +new Date(upd) < since) continue;
+          const st = String(pu.status ?? "?");
+          out.by_status[st] = (out.by_status[st] || 0) + 1;
+          rows.push({
+            id, display_id: pu.display_id != null ? String(pu.display_id) : "",
+            ok: pu.status === 1 && !pu.is_removed,
+            wh_name: pu.warehouse?.name ?? "",
+            at: ts(pu.received_at) ?? ts(pu.inserted_at),
+            by_name: pu.user?.name ?? null,
+            items: (Array.isArray(pu.items) ? pu.items : []).map((it: any) => ({
+              code: it?.variation?.product?.display_id || it?.variation?.display_id || it?.product_name || "",
+              name: it?.product_name || it?.variation?.product?.name || "",
+              qty: Number(it?.quantity) || 0,
+            })),
+          });
+        }
+        if (rows.length) {
+          const { data, error: e } = await sb.rpc("stock_import_purchases", { p_shop: shop.id, p_rows: rows });
+          if (e) throw new Error(e.message);
+          out.purchases += data?.purchases || 0; out.lines += data?.lines || 0;
+          for (const n of data?.no_wh || []) if (!out.no_wh.includes(n)) out.no_wh.push(n);
+        }
+        if (!list.length) break;
+      }
+    } catch (e) { out.errors.push(`${shop.name}: ${String((e as Error).message || e).slice(0, 200)}`); }
+  }
+  await sb.from("app_settings").upsert({ key: "pos_purchases", value: { at: new Date().toISOString(), ...out }, updated_at: new Date().toISOString() });
+  return out;
+}
+
 // POS có thể trả giờ không kèm múi giờ; coi là UTC.
 function ts(v: unknown): string | null {
   if (v == null || v === "") return null;
@@ -349,7 +404,22 @@ async function handle(req: Request): Promise<Response> {
       }
       const recomputed = await drainRecompute(sb, deadline + 20_000);
       const summarized = await drainDaily(sb, deadline + 30_000);
-      return json({ ok: true, results, purged, recomputed, summarized });
+      // Lịch tự động: kéo phiếu nhập kho từ POS, cách nhau ít nhất 30 phút. Lỗi ở đây không làm hỏng lượt đồng bộ đơn.
+      let purchases: unknown = null;
+      if (trigger === "cron") {
+        try {
+          const { data: last } = await sb.from("app_settings").select("value").eq("key", "pos_purchases").maybeSingle();
+          const at = last?.value?.at ? +new Date(last.value.at) : 0;
+          if (Date.now() - at > 30 * 60_000) purchases = await syncPurchases(sb, deadline + 40_000, at ? at - 2 * 3600_000 : 0);
+        } catch (e) { purchases = { error: String((e as Error).message || e).slice(0, 200) }; }
+      }
+      return json({ ok: true, results, purged, recomputed, summarized, purchases });
+    }
+
+    // Kéo phiếu nhập kho từ POS ngay (nút ở Tồn kho → Phiếu kho).
+    if (body.action === "purchases") {
+      if (!["admin", "quan_ly", "ke_toan", "kho"].includes(role || "")) return json({ error: "Chỉ admin, quản lý, kế toán hoặc kho" }, 403);
+      return json({ ok: true, ...(await syncPurchases(sb, deadline)) });
     }
 
     // Đối chiếu số đơn một ngày giữa POS và web, cắt ngày theo giờ của thị trường của shop (như POS và các báo cáo trên web).
