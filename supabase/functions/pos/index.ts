@@ -91,6 +91,49 @@ async function syncPurchases(sb: any, deadline: number, since = 0) {
   return out;
 }
 
+// Lấy ảnh sản phẩm từ POS (/products/variations) lưu đường dẫn vào product_images.
+// Khoá = mã sản phẩm, mã mẫu mã, tên sản phẩm (viết thường) để web tra theo mã hoặc theo tên đều ra.
+async function syncImages(sb: any, deadline: number) {
+  const { data: shops, error } = await sb.from("pos_shops").select("*").eq("active", true).not("api_key_secret_id", "is", null);
+  if (error) throw error;
+  const out = { images: 0, read: 0, errors: [] as string[], partial: false };
+  const map = new Map<string, string>();
+  const norm = (v: unknown) => String(v ?? "").trim().toLowerCase();
+  const pick = (v: any): string => {
+    const a = Array.isArray(v) ? v : v ? [v] : [];
+    for (const x of a) { const u = typeof x === "string" ? x : x?.url || x?.src || ""; if (/^https:\/\//i.test(u) && u.length < 1000) return u; }
+    return "";
+  };
+  for (const shop of (shops || []) as Shop[]) {
+    if (!shop.pos_shop_id) continue;
+    try {
+      const { data: key } = await sb.rpc("internal_get_pos_key", { p_shop: shop.id });
+      if (!key) continue;
+      for (let page = 1, pages = 1; page <= pages && page <= 300; page++) {
+        if (Date.now() > deadline) { out.partial = true; break; }
+        const body = await posGet(`/shops/${encodeURIComponent(shop.pos_shop_id)}/products/variations`, key, { page_number: page, page_size: PAGE_SIZE });
+        const list: any[] = Array.isArray(body.data) ? body.data : [];
+        pages = Number(body.total_pages) || pages;
+        for (const v of list) {
+          out.read++;
+          const url = pick(v?.images) || pick(v?.product?.images) || pick(v?.product?.image);
+          if (!url) continue;
+          for (const k of [v?.product?.display_id, v?.display_id, v?.product?.name]) { const n = norm(k); if (n && !map.has(n)) map.set(n, url); }
+        }
+        if (!list.length) break;
+      }
+    } catch (e) { out.errors.push(`${shop.name}: ${String((e as Error).message || e).slice(0, 200)}`); }
+  }
+  const rows = [...map].map(([product_key, image_url]) => ({ product_key, image_url, updated_at: new Date().toISOString() }));
+  for (let i = 0; i < rows.length; i += 500) {
+    const { error: e } = await sb.from("product_images").upsert(rows.slice(i, i + 500));
+    if (e) { out.errors.push(e.message.slice(0, 200)); break; }
+    out.images += Math.min(500, rows.length - i);
+  }
+  await sb.from("app_settings").upsert({ key: "pos_images", value: { at: new Date().toISOString(), ...out }, updated_at: new Date().toISOString() });
+  return out;
+}
+
 // POS có thể trả giờ không kèm múi giờ; coi là UTC.
 function ts(v: unknown): string | null {
   if (v == null || v === "") return null;
@@ -413,13 +456,28 @@ async function handle(req: Request): Promise<Response> {
           if (Date.now() - at > 30 * 60_000) purchases = await syncPurchases(sb, deadline + 40_000, at ? at - 2 * 3600_000 : 0);
         } catch (e) { purchases = { error: String((e as Error).message || e).slice(0, 200) }; }
       }
-      return json({ ok: true, results, purged, recomputed, summarized, purchases });
+      // Ảnh sản phẩm: lấy lại mỗi 6 giờ.
+      let images: unknown = null;
+      if (trigger === "cron") {
+        try {
+          const { data: last } = await sb.from("app_settings").select("value").eq("key", "pos_images").maybeSingle();
+          const at = last?.value?.at ? +new Date(last.value.at) : 0;
+          if (Date.now() - at > 6 * 3600_000) images = await syncImages(sb, deadline + 45_000);
+        } catch (e) { images = { error: String((e as Error).message || e).slice(0, 200) }; }
+      }
+      return json({ ok: true, results, purged, recomputed, summarized, purchases, images });
     }
 
     // Kéo phiếu nhập kho từ POS ngay (nút ở Tồn kho → Phiếu kho).
     if (body.action === "purchases") {
       if (!["admin", "quan_ly", "ke_toan", "kho"].includes(role || "")) return json({ error: "Chỉ admin, quản lý, kế toán hoặc kho" }, 403);
       return json({ ok: true, ...(await syncPurchases(sb, deadline)) });
+    }
+
+    // Lấy ảnh sản phẩm từ POS ngay (nút ở Tồn kho).
+    if (body.action === "images") {
+      if (!["admin", "quan_ly", "ke_toan", "kho"].includes(role || "")) return json({ error: "Chỉ admin, quản lý, kế toán hoặc kho" }, 403);
+      return json({ ok: true, ...(await syncImages(sb, deadline)) });
     }
 
     // Đối chiếu số đơn một ngày giữa POS và web, cắt ngày theo giờ của thị trường của shop (như POS và các báo cáo trên web).

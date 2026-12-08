@@ -1274,5 +1274,21 @@ table.stktab.pos tfoot td{position:sticky;bottom:0;background:var(--panel-2);bor
 .attnline .arow>div{flex-direction:row;flex-wrap:wrap;gap:2px 8px;align-items:baseline}
 .attnline .arow .muted{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:100%}
 .attnline .ico{width:28px;height:28px;flex:0 0 28px}
-.tw.stkscroll{max-height:calc(100vh - 230px)}
-@media (max-width:600px){.tw.stkscroll{max-height:calc(100vh - 170px)}}
+
+/* Tồn kho một lớp cuộn (như POS): thanh chọn kho + tìm + lọc gọn một hàng, bảng cao vừa màn hình (tonkho.html đặt max-height), tóm tắt + phân trang ở đáy */
+.stkbar{display:flex;flex-wrap:wrap;align-items:center;gap:8px 12px;margin-bottom:10px}
+.stkbar .whsel{display:inline-flex;align-items:center;gap:8px;margin:0}
+.stkbar .whsel select{min-height:36px;min-width:190px;max-width:100%;font-weight:600}
+.stkbar #stq{width:240px;max-width:100%;min-height:36px}
+.stkbar .stchips{margin:0}
+.stkbar #imgPull{margin-left:auto}
+.tw.stkscroll{background:var(--panel)}
+.stkfoot{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:6px 16px;margin-top:8px}
+.stkfoot .stksum{margin:0}
+.stkfoot nav.pager{margin:0;padding:0;border:0;flex:1 1 auto;justify-content:flex-end}
+.pcell{display:flex;align-items:center;gap:10px;min-width:0}
+.pcell>div{min-width:0}
+.pimg{flex:0 0 36px;width:36px;height:36px;border-radius:8px;background:var(--sunk);border:1px solid var(--line);display:inline-flex;align-items:center;justify-content:center;font:600 11px var(--font);color:var(--muted);overflow:hidden}
+.pimg img{width:100%;height:100%;object-fit:cover;display:block}
+@media (max-width:600px){.stkbar .whsel{flex:1 1 100%}.stkbar .whsel select{flex:1}.stkbar #stq{flex:1 1 100%;width:auto}.stkfoot nav.pager{justify-content:flex-start}.pimg{flex-basis:32px;width:32px;height:32px}.tw.stkscroll{min-height:0;overflow-y:visible}}
+main:has(#stkScroll){padding-bottom:14px}
