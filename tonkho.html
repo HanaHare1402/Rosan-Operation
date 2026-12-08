@@ -10,7 +10,7 @@
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Be+Vietnam+Pro:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap">
 <link rel="icon" type="image/png" href="img/favicon.png">
-<link rel="stylesheet" href="css/app.css?v=20261208b">
+<link rel="stylesheet" href="css/app.css?v=20261208c">
 </head>
 <body>
 <div class="app">
@@ -24,10 +24,10 @@
   </main>
 </div>
 <script defer src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
-<script src="config.js?v=20261208b"></script>
+<script src="config.js?v=20261208c"></script>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.109.0/dist/umd/supabase.js"></script>
-<script src="js/auth.js?v=20261208b"></script>
-<script src="js/shell.js?v=20261208b"></script>
+<script src="js/auth.js?v=20261208c"></script>
+<script src="js/shell.js?v=20261208c"></script>
 <script>
 (async function () {
   const ME = await Auth.requireAuth();
@@ -170,30 +170,11 @@
     if (S.detail) return vDetail(S.detail);
     const whs = activeWH(), unmapped = POSWH.filter((p) => !p.wh_id);
     const STC = { het: "var(--bad)", sap: "var(--warn)", lau: "var(--info)", on: "var(--good)", chua: "var(--faint)" };
-    // Thanh tình trạng: tỷ lệ số mã theo trạng thái, kèm chữ (không chỉ dùng màu).
-    const health = (ps) => {
-      const c = { het: 0, sap: 0, lau: 0, on: 0 }; ps.forEach((a) => { if (c[a.st] != null) c[a.st]++; });
-      const tot = c.het + c.sap + c.lau + c.on;
-      if (!tot) return '<div class="hbar empty" aria-hidden="true"></div><div class="hleg muted">Chưa có mã nào</div>';
-      const seg = ["het", "sap", "lau", "on"].filter((k) => c[k]).map((k) => `<i style="flex:${c[k]};background:${STC[k]}" title="${ST[k][0]}: ${N(c[k])} mã"></i>`).join("");
-      const lab = ["het", "sap", "lau", "on"].filter((k) => c[k]).map((k) => `<span><b style="--dc:${STC[k]}"></b>${N(c[k])} ${ST[k][0].toLowerCase()}</span>`).join("");
-      return `<div class="hbar" role="img" aria-label="${["het", "sap", "lau", "on"].map((k) => N(c[k]) + " " + ST[k][0].toLowerCase()).join(", ")}">${seg}</div><div class="hleg">${lab}</div>`;
-    };
-    // Thẻ từng kho (và "Tất cả kho"): bấm để xem kho đó.
-    const whCard = (id, name, ico2) => {
-      const ps = products(id), cnt = ps.filter((a) => a.st !== "chua"), on = id === "all" ? S.wh === "all" : S.wh === id;
-      const counted = id === "all" ? whs.some((w) => asOf(w.id)) : !!asOf(id);
-      const sumOn = cnt.reduce((t, a) => t + Math.max(0, a.on || 0), 0), sumAv = cnt.reduce((t, a) => t + (a.av || 0), 0), value = cnt.reduce((t, a) => t + a.value, 0);
-      const meta = id === "all" ? `${N(whs.length)} kho${whs.some((w) => !asOf(w.id)) ? ` · ${N(whs.filter((w) => !asOf(w.id)).length)} chưa kiểm kho` : ""}` : asOf(id) ? "kiểm kho đầu ngày " + fmtD(asOf(id)) : "";
-      const body = counted ? `
-          <div class="whv">${SEE_COST ? M(value) : N(cnt.filter((a) => a.on > 0).length)}<small>${SEE_COST ? "giá trị tồn" : "mã còn hàng"}</small></div>
-          <div class="whq"><span>Thực tế <b>${Q(sumOn)}</b></span><span>Có thể bán <b class="${sumAv < 0 ? "neg" : ""}">${Q(sumAv)}</b></span></div>
-          ${health(cnt)}`
-        : `<div class="whnone"><span class="pill p-warn">Chưa kiểm kho</span><p>Chưa tính được tồn của kho này.</p>${CAN_WRITE ? `<button type="button" class="btn sm" data-go="kiem" data-gowh="${esc(id)}">Nhập số kiểm kho</button>` : ""}</div>`;
-      return `<div class="whcard${on ? " on" : ""}${counted ? "" : " nocount"}" data-wh="${esc(id)}" role="button" tabindex="0" aria-pressed="${on}" aria-label="Xem ${esc(name)}">
-        <div class="whhead">${ico(ico2, id === "all" ? "i-green" : "i-blue")}<div><b>${esc(name)}</b><div class="sub2">${meta}</div></div></div>${body}</div>`;
-    };
-    const cards = `<div class="whcards">${whCard("all", "Tất cả kho", "chart")}${whs.map((w) => whCard(w.id, w.name, "warehouse")).join("")}</div>`;
+    // Chọn kho: một hàng nút gọn (Tất cả kho + từng kho). Bấm kho nào thì bảng bên dưới là sản phẩm và tồn của kho đó.
+    const whBtn = (id, name) => { const on = S.wh === id, none = id !== "all" && !asOf(id);
+      return `<button type="button" class="chip${on ? " on" : ""}" data-wh="${esc(id)}" aria-pressed="${on}">${esc(name)}${none ? ' <span class="muted">· chưa kiểm kho</span>' : ""}</button>`; };
+    const whMeta = S.wh === "all" ? `${N(whs.length)} kho${whs.some((w) => !asOf(w.id)) ? ` · ${N(whs.filter((w) => !asOf(w.id)).length)} kho chưa kiểm kho` : ""}` : asOf(S.wh) ? "Kiểm kho đầu ngày " + fmtD(asOf(S.wh)) : "";
+    const cards = `<div class="tools whpick"><span class="flabel">Kho</span><div class="chips" role="group" aria-label="Chọn kho">${whBtn("all", "Tất cả kho")}${whs.map((w) => whBtn(w.id, w.name)).join("")}</div>${whMeta ? `<span class="muted">${whMeta}</span>` : ""}</div>`;
     const all = products(S.wh);
     // Cần chú ý: đơn chưa biết trừ kho nào, mã đang bán quá.
     const over = all.filter((a) => a.av != null && a.av < 0);
@@ -201,8 +182,8 @@
       over.length ? `<div class="arow">${ico("alert", "i-red")}<div><b>${N(over.length)} mã đang bán quá số hàng</b><span class="muted">Thường do thiếu phiếu nhập hoặc mã chưa có trong lần kiểm kho. ${over.slice(0, 4).map((a) => esc(a.name || a.code) + " (" + Q(a.av) + ")").join(", ")}${over.length > 4 ? "…" : ""}</span></div><button type="button" class="lnk" data-st="het">Xem</button></div>` : "",
       unmapped.length ? `<div class="arow">${ico("plug", "i-amber")}<div><b>${N(unmapped.reduce((t, p) => t + +p.orders, 0))} đơn chưa biết trừ kho nào</b><span class="muted">Kho trên POS chưa gán: ${unmapped.slice(0, 3).map((p) => "“" + esc(p.pos_name) + "”").join(", ")}${unmapped.length > 3 ? "…" : ""}</span></div>${CAN_CFG ? '<button type="button" class="lnk" data-go="kho">Gán kho</button>' : '<span class="muted">Báo quản lý</span>'}</div>` : "",
     ].filter(Boolean).join("");
-    const attnCard = attn ? `<div class="card attnbox"><div class="cardhead"><div><h2>Cần chú ý</h2></div></div>${attn}</div>` : "";
-    if (S.wh !== "all" && !asOf(S.wh)) return cards + attnCard;
+    const attnCard = attn ? `<div class="attnline" role="status" aria-label="Cần chú ý">${attn}</div>` : "";
+    if (S.wh !== "all" && !asOf(S.wh)) return cards + attnCard + `<div class="card">${Shell.empty("warehouse", esc(whName(S.wh)) + " chưa kiểm kho", "Chưa tính được tồn của kho này. Nhập số đếm thực tế một lần để web có mốc bắt đầu.", CAN_WRITE ? `<button type="button" class="btn sm" data-go="kiem" data-gowh="${esc(S.wh)}">Nhập số kiểm kho</button>` : "")}</div>`;
 
     // Lọc trạng thái kèm số mã.
     const cnt = (st) => all.filter((a) => a.st === st).length;
@@ -218,16 +199,6 @@
     const pg = rows.slice(S.page * S.per, (S.page + 1) * S.per);
     const ini = (t) => String(t || "?").replace(/[^\p{L}\p{N} ]/gu, " ").trim().split(/\s+/).slice(0, 2).map((w) => w[0]).join("").toUpperCase() || "?";
     const whCell = (a) => S.wh === "all" && a.whs.length > 1 ? `<div class="sub2">${a.whs.filter((r) => r.on != null).map((r) => esc(whName(r.wh)) + " " + Q(r.on)).join(" · ")}</div>` : "";
-    // Thanh "có thể bán": cả thanh = tồn thực tế; phần đặc = có thể bán, phần sọc = chờ gửi. Âm: thanh đỏ.
-    const avBar = (a) => {
-      if (a.on == null) return "";
-      if (a.av < 0) return `<span class="avbar neg" aria-hidden="true"><i style="width:100%"></i></span>`;
-      if (!(a.on > 0)) return `<span class="avbar" aria-hidden="true"></span>`;
-      const g = Math.max(0, a.av) / a.on * 100, p = Math.min(100 - g, a.pend / a.on * 100);
-      return `<span class="avbar" aria-hidden="true"><i style="width:${g.toFixed(1)}%;background:${STC[a.st]}"></i><u style="width:${p.toFixed(1)}%"></u></span>`;
-    };
-    // Thước "đủ bán": đầy khi ≥ 30 ngày.
-    const gauge = (a) => a.av == null ? "" : `<span class="cvbar" aria-hidden="true"><i style="width:${(a.cover === Infinity ? (a.av > 0 ? 100 : 0) : Math.max(0, Math.min(1, a.cover / 30)) * 100).toFixed(1)}%;background:${STC[a.st]}"></i></span>`;
     // Bảng kiểu POS: Mã SP · Tên · Tổng nhập · Có thể bán · Chờ gửi · Tổng tồn kho, dòng Tổng cố định ở cuối, dòng tóm tắt bên dưới.
     const neg = (v) => v == null ? '<span class="muted" title="Kho chưa kiểm kho">–</span>' : v < 0 ? `<span class="neg" title="Âm: đã xuất nhiều hơn số kiểm kho + nhập">${Shell.icon("alert", ' class="negic" aria-hidden="true"')} ${Q(v)}</span>` : Q(v);
     const body = pg.map((a) => `<tr data-pk="${esc(a.pk)}" tabindex="0" class="${a.st === "het" ? "lossrow" : ""}" title="Bấm để xem chi tiết">
