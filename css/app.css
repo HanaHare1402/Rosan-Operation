@@ -1249,3 +1249,13 @@ dialog.fbdlg{width:min(620px,calc(100vw - 32px))}
 .sspop .ssit.sel span{font-weight:650}.sspop .ssit.sel span::after{content:" ✓";color:var(--accent)}
 .sspop .ssit:hover,.sspop .ssit.on{background:var(--accent-soft)}
 .sspop .ssempty{padding:10px;color:var(--muted);font-size:13px}
+
+/* Bảng tồn kho kiểu POS: tiêu đề sắp xếp được, dòng Tổng dính cuối khung, dòng tóm tắt */
+table.stktab.pos .codecell{max-width:170px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--accent-ink)}
+table.stktab.pos .thbtn{display:inline-flex;align-items:center;gap:4px;min-height:32px}
+table.stktab.pos .sarr{color:var(--muted);font-size:11px}
+table.stktab.pos th[aria-sort="ascending"] .sarr,table.stktab.pos th[aria-sort="descending"] .sarr{color:var(--accent)}
+table.stktab.pos .negic{width:13px;height:13px;vertical-align:-2px}
+table.stktab.pos tfoot td{position:sticky;bottom:0;background:var(--panel-2);border-top:2px solid var(--line-2);font-variant-numeric:tabular-nums}
+.stksum{margin:10px 0 0;font-size:13px;color:var(--ink-2)}.stksum b{color:var(--ink)}
+@media (max-width:600px){table.stktab.pos .codecell{display:none}table.stktab.pos th:first-child{display:none}table.stktab.pos tfoot td:first-child{white-space:normal}}
