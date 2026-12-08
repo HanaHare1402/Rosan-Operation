@@ -408,6 +408,16 @@
       const fh = document.createElement("div"); fh.className = "fh"; fh.setAttribute("aria-hidden", "true"); fh.appendChild(clone);
       head.style.display = "none";
       tw.classList.add("fhb"); tw.before(fh);
+      // Dòng Tổng (tfoot) cũng tách ra một khung riêng sau bảng, dính ở đáy màn hình khi cuộn trang:
+      // kéo lên kéo xuống vẫn thấy tiêu đề ở trên và tổng ở dưới, chỉ một lớp cuộn.
+      const foot = t.tFoot;
+      if (foot && foot.rows.length) {
+        const fc = t.cloneNode(false); if (t.id) fc.id = t.id + "f"; fc.removeAttribute("data-fh"); fc.classList.remove("sthead");
+        fc.innerHTML = cg + foot.outerHTML;
+        const ff = document.createElement("div"); ff.className = "ff"; ff.appendChild(fc);
+        foot.style.display = "none";
+        tw.classList.add("ffb"); tw.after(ff);
+      }
     });
   }
   // Dòng hướng dẫn dưới tiêu đề (p.hint ngay sau h2/h3) thu gọn thành nút (?) cạnh tiêu đề: chạm / rê chuột mới hiện.
@@ -427,7 +437,7 @@
   new MutationObserver(() => { hintsToTips(); requestAnimationFrame(fixHeads); }).observe(document.documentElement, { childList: true, subtree: true });
   document.addEventListener("DOMContentLoaded", hintsToTips);
   // Kéo ngang thân bảng thì hàng tiêu đề tách riêng kéo theo.
-  document.addEventListener("scroll", (e) => { const t = e.target; if (t.classList && t.classList.contains("fhb")) { const h = t.previousElementSibling; if (h && h.classList.contains("fh")) h.scrollLeft = t.scrollLeft; } }, true);
+  document.addEventListener("scroll", (e) => { const t = e.target; if (t.classList && t.classList.contains("fhb")) { const h = t.previousElementSibling; if (h && h.classList.contains("fh")) h.scrollLeft = t.scrollLeft;  const f = t.nextElementSibling; if (f && f.classList.contains("ff")) f.scrollLeft = t.scrollLeft; } }, true);
 
   // Lời giải thích của nút (?): vẽ ở một lớp riêng gắn vào <body>, vị trí cố định theo màn hình,
   // nên không bị bảng (vùng cuộn ngang, tiêu đề cố định) che hay cắt. Rê chuột, Tab tới hoặc chạm để xem; Esc để tắt.

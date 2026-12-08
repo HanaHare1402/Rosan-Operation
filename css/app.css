@@ -1292,3 +1292,12 @@ table.stktab.pos tfoot td{position:sticky;bottom:0;background:var(--panel-2);bor
 .pimg img{width:100%;height:100%;object-fit:cover;display:block}
 @media (max-width:600px){.stkbar .whsel{flex:1 1 100%}.stkbar .whsel select{flex:1}.stkbar #stq{flex:1 1 100%;width:auto}.stkfoot nav.pager{justify-content:flex-start}.pimg{flex-basis:32px;width:32px;height:32px}.tw.stkscroll{min-height:0;overflow-y:visible}}
 main:has(#stkScroll){padding-bottom:14px}
+
+/* Dòng Tổng của bảng tách riêng (.ff, dựng trong js/shell.js): dính ở đáy màn hình khi cuộn trang, đi cùng hàng tiêu đề dính ở trên */
+.ff{position:sticky;bottom:0;z-index:7;overflow:hidden;border:1px solid var(--line);border-top:2px solid var(--line-2);border-radius:0 0 10px 10px;background:var(--panel-2);box-shadow:0 -6px 8px -8px rgba(0,0,0,.25)}
+.ff table{table-layout:fixed;width:100%}
+.ff td{background:var(--panel-2);font-weight:650;border-bottom:0}
+.ff td:first-child{position:sticky;left:0;z-index:2}
+.tw.fhb.ffb{border-bottom:0;border-radius:0}
+#tKpif td,#tKpiPf td{padding:11px 7px;font-size:12px}
+#tKpif td:last-child,#tKpiPf td:last-child{position:sticky;right:0;z-index:2;box-shadow:inset 1px 0 0 var(--line-2)}
