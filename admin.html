@@ -926,13 +926,17 @@
   // ---------- khoảng đồng bộ ----------
   let range = { mode: "month", n: 1, date: null, purge: true };
   const fmtDate = (d) => d.toLocaleDateString("vi-VN", { day: "2-digit", month: "2-digit", year: "numeric" });
-  function rangeStart(r) {
+  // Giống sync_cutoff trong database: mốc admin chọn, nhưng luôn giữ và cập nhật đơn của 62 ngày gần nhất
+  // (đơn tháng trước còn đang giao / hoàn vẫn được cập nhật sau khi sang tháng mới).
+  const KEEP_DAYS = 62;
+  function rangePicked(r) {
     const t = new Date(); t.setHours(0, 0, 0, 0);
     if (r.mode === "months") return new Date(t.getFullYear(), t.getMonth() - (Math.max(1, +r.n || 1) - 1), 1);
     if (r.mode === "days") { const d = new Date(t); d.setDate(d.getDate() - (Math.max(1, +r.n || 30) - 1)); return d; }
     if (r.mode === "date" && r.date) return new Date(r.date + "T00:00:00");
     return new Date(t.getFullYear(), t.getMonth(), 1);
   }
+  function rangeStart(r) { const t = new Date(); t.setHours(0, 0, 0, 0); t.setDate(t.getDate() - (KEEP_DAYS - 1)); const p = rangePicked(r); return p < t ? p : t; }
   function readRange() {
     return { mode: $("#rgMode").value, n: Math.max(1, parseInt($("#rgN").value, 10) || (($("#rgMode").value === "days") ? 30 : 2)), date: $("#rgDate").value || null, purge: $("#rgPurge").value === "1" };
   }
@@ -943,7 +947,8 @@
     $("#rgDateWrap").hidden = r.mode !== "date";
     const today = new Date(); today.setHours(0, 0, 0, 0);
     const days = Math.round((today - rangeStart(r)) / 86400000) + 1; // tính cả hôm nay
-    $("#rgPreview").innerHTML = `Sẽ đồng bộ đơn tạo từ <b>${fmtDate(rangeStart(r))}</b> (khoảng ${days} ngày)${r.purge ? ", đơn cũ hơn bị xoá khỏi Supabase (đơn trên POS không ảnh hưởng)" : ""}.`;
+    const extra = rangeStart(r) < rangePicked(r) ? ` Mốc đã chọn là ${fmtDate(rangePicked(r))}, nhưng đơn của ${KEEP_DAYS} ngày gần nhất luôn được giữ và cập nhật trạng thái (đơn tháng trước còn đang giao / hoàn).` : "";
+    $("#rgPreview").innerHTML = `Sẽ đồng bộ đơn tạo từ <b>${fmtDate(rangeStart(r))}</b> (khoảng ${days} ngày)${r.purge ? ", đơn cũ hơn bị xoá khỏi Supabase (đơn trên POS không ảnh hưởng)" : ""}.${extra}`;
   }
   async function loadRange() {
     const { data } = await sb.from("app_settings").select("value").eq("key", "sync_range").maybeSingle();
