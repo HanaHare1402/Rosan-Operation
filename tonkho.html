@@ -61,6 +61,7 @@
 
   const CAN_WRITE = ["admin", "quan_ly", "ke_toan", "kho"].includes(ME.role);
   const CAN_CFG = ["admin", "quan_ly"].includes(ME.role);
+  let posPull = { busy: false, msg: "", cls: "" }; // trạng thái nút "Lấy phiếu nhập từ POS"
   const SEE_COST = ["admin", "lanh_dao", "quan_ly", "ke_toan"].includes(ME.role);
 
   // Định nghĩa cho nút (?) và trạng thái.
@@ -190,7 +191,7 @@
     // Cần chú ý: đơn chưa biết trừ kho nào, mã đang bán quá.
     const over = all.filter((a) => a.av != null && a.av < 0);
     const attn = [
-      over.length ? `<div class="arow">${ico("alert", "i-red")}<div><b>${N(over.length)} mã đang bán quá số hàng</b><span class="muted">${over.slice(0, 4).map((a) => esc(a.name || a.code) + " (" + Q(a.av) + ")").join(", ")}${over.length > 4 ? "…" : ""}</span></div><button type="button" class="lnk" data-st="het">Xem</button></div>` : "",
+      over.length ? `<div class="arow">${ico("alert", "i-red")}<div><b>${N(over.length)} mã đang bán quá số hàng</b><span class="muted">Thường do thiếu phiếu nhập hoặc mã chưa có trong lần kiểm kho. ${over.slice(0, 4).map((a) => esc(a.name || a.code) + " (" + Q(a.av) + ")").join(", ")}${over.length > 4 ? "…" : ""}</span></div><button type="button" class="lnk" data-st="het">Xem</button></div>` : "",
       unmapped.length ? `<div class="arow">${ico("plug", "i-amber")}<div><b>${N(unmapped.reduce((t, p) => t + +p.orders, 0))} đơn chưa biết trừ kho nào</b><span class="muted">Kho trên POS chưa gán: ${unmapped.slice(0, 3).map((p) => "“" + esc(p.pos_name) + "”").join(", ")}${unmapped.length > 3 ? "…" : ""}</span></div>${CAN_CFG ? '<button type="button" class="lnk" data-go="kho">Gán kho</button>' : '<span class="muted">Báo quản lý</span>'}</div>` : "",
     ].filter(Boolean).join("");
     const attnCard = attn ? `<div class="card attnbox"><div class="cardhead"><div><h2>Cần chú ý</h2></div></div>${attn}</div>` : "";
@@ -323,7 +324,7 @@
     </form>`;
   }
   function vPhieu() {
-    const acts = CAN_WRITE ? `<div class="formrow" style="margin:0">${[["nhap", "+ Nhập kho"], ["chuyen", "Chuyển kho"], ["dieu_chinh", "Điều chỉnh tồn"]].map(([k, l]) => `<button type="button" class="btn ${k === "nhap" ? "" : "ghost "}sm" data-newform="${k}">${l}</button>`).join("")}</div>` : "";
+    const acts = CAN_WRITE ? `<div class="formrow" style="margin:0">${[["nhap", "+ Nhập kho"], ["chuyen", "Chuyển kho"], ["dieu_chinh", "Điều chỉnh tồn"]].map(([k, l]) => `<button type="button" class="btn ${k === "nhap" ? "" : "ghost "}sm" data-newform="${k}">${l}</button>`).join("")}<button type="button" class="btn ghost sm" id="posPull" ${posPull.busy ? "disabled" : ""} title="Lấy các phiếu nhập kho đã làm trên POS về web. Web cũng tự lấy khoảng 30 phút một lần.">${posPull.busy ? '<span class="spin" aria-hidden="true"></span> Đang lấy từ POS…' : "Lấy phiếu nhập từ POS"}</button></div>` : "";
     // Gộp cặp chuyển kho thành một dòng.
     const seen = new Set(), rows = [];
     MOVES.forEach((m) => {
@@ -331,13 +332,15 @@
         const pair = MOVES.filter((x) => x.transfer_id === m.transfer_id && x.product_key === m.product_key);
         const from = pair.find((x) => x.kind === "chuyen_di"), to = pair.find((x) => x.kind === "chuyen_den");
         rows.push({ id: "t:" + m.transfer_id, day: m.day, kind: "Chuyển kho", wh: `${esc(whName(from ? from.wh_id : ""))} → ${esc(whName(to ? to.wh_id : ""))}`, code: m.code, name: m.name, qty: Q(Math.abs(m.qty)), who: m.created_by_name, note: m.note, at: m.created_at });
-      } else rows.push({ id: "m:" + m.id, day: m.day, kind: KIND[m.kind], wh: esc(whName(m.wh_id)), code: m.code, name: m.name, qty: (m.qty > 0 ? "+" : "−") + Q(Math.abs(m.qty)), who: m.created_by_name, note: m.note, at: m.created_at });
+      } else rows.push({ id: "m:" + m.id, pos: !!m.source_id, day: m.day, kind: KIND[m.kind], wh: esc(whName(m.wh_id)), code: m.code, name: m.name, qty: (m.qty > 0 ? "+" : "−") + Q(Math.abs(m.qty)), who: m.created_by_name, note: m.note, at: m.created_at });
     });
-    const delBtn = (r) => CAN_WRITE ? `<button type="button" class="lnk ${arm === r.id ? "danger" : ""}" data-delmove="${esc(r.id)}">${arm === r.id ? "Bấm lần nữa để xoá" + (r.id[0] === "t" ? " (cả hai kho)" : "") : "Xoá"}</button>` : "";
-    return `<div class="card c-purple"><div class="cardhead"><div><h2>Phiếu kho</h2><p class="hint keep">Nhập hàng về, chuyển giữa các kho, điều chỉnh sau khi đếm lại. Phiếu có ngày trước ngày kiểm kho gần nhất của kho đó sẽ không tính vào tồn.</p></div>${acts}</div>
+    // Phiếu lấy từ POS: sửa / xoá trên POS, web tự theo (xoá ở đây thì lần lấy sau lại có).
+    const delBtn = (r) => r.pos ? '<span class="muted" title="Phiếu này lấy từ POS. Muốn sửa hoặc xoá thì làm trên POS, web tự cập nhật theo.">sửa trên POS</span>' : CAN_WRITE ? `<button type="button" class="lnk ${arm === r.id ? "danger" : ""}" data-delmove="${esc(r.id)}">${arm === r.id ? "Bấm lần nữa để xoá" + (r.id[0] === "t" ? " (cả hai kho)" : "") : "Xoá"}</button>` : "";
+    return `<div class="card c-purple"><div class="cardhead"><div><h2>Phiếu kho</h2><p class="hint keep">Nhập hàng về, chuyển giữa các kho, điều chỉnh sau khi đếm lại. Phiếu nhập kho làm trên POS được web tự lấy về (nhãn “Từ POS”), không cần nhập lại. Phiếu có ngày trước ngày kiểm kho gần nhất của kho đó sẽ không tính vào tồn.</p></div>${acts}</div>
+      ${posPull.msg ? `<div class="msg ${posPull.cls}" role="status">${posPull.msg}</div>` : ""}
       ${form ? vForm() : ""}
       ${rows.length ? `<div class="tw" style="margin-top:14px"><table><thead><tr><th class="l">Ngày</th><th class="l">Loại</th><th class="l">Kho</th><th class="l">Sản phẩm</th><th>Số lượng</th><th class="l">Người tạo · ghi chú</th>${CAN_WRITE ? "<th></th>" : ""}</tr></thead><tbody>
-        ${rows.map((r) => `<tr><td class="l">${fmtD(r.day)}</td><td class="l">${r.kind}</td><td class="l">${r.wh}</td><td class="l"><b>${esc(r.name || r.code)}</b><div class="sub2 mono">${esc(r.code)}</div></td><td>${r.qty}</td><td class="l muted" style="white-space:normal">${esc(r.who || "")}${r.note ? " · " + esc(r.note) : ""}</td>${CAN_WRITE ? `<td class="actions">${delBtn(r)}</td>` : ""}</tr>`).join("")}
+        ${rows.map((r) => `<tr><td class="l">${fmtD(r.day)}</td><td class="l">${r.kind}${r.pos ? ' <span class="pill p-info">Từ POS</span>' : ""}</td><td class="l">${r.wh}</td><td class="l"><b>${esc(r.name || r.code)}</b><div class="sub2 mono">${esc(r.code)}</div></td><td>${r.qty}</td><td class="l muted" style="white-space:normal">${esc(r.who || "")}${r.note ? " · " + esc(r.note) : ""}</td>${CAN_WRITE ? `<td class="actions">${delBtn(r)}</td>` : ""}</tr>`).join("")}
       </tbody></table></div><p class="hint keep" style="margin-top:8px">Hiện 300 phiếu gần nhất.</p>` : (form ? "" : Shell.empty("receipt", "Chưa có phiếu kho", "Phiếu nhập, chuyển kho, điều chỉnh sẽ hiện ở đây.", ""))}</div>`;
   }
   async function saveForm() {
@@ -589,6 +592,21 @@
     if (e.target.closest("#mAdd")) { readForm(); form.lines.push({ code: "", name: "", qty: "" }); paint(); const c = document.querySelectorAll(".mCode"); c[c.length - 1].focus(); return; }
     const dl = e.target.closest("[data-delline]"); if (dl) { readForm(); form.lines.splice(+dl.dataset.delline, 1); return paint(); }
     if (e.target.closest("#mCancel")) { form = null; return paint(); }
+    if (e.target.closest("#posPull")) {
+      posPull = { busy: true, msg: "", cls: "muted" }; paint();
+      try {
+        const r = await Auth.callFn("pos", { action: "purchases" });
+        const other = Object.entries(r.by_status || {}).filter(([k]) => k !== "1").reduce((t, [, v]) => t + v, 0);
+        const parts = [`Đã lấy <b>${N(r.purchases || 0)}</b> phiếu nhập từ POS (${N(r.lines || 0)} dòng hàng).`];
+        if (other) parts.push(`${N(other)} phiếu chưa hoàn tất hoặc đã huỷ trên POS nên không tính.`);
+        if ((r.no_wh || []).length) parts.push(`Chưa lấy được phiếu của kho POS ${r.no_wh.map((x) => "“" + esc(x) + "”").join(", ")} vì chưa gán vào kho nào ${CAN_CFG ? "(gán ở tab Cấu hình kho rồi bấm lấy lại)" : "(báo quản lý gán kho)"}.`);
+        if (r.partial) parts.push("Chưa lấy hết vì nhiều phiếu, bấm lấy lần nữa.");
+        if ((r.errors || []).length) parts.push("Lỗi: " + esc(r.errors.join("; ")));
+        posPull = { busy: false, msg: parts.join(" "), cls: (r.errors || []).length ? "neg" : (r.no_wh || []).length || r.partial ? "warn" : "pos" };
+      } catch (err) { posPull = { busy: false, msg: "Chưa lấy được phiếu nhập từ POS: " + esc(err.message), cls: "neg" }; }
+      try { localStorage.removeItem("tv_stk"); } catch (x) {}
+      return loadAll();
+    }
     const dm = e.target.closest("[data-delmove]"); if (dm) {
       const id = dm.dataset.delmove; if (arm !== id) { arm = id; return paint(); }
       arm = null; const [kind, v] = [id.slice(0, 1), id.slice(2)];
