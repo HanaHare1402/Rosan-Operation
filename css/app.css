@@ -1259,3 +1259,9 @@ table.stktab.pos .negic{width:13px;height:13px;vertical-align:-2px}
 table.stktab.pos tfoot td{position:sticky;bottom:0;background:var(--panel-2);border-top:2px solid var(--line-2);font-variant-numeric:tabular-nums}
 .stksum{margin:10px 0 0;font-size:13px;color:var(--ink-2)}.stksum b{color:var(--ink)}
 @media (max-width:600px){table.stktab.pos .codecell{display:none}table.stktab.pos th:first-child{display:none}table.stktab.pos tfoot td:first-child{white-space:normal}}
+
+/* Bảng tồn kho cuộn trong khung: tiêu đề dính trên, dòng Tổng dính dưới (như POS) */
+.tw.stkscroll{max-height:calc(100vh - 150px);min-height:260px;overflow:auto;border:1px solid var(--line);border-radius:10px}
+.tw.stkscroll table.stktab.pos thead th{position:sticky;top:0;z-index:3;background:var(--panel-2);box-shadow:inset 0 -1px 0 var(--line-2)}
+.tw.stkscroll table.stktab.pos tfoot td{z-index:2;box-shadow:inset 0 2px 0 var(--line-2)}
+.tw.stkscroll:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
