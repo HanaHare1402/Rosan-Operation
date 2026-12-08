@@ -1263,7 +1263,8 @@ V.kqkd=()=>{
   const noAds=T.sent&&!T.usd?`<span class="pill p-warn">Chưa có chi phí quảng cáo ${tipT('Kỳ này chưa ai nhập chi phí ads (màn Chi phí ads), nên dòng 6 đang bằng 0.')}</span>`:'';
   const o=KP.other||{};
   const otherCard=`<form class="card" id="plForm" novalidate><div class="cardhead"><div><h2>Chi phí ngoài đơn hàng · tháng ${fmtM(KP.month)}</h2><p class="hint">Số cả tháng (đồng). Báo cáo lấy theo số ngày của khoảng đang xem${ms<1?` (${P(ms,0)} tháng)`:''} và chia cho từng ${multiProj?'dự án':'team'} theo doanh thu.${CAN_KSET?'':' Chỉ admin và kế toán sửa được.'}</p></div></div>
-    <div class="form">${PL_ITEMS.map(([k,l])=>`<label for="pl_${k}">${l.replace(/^[a-c]\. /,'')}<input id="pl_${k}" type="number" step="1" min="0" value="${o[k]?Math.round(o[k]):''}" placeholder="0" ${CAN_KSET?'':'disabled'}></label>`).join('')}</div>
+    <div class="form">${PL_ITEMS.map(([k,l])=>`<label for="pl_${k}">${l.replace(/^[a-c]\. /,'')}<input id="pl_${k}" class="plnum" type="text" inputmode="numeric" autocomplete="off" value="${o[k]?N(Math.round(o[k])):''}" placeholder="VD 145.000.000" ${CAN_KSET?'':'disabled'}></label>`).join('')}</div>
+    <p class="hint keep" style="margin:6px 0 0">Gõ số tiền đồng, không có số lẻ: 145000000 hoặc 145.000.000 đều được (dấu chấm / phẩy chỉ để ngăn cách hàng nghìn).</p>
     ${CAN_KSET?`<div class="formrow"><button class="btn" type="submit">Lưu cho tháng ${fmtM(KP.month)}</button><span class="fmsg" id="plMsg"></span></div>`:''}</form>`;
   // Ô số tóm tắt (đọc lướt) và cơ cấu chi phí: khoản nào chiếm nhiều nhất trên doanh số gửi đi.
   const mg=(v,b)=>b?`biên ${P(v/b)} trên doanh thu`:'chưa có doanh thu';
@@ -1293,7 +1294,9 @@ V.kqkd=()=>{
 // Xuất Excel bảng KQKD: đọc thẳng từ bảng đang hiện.
 async function savePL(){
   const rows=[],msg=$('#plMsg');
-  for(const [k,l] of PL_ITEMS){const v=val('pl_'+k);const n=v===''?0:parseFloat(v);if(!(n>=0)){msg.className='fmsg neg';msg.textContent=`“${l}” phải là số từ 0 trở lên.`;return}rows.push({month:KP.month,item:k,amount_vnd:n,updated_at:new Date().toISOString()})}
+  // Tiền đồng không có số lẻ: dấu chấm / phẩy / khoảng trắng chỉ là ngăn cách hàng nghìn ("144,994,323" = 144.994.323 đ).
+  for(const [k,l] of PL_ITEMS){const v=val('pl_'+k);if(/[^\d.,\s]/.test(v)){msg.className='fmsg neg';msg.textContent=`“${l.replace(/^[a-c]\. /,'')}”: chỉ gõ chữ số (VD 145000000 hoặc 145.000.000).`;$('#pl_'+k).focus();return}
+    const n=+(v.replace(/\D/g,'')||0);rows.push({month:KP.month,item:k,amount_vnd:n,updated_at:new Date().toISOString()})}
   msg.className='fmsg muted';msg.textContent='Đang lưu…';
   const {error}=await sbc.from('pl_other').upsert(rows,{onConflict:'month,item'});
   if(error){msg.className='fmsg neg';msg.textContent='Chưa lưu được: '+error.message+'. Kiểm tra đã chạy file SQL 20261027000000_pl_detail.sql chưa.';return}
@@ -1732,6 +1735,8 @@ document.addEventListener('click',e=>{
   const df=e.target.closest('[data-del-ffm]');if(df){const id=df.dataset.delFfm;if(delArm==='f:'+id){delArm=null;const nm=(FFMS.find(f=>f.id===id)||{}).name;db.collection('ffm').doc(id).delete().then(()=>{formMsg.ffm=`<span class="muted">Đã xoá ${esc(nm)}.</span>`;if(editFfm===id)editFfm=null;render()}).catch(err=>{formMsg.ffm=`<span class="neg">Chưa xoá được: ${esc(err.message||err.code)}.</span>`;render()})}else{delArm='f:'+id;render()}return}
 });
 document.addEventListener('input',e=>{if(e.target.id==='pcVin'&&pcMenu)pcMenu.v=e.target.value});
+// Ô tiền chi phí ngoài đơn hàng: tự thêm dấu chấm ngăn cách hàng nghìn khi gõ (giữ con trỏ ở cuối).
+document.addEventListener('input',e=>{if(!(e.target.classList&&e.target.classList.contains('plnum')))return;const d=e.target.value.replace(/\D/g,'');e.target.value=d?N(+d):''});
 // Menu lọc: Esc đóng (quay lại nút Lọc), Enter trong ô số = Áp dụng.
 document.addEventListener('keydown',e=>{if(!pcMenu||!e.target.closest||!e.target.closest('.pcwrap'))return;
   if(e.key==='Escape'){e.preventDefault();pcMenu=null;render();$('#pcToggle')&&$('#pcToggle').focus();return}
