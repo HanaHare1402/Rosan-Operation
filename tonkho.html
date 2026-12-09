@@ -10,7 +10,7 @@
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Be+Vietnam+Pro:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap">
 <link rel="icon" type="image/png" href="img/favicon.png">
-<link rel="stylesheet" href="css/app.css?v=20261209h">
+<link rel="stylesheet" href="css/app.css?v=20261209i">
 </head>
 <body>
 <div class="app">
@@ -24,10 +24,10 @@
   </main>
 </div>
 <script defer src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
-<script src="config.js?v=20261209h"></script>
+<script src="config.js?v=20261209i"></script>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.109.0/dist/umd/supabase.js"></script>
-<script src="js/auth.js?v=20261209h"></script>
-<script src="js/shell.js?v=20261209h"></script>
+<script src="js/auth.js?v=20261209i"></script>
+<script src="js/shell.js?v=20261209i"></script>
 <script>
 (async function () {
   const ME = await Auth.requireAuth();
@@ -291,7 +291,7 @@
       const av = r.on == null ? null : r.on - r.pend, st = stOf(av, r.s30 ? (av || 0) / (r.s30 / 30) : Infinity, r.s30);
       const sg = (v) => v ? (v > 0 ? "+" : "−") + Q(Math.abs(v)) : '<span class="z">–</span>';
       return `<tr><td class="l"><b>${esc(whName(r.wh))}</b><div class="sub2">${r.as_of ? "kiểm kho đầu ngày " + fmtD(r.as_of) : "chưa kiểm kho"}</div></td>
-        <td>${r.as_of ? Q(r.base) : "–"}</td><td>${sg(r.nhap)}</td><td>${sg(r.chuyen + r.dc)}</td><td>${sg(-r.ban + r.hoan)}</td><td>${onTxt(r.on)}</td><td>${r.pend ? "−" + Q(r.pend) : '<span class="z">–</span>'}</td><td>${avTxt(av)}</td><td class="l">${stPill(st)}</td></tr>`;
+        <td>${r.as_of ? Q(r.base) : "–"}</td><td>${sg(r.nhap)}</td><td>${sg(r.chuyen + r.dc)}</td><td>${sg(-r.ban + r.hoan)}${r.ban || r.hoan ? `<div class="sub2">gửi đi −${Q(r.ban || 0)} · hoàn về +${Q(r.hoan || 0)}</div>` : ""}</td><td>${onTxt(r.on)}</td><td>${r.pend ? "−" + Q(r.pend) : '<span class="z">–</span>'}</td><td>${avTxt(av)}</td><td class="l">${stPill(st)}</td></tr>`;
     }).join("");
     const mv = MOVES.filter((m) => m.product_key === key).slice(0, 30);
     const acts = CAN_WRITE ? `<div class="formrow" style="margin:0">${[["nhap", "+ Nhập kho"], ["chuyen", "Chuyển kho"], ["dieu_chinh", "Điều chỉnh"]].map(([k, l]) => `<button type="button" class="btn ${k === "nhap" ? "" : "ghost "}sm" data-newform="${k}" data-code="${esc(a.code)}">${l}</button>`).join("")}</div>` : "";
