@@ -1281,7 +1281,7 @@ table.stktab.pos tfoot td{position:sticky;bottom:0;background:var(--panel-2);bor
 .stkbar .whsel select{min-height:36px;min-width:190px;max-width:100%;font-weight:600}
 .stkbar #stq{width:240px;max-width:100%;min-height:36px}
 .stkbar .stchips{margin:0}
-.stkbar #imgPull{margin-left:auto}
+.stkbar #stkExport{margin-left:auto}
 .tw.stkscroll{background:var(--panel)}
 .stkfoot{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:6px 16px;margin-top:8px}
 .stkfoot .stksum{margin:0}
