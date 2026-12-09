@@ -90,11 +90,18 @@
   try { history.replaceState(null, "", "#" + tab); } catch (e) {}
   const S = { wh: store.get("stk_wh", "all"), st: HP.get("st") || "all", q: "", page: 0, per: +store.get("per_stk", "50") || 50, detail: null, sort: null };
   let WH = [], R = [], COUNTS = [], MOVES = [], POSWH = [], KNOWN = new Map(), loading = true, err = "", loadedAt = null;
-  let form = null, formMsg = "", arm = null, kiem = null, cfgEdit = null, cfgMsg = "";
+  let form = null, formMsg = "", arm = null, kiem = null, retEdit = null, cfgEdit = null, cfgMsg = "";
   let KITS = null, kitQ = "", kitEdit = null, kitMsg = "";
 
   const whName = (id) => (WH.find((w) => w.id === id) || { name: id }).name;
   const activeWH = () => WH.filter((w) => w.active);
+  // Mốc hàng hoàn của kho: chỉ cộng hàng hoàn bấm trên POS từ ngày này (khi muộn hơn mốc kiểm kho). null = cộng hết.
+  const retFrom = (id) => { const w = WH.find((x) => x.id === id), a = asOf(id); return w && w.ret_from && a && w.ret_from > a ? w.ret_from : null; };
+  async function setRetFrom(wh, d) {
+    const { error } = await sb.rpc("stock_set_ret_from", { p_wh: wh, p_from: d });
+    if (!error) return "";
+    return /stock_set_ret_from|schema cache|ret_from/i.test(error.message || "") ? "Chưa đặt được mốc hàng hoàn: cần chạy file SQL mới (20261209030000_return_cutoff.sql) trong Supabase trước." : "Chưa đặt được mốc hàng hoàn: " + esc(error.message);
+  }
   const asOf = (id) => { let m = null; COUNTS.forEach((c) => { if (c.wh_id === id && (!m || c.as_of > m)) m = c.as_of; }); return m; };
 
   // ---------- tải dữ liệu ----------
@@ -291,7 +298,7 @@
       const av = r.on == null ? null : r.on - r.pend, st = stOf(av, r.s30 ? (av || 0) / (r.s30 / 30) : Infinity, r.s30);
       const sg = (v) => v ? (v > 0 ? "+" : "−") + Q(Math.abs(v)) : '<span class="z">–</span>';
       return `<tr><td class="l"><b>${esc(whName(r.wh))}</b><div class="sub2">${r.as_of ? "kiểm kho đầu ngày " + fmtD(r.as_of) : "chưa kiểm kho"}</div></td>
-        <td>${r.as_of ? Q(r.base) : "–"}</td><td>${sg(r.nhap)}</td><td>${sg(r.chuyen + r.dc)}</td><td>${sg(-r.ban + r.hoan)}${r.ban || r.hoan ? `<div class="sub2">gửi đi −${Q(r.ban || 0)} · hoàn về +${Q(r.hoan || 0)}</div>` : ""}</td><td>${onTxt(r.on)}</td><td>${r.pend ? "−" + Q(r.pend) : '<span class="z">–</span>'}</td><td>${avTxt(av)}</td><td class="l">${stPill(st)}</td></tr>`;
+        <td>${r.as_of ? Q(r.base) : "–"}</td><td>${sg(r.nhap)}</td><td>${sg(r.chuyen + r.dc)}</td><td>${sg(-r.ban + r.hoan)}${r.ban || r.hoan ? `<div class="sub2">gửi đi −${Q(r.ban || 0)} · hoàn về +${Q(r.hoan || 0)}${retFrom(r.wh) ? ` <span title="Hàng hoàn bấm trên POS trước ngày này đã nằm trong số kiểm kho nên không cộng lại">(bấm từ ${fmtD(retFrom(r.wh))})</span>` : ""}</div>` : ""}</td><td>${onTxt(r.on)}</td><td>${r.pend ? "−" + Q(r.pend) : '<span class="z">–</span>'}</td><td>${avTxt(av)}</td><td class="l">${stPill(st)}</td></tr>`;
     }).join("");
     const mv = MOVES.filter((m) => m.product_key === key).slice(0, 30);
     const acts = CAN_WRITE ? `<div class="formrow" style="margin:0">${[["nhap", "+ Nhập kho"], ["chuyen", "Chuyển kho"], ["dieu_chinh", "Điều chỉnh"]].map(([k, l]) => `<button type="button" class="btn ${k === "nhap" ? "" : "ghost "}sm" data-newform="${k}" data-code="${esc(a.code)}">${l}</button>`).join("")}</div>` : "";
@@ -492,6 +499,12 @@
         <fieldset class="radios"><legend>Số đếm là tồn ${tip("Đếm sau khi đã gửi hết hàng trong ngày: chọn “Cuối ngày”, đơn gửi đi từ hôm sau mới trừ. Đếm buổi sáng trước khi gửi hàng: chọn “Đầu ngày”, đơn gửi trong ngày đó cũng trừ.")}</legend>
           <label><input type="radio" name="kEnd" value="1" ${k.end ? "checked" : ""}> Cuối ngày</label><label><input type="radio" name="kEnd" value="0" ${k.end ? "" : "checked"}> Đầu ngày</label></fieldset>
       </div>
+      <div class="frow">
+        <fieldset class="radios"><legend>Hàng hoàn đang nằm trong kho lúc đếm ${tip("Web cộng hàng hoàn vào tồn theo ngày kho bấm “đã hoàn” trên POS. Kiện hoàn đã về kho, đã đếm chung vào số kiểm kho nhưng mấy hôm sau mới bấm trên POS sẽ bị cộng thêm lần nữa, làm tồn trên web cao hơn thực tế.")}</legend>
+          <label><input type="radio" name="kRet" value="0" ${k.ret ? "" : "checked"}> Đã bấm “đã hoàn” trên POS hết rồi</label><label><input type="radio" name="kRet" value="1" ${k.ret ? "checked" : ""}> Còn kiện chưa bấm trên POS (đã đếm chung)</label></fieldset>
+        ${k.ret ? `<label>Kho sẽ bấm xong các kiện đó tới hết ngày<input type="date" id="kRetDay" value="${esc(k.retDay && k.retDay >= asof ? k.retDay : addDay(asof, 1))}" min="${esc(asof)}"></label>` : ""}
+      </div>
+      ${k.ret ? `<div class="msg muted">Hàng hoàn kho bấm trên POS từ ${fmtD(asof)} tới hết ngày đã chọn <b>không cộng vào tồn</b> (vì đã nằm trong số đếm). Kiện hoàn mới về trong mấy ngày đó cũng chưa được cộng, nên tồn trên web có thể thấp hơn thực tế một chút: an toàn cho marketing, không bán quá số hàng.</div>` : ""}
       <div class="formrow"><button type="button" class="btn ghost sm" id="kTpl">Tải file mẫu của ${esc(whName(k.wh))}</button>
         <label class="btn sm filebtn">Chọn file kiểm kho (.xlsx, .csv)<input type="file" id="kFile" accept=".xlsx,.xls,.csv" hidden></label></div>
       ${k.msg ? `<div class="msg ${k.msgCls || "neg"}" role="status">${k.msg}</div>` : ""}
@@ -510,12 +523,18 @@
     const fullCard = k.open ? `<div class="card c-amber"><div class="cardhead"><div><h2>Phiếu kiểm cả kho</h2><p class="hint keep">Số đếm thực tế là mốc mới của kho: tồn được tính lại từ thời điểm này (số cũ, phiếu cũ trước mốc không còn tính).</p></div></div>${formHtml}</div>` : (k.msg ? `<div class="msg ${k.msgCls || "neg"}" role="status">${k.msg}</div>` : "");
     const singleCard = single ? `<div class="card c-cyan"><div class="cardhead"><div><h2>Kiểm lẻ vài mã</h2><p class="hint keep">Chỉ đếm lại một vài sản phẩm, không cần làm file cho cả kho. Nhập số thực tế đang có, web tự cộng / trừ phần chênh lệch; các mã khác và mốc kiểm kho giữ nguyên.</p></div></div>${vForm()}</div>` : "";
     const sg = (q) => `<b class="${q < 0 ? "neg" : "pos"}">${q > 0 ? "+" : "−"}${Q(Math.abs(q))}</b>`;
+    const re = retEdit && asOf(retEdit.wh) ? retEdit : null, ra = re && asOf(re.wh);
+    const retCard = re && CAN_WRITE ? `<div class="card c-amber"><div class="cardhead"><div><h2>Hàng hoàn sau kiểm kho · ${esc(whName(re.wh))}</h2><p class="hint keep">Web cộng hàng hoàn vào tồn theo ngày kho bấm “đã hoàn” trên POS. Nếu lúc đếm (mốc ${fmtD(ra)}) trong kho có kiện hoàn <b>đã đếm chung</b> nhưng sau đó mới bấm trên POS, các kiện đó đang bị cộng hai lần. Chọn ngày kho bấm xong các kiện đó để web không cộng lại.</p></div></div>
+      <div class="editor stkform"><div class="frow"><label>Không cộng hàng hoàn bấm trên POS tới hết ngày<input type="date" id="retDay" value="${esc(re.day)}" min="${esc(ra)}"></label></div>
+        <div class="msg muted">Kiện hoàn mới thật sự về trong mấy ngày đó cũng không được cộng, nên tồn trên web có thể thấp hơn thực tế một chút: an toàn cho marketing. Lần kiểm kho sau sẽ khớp lại. Tốt nhất: kho bấm “đã hoàn” trên POS cho hết kiện đang có <b>trước khi đếm</b>.</div>
+        ${re.msg ? `<div class="msg neg" role="status">${re.msg}</div>` : ""}
+        <div class="formrow"><button type="button" class="btn" id="retSave">Lưu</button>${retFrom(re.wh) ? '<button type="button" class="btn ghost" id="retOff">Bỏ mốc, cộng lại toàn bộ hàng hoàn</button>' : ""}<button type="button" class="btn ghost" id="retCancel">Huỷ</button></div></div></div>` : "";
     const rowHtml = (x) => {
       if (x.type === "full") { const b = x.b, cur = asOf(b.wh) === b.as_of, id = "c:" + b.wh + "|" + b.as_of;
         return `<tr><td class="l">${fmtD(b.as_of)}<div class="sub2">tính từ đầu ngày</div></td><td class="l"><span class="pill p-warn">Kiểm cả kho</span></td><td class="l"><b>${esc(whName(b.wh))}</b></td>
           <td class="l" style="white-space:normal"><b>${N(b.n)}</b> mã · tổng số đếm <b>${Q(b.qty)}</b></td><td class="l muted">${esc(b.who || "")}</td>
-          <td class="l">${cur ? '<span class="pill p-good">Đang dùng làm mốc</span>' : '<span class="pill p-mute">Đã có lần mới hơn</span>'}</td>
-          ${CAN_WRITE ? `<td class="actions"><button type="button" class="lnk" data-dlcount="${esc(b.wh + "|" + b.as_of)}">Tải file</button><button type="button" class="lnk ${arm === id ? "danger" : ""}" data-delcount="${esc(b.wh + "|" + b.as_of)}">${arm === id ? "Bấm lần nữa để xoá" : "Xoá"}</button></td>` : ""}</tr>`; }
+          <td class="l">${cur ? '<span class="pill p-good">Đang dùng làm mốc</span>' : '<span class="pill p-mute">Đã có lần mới hơn</span>'}${cur && retFrom(b.wh) ? `<div class="sub2">hàng hoàn: cộng từ ${fmtD(retFrom(b.wh))}</div>` : ""}</td>
+          ${CAN_WRITE ? `<td class="actions">${cur ? `<button type="button" class="lnk" data-retedit="${esc(b.wh)}">Hàng hoàn</button>` : ""}<button type="button" class="lnk" data-dlcount="${esc(b.wh + "|" + b.as_of)}">Tải file</button><button type="button" class="lnk ${arm === id ? "danger" : ""}" data-delcount="${esc(b.wh + "|" + b.as_of)}">${arm === id ? "Bấm lần nữa để xoá" : "Xoá"}</button></td>` : ""}</tr>`; }
       const ids = x.items.map((m) => m.id).join(","), id = "a:" + ids, late = asOf(x.wh) && x.day < asOf(x.wh);
       return `<tr><td class="l">${fmtD(x.day)}</td><td class="l"><span class="pill p-info">Kiểm lẻ</span></td><td class="l"><b>${esc(whName(x.wh))}</b></td>
         <td class="l" style="white-space:normal">${x.items.slice(0, 4).map((m) => esc(m.name || m.code) + " " + sg(+m.qty)).join(" · ")}${x.items.length > 4 ? ` · <span class="muted">và ${N(x.items.length - 4)} mã nữa</span>` : ""}${x.note ? `<div class="sub2">${esc(x.note)}</div>` : ""}</td>
@@ -524,9 +543,10 @@
     };
     const table = shown.length ? `<div class="tw"><table><thead><tr><th class="l">Ngày</th><th class="l">Loại</th><th class="l">Kho</th><th class="l">Nội dung</th><th class="l">Người nhập</th><th class="l">Trạng thái</th>${CAN_WRITE ? "<th></th>" : ""}</tr></thead><tbody>${shown.map(rowHtml).join("")}</tbody></table></div>`
       : Shell.empty("inbox", list.length ? "Không có phiếu loại này" : "Chưa có phiếu kiểm kho nào", list.length ? "Chọn “Tất cả” để xem các phiếu khác." : "Số kiểm kho đầu tiên là mốc để web bắt đầu tính tồn.", CAN_WRITE && !k.open && !list.length ? '<button type="button" class="btn sm" id="kOpen">+ Tạo phiếu kiểm cả kho</button>' : "");
-    return `${bar}${fullCard}${singleCard}<div class="card">${table}</div>`;
+    return `${bar}${fullCard}${singleCard}${retCard}<div class="card">${table}</div>`;
   }
-  function readKiem() { if (!kiem) return; const w = $("#kWh"), d = $("#kDay"), e = document.querySelector('input[name="kEnd"]:checked'); if (w) kiem.wh = w.value; if (d) kiem.day = d.value || today; if (e) kiem.end = e.value === "1"; }
+  function readKiem() { if (!kiem) return; const w = $("#kWh"), d = $("#kDay"), e = document.querySelector('input[name="kEnd"]:checked'); if (w) kiem.wh = w.value; if (d) kiem.day = d.value || today; if (e) kiem.end = e.value === "1";
+    const rt = document.querySelector('input[name="kRet"]:checked'), rdy = $("#kRetDay"); if (rt) kiem.ret = rt.value === "1"; if (rdy) kiem.retDay = rdy.value; }
   const findCol = (keys, tests) => { for (const t of tests) { const k = keys.find((x) => t(x.toLowerCase())); if (k) return k; } return null; };
   function parseCount(file) {
     readKiem();
@@ -574,7 +594,10 @@
     const btn = $("#kSave"); if (btn) { btn.disabled = true; btn.textContent = "Đang lưu…"; }
     const { data, error } = await sb.rpc("stock_count_save", { p_wh: k.wh, p_as_of: asof, p_rows: k.rows.items, p_by: WHO });
     if (error) { k.msg = "Chưa lưu được: " + esc(error.message); paint(); return; }
-    kiem = { wh: k.wh, day: k.day, end: k.end, rows: null, file: "", open: false, msg: `Đã lưu ${N(data)} mã cho ${esc(whName(k.wh))}. Tồn tính từ đầu ngày ${fmtD(asof)}.`, msgCls: "pos" };
+    // Mốc hàng hoàn đi theo lần kiểm kho này: đặt khi người kiểm khai còn kiện chưa bấm, bỏ mốc cũ nếu không.
+    const rday = k.ret ? (k.retDay && k.retDay >= asof ? k.retDay : addDay(asof, 1)) : null, hadRet = (WH.find((w) => w.id === k.wh) || {}).ret_from;
+    const rerr = rday || hadRet ? await setRetFrom(k.wh, rday ? addDay(rday, 1) : null) : "";
+    kiem = { wh: k.wh, day: k.day, end: k.end, rows: null, file: "", open: false, msg: `Đã lưu ${N(data)} mã cho ${esc(whName(k.wh))}. Tồn tính từ đầu ngày ${fmtD(asof)}.${rday && !rerr ? ` Hàng hoàn bấm trên POS tới hết ${fmtD(rday)} không cộng lại.` : ""}${rerr ? " " + rerr : ""}`, msgCls: rerr ? "warn" : "pos" };
     Shell.toast("Đã lưu số kiểm kho."); await loadAll();
   }
 
@@ -810,6 +833,16 @@
     }
     if (e.target.closest("#kTpl")) { readKiem(); await loadKnown(); return downloadTpl(kiem.wh); }
     if (e.target.closest("#kSave")) return saveCount();
+    const rte = e.target.closest("[data-retedit]"); if (rte) { const wh = rte.dataset.retedit, rf = retFrom(wh), a = asOf(wh); let d = rf ? addDay(rf, -1) : (addDay(a, 1) > today ? (today > a ? today : a) : addDay(a, 1));
+      retEdit = { wh, day: d, msg: "" }; paint(); const c = $("#retDay"); if (c) c.focus(); return; }
+    if (e.target.closest("#retCancel")) { retEdit = null; return paint(); }
+    const rsv = e.target.closest("#retSave, #retOff"); if (rsv && retEdit) {
+      const off = rsv.id === "retOff", d = ($("#retDay") || {}).value, a = asOf(retEdit.wh);
+      if (!off && (!d || d < a)) { retEdit.day = d || retEdit.day; retEdit.msg = `Chọn một ngày từ ${fmtD(a)} (mốc kiểm kho) trở đi.`; return paint(); }
+      rsv.disabled = true; rsv.textContent = "Đang lưu…";
+      const err = await setRetFrom(retEdit.wh, off ? null : addDay(d, 1));
+      if (err) { retEdit.day = d || retEdit.day; retEdit.msg = err; return paint(); }
+      retEdit = null; Shell.toast(off ? "Đã bỏ mốc: cộng lại toàn bộ hàng hoàn." : `Đã lưu: không cộng hàng hoàn bấm trên POS tới hết ${fmtD(d)}.`); return loadAll(); }
     if (e.target.closest("#kClear")) { kiem.rows = null; kiem.file = ""; paint(); const f = $("#kFile"); if (f) f.click(); return; }
     const dc = e.target.closest("[data-dlcount]"); if (dc) {
       const [wh, as] = dc.dataset.dlcount.split("|");
@@ -854,7 +887,7 @@
     if (e.target.id === "whSel") { S.wh = e.target.value; store.set("stk_wh", S.wh); S.page = 0; S.st = "all"; return paint(); }
     if (e.target.id === "stper") { S.per = +e.target.value; S.page = 0; store.set("per_stk", String(S.per)); return paint(); }
     if (form && (e.target.id === "fWh" || e.target.id === "fTo" || (form.at === "kiem" && (e.target.id === "fDay" || e.target.name === "fEnd")))) { readForm(); paint(); if (form.at === "kiem") loadSince(); return; }
-    if (e.target.id === "kWh" || e.target.id === "kDay" || e.target.name === "kEnd") { readKiem(); if (e.target.id === "kWh") kiem.rows = null; return paint(); }
+    if (e.target.id === "kWh" || e.target.id === "kDay" || e.target.name === "kEnd" || e.target.name === "kRet") { readKiem(); if (e.target.id === "kWh") kiem.rows = null; return paint(); }
     if (e.target.id === "kFile" && e.target.files[0]) { loadKnown().then(() => parseCount(e.target.files[0])); return; }
     const mp = e.target.closest("[data-mappos]"); if (mp) return mapPos(mp.dataset.mappos, mp.value);
   });
