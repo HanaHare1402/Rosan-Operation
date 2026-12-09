@@ -1301,3 +1301,5 @@ main:has(#stkScroll){padding-bottom:14px}
 .tw.fhb.ffb{border-bottom:0;border-radius:0}
 #tKpif td,#tKpiPf td{padding:11px 7px;font-size:12px}
 #tKpif td:last-child,#tKpiPf td:last-child{position:sticky;right:0;z-index:2;box-shadow:inset 1px 0 0 var(--line-2)}
+/* Mã sản phẩm ở bảng tồn: dùng chữ thường thay chữ đơn cách, để chữ G không bị nhìn nhầm thành số 6 */
+table.stktab.pos .codecell{font-family:var(--font);font-size:12.5px}
