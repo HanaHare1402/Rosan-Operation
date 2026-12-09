@@ -10,7 +10,7 @@
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Be+Vietnam+Pro:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap">
 <link rel="icon" type="image/png" href="img/favicon.png">
-<link rel="stylesheet" href="css/app.css?v=20261209f">
+<link rel="stylesheet" href="css/app.css?v=20261209g">
 </head>
 <body>
 <div class="app">
@@ -24,10 +24,10 @@
   </main>
 </div>
 <script defer src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
-<script src="config.js?v=20261209f"></script>
+<script src="config.js?v=20261209g"></script>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.109.0/dist/umd/supabase.js"></script>
-<script src="js/auth.js?v=20261209f"></script>
-<script src="js/shell.js?v=20261209f"></script>
+<script src="js/auth.js?v=20261209g"></script>
+<script src="js/shell.js?v=20261209g"></script>
 <script>
 (async function () {
   const ME = await Auth.requireAuth();
@@ -62,6 +62,7 @@
   const CAN_WRITE = ["admin", "quan_ly", "ke_toan", "kho"].includes(ME.role);
   const CAN_CFG = ["admin", "quan_ly"].includes(ME.role);
   let NT = null;
+  let ADJ = [], kFilter = "all", pFilter = "all", pQ = ""; // phiếu điều chỉnh (kiểm lẻ); bộ lọc tab Kiểm kho / Phiếu kho
   let MERGED = [], mergeMsg = "", mgRun = null; const mgOff = new Set(), mgKeep = new Map(); // các mã người dùng đã gộp tay
   let ALIAS = new Map(); // mã cũ (viết thường) → mã hiện tại trên POS
   let IMG = {}; // ảnh sản phẩm từ POS: { mã hoặc tên viết thường: đường dẫn }
@@ -100,7 +101,7 @@
   async function fetchAll(mk) { let out = []; for (let i = 0; ; i += 1000) { const r = await mk().range(i, i + 999); if (r.error) return r; out = out.concat(r.data || []); if (!r.data || r.data.length < 1000) return { data: out }; } }
   async function loadAll() {
     loading = true; err = ""; paint();
-    const [w, r, c, mv, pw, nt, im, al] = await Promise.all([
+    const [w, r, c, mv, pw, nt, im, al, aj] = await Promise.all([
       sb.from("warehouses").select("*").order("sort").order("name"),
       sb.rpc("stock_report_all"),
       fetchAll(() => sb.from("stock_counts").select("wh_id,as_of,qty,created_by_name,created_at").order("as_of", { ascending: false }).order("id")),
@@ -109,6 +110,7 @@
       sb.rpc("stock_nhap_totals_all"),
       sb.rpc("product_images_all"),
       fetchAll(() => sb.from("product_aliases").select("*").order("alias_key")),
+      sb.from("stock_moves").select("*").eq("kind", "dieu_chinh").order("created_at", { ascending: false }).limit(300),
     ]);
     loading = false;
     const e = [w, r, c, mv].find((x) => x.error);
@@ -118,6 +120,7 @@
       on: x.on_hand == null ? null : +x.on_hand, pend: +x.cho_gui || 0, s30: +x.sold_30d, last: x.last_sale, cost: x.unit_cost == null ? null : +x.unit_cost }));
     // Tổng nhập từ trước tới nay theo kho × mã (null = database chưa có hàm, ẩn cột).
     ALIAS = new Map(al && !al.error ? (al.data || []).map((x) => [x.alias_key, x.code]) : []);
+    ADJ = aj && !aj.error ? (aj.data || []) : MOVES.filter((m) => m.kind === "dieu_chinh");
     MERGED = al && !al.error ? (al.data || []).filter((x) => x.manual) : [];
     IMG = im && !im.error && im.data && typeof im.data === "object" ? im.data : {};
     NT = nt.error ? null : new Map((nt.data || []).map((x) => [x.wh_id + "|" + x.product_key, +x.total || 0]));
@@ -369,17 +372,24 @@
       if (m.transfer_id) { const k = m.transfer_id + "|" + m.product_key; if (seen.has(k)) return; seen.add(k);
         const pair = MOVES.filter((x) => x.transfer_id === m.transfer_id && x.product_key === m.product_key);
         const from = pair.find((x) => x.kind === "chuyen_di"), to = pair.find((x) => x.kind === "chuyen_den");
-        rows.push({ id: "t:" + m.transfer_id, day: m.day, kind: "Chuyển kho", wh: `${esc(whName(from ? from.wh_id : ""))} → ${esc(whName(to ? to.wh_id : ""))}`, code: m.code, name: m.name, qty: Q(Math.abs(m.qty)), who: m.created_by_name, note: m.note, at: m.created_at });
-      } else rows.push({ id: "m:" + m.id, pos: !!m.source_id, day: m.day, kind: KIND[m.kind], wh: esc(whName(m.wh_id)), code: m.code, name: m.name, qty: (m.qty > 0 ? "+" : "−") + Q(Math.abs(m.qty)), who: m.created_by_name, note: m.note, at: m.created_at });
+        rows.push({ k: "chuyen", id: "t:" + m.transfer_id, day: m.day, kind: "Chuyển kho", wh: `${esc(whName(from ? from.wh_id : ""))} → ${esc(whName(to ? to.wh_id : ""))}`, code: m.code, name: m.name, qty: Q(Math.abs(m.qty)), who: m.created_by_name, note: m.note, at: m.created_at });
+      } else rows.push({ k: m.kind, id: "m:" + m.id, pos: !!m.source_id, day: m.day, kind: KIND[m.kind], wh: esc(whName(m.wh_id)), code: m.code, name: m.name, qty: (m.qty > 0 ? "+" : "−") + Q(Math.abs(m.qty)), who: m.created_by_name, note: m.note, at: m.created_at });
     });
+    // Lọc theo loại phiếu (kiểu POS: Nhập hàng / Chuyển kho / Điều chỉnh) và tìm theo mã, tên.
+    const PF = [["all", "Tất cả", () => true], ["nhap", "Nhập kho", (r) => r.k === "nhap"], ["pos", "Nhập từ POS", (r) => r.pos], ["chuyen", "Chuyển kho", (r) => r.k === "chuyen"], ["dieu_chinh", "Điều chỉnh / kiểm lẻ", (r) => r.k === "dieu_chinh"]];
+    const pq = pk(pQ), all0 = rows.length;
+    const pchips = PF.map(([kf, l, f]) => `<button type="button" class="stchip${pFilter === kf ? " on" : ""}" data-pfilter="${kf}" aria-pressed="${pFilter === kf}">${l}<span>${N(rows.filter(f).length)}</span></button>`).join("");
+    const view = rows.filter((PF.find((x) => x[0] === pFilter) || PF[0])[2]).filter((r) => !pq || pk(r.code).includes(pq) || pk(r.name).includes(pq) || pk(r.note).includes(pq));
+    const pbar = all0 ? `<div class="stkbar" style="margin-top:12px"><input type="search" id="pq" placeholder="Tìm mã, tên sản phẩm hoặc số phiếu" value="${esc(pQ)}" aria-label="Tìm phiếu kho"><div class="stchips" role="group" aria-label="Lọc loại phiếu">${pchips}</div></div>` : "";
     // Phiếu lấy từ POS: sửa / xoá trên POS, web tự theo (xoá ở đây thì lần lấy sau lại có).
     const delBtn = (r) => r.pos ? '<span class="muted" title="Phiếu này lấy từ POS. Muốn sửa hoặc xoá thì làm trên POS, web tự cập nhật theo.">sửa trên POS</span>' : CAN_WRITE ? `<button type="button" class="lnk ${arm === r.id ? "danger" : ""}" data-delmove="${esc(r.id)}">${arm === r.id ? "Bấm lần nữa để xoá" + (r.id[0] === "t" ? " (cả hai kho)" : "") : "Xoá"}</button>` : "";
     return `<div class="card c-purple"><div class="cardhead"><div><h2>Phiếu kho</h2><p class="hint keep">Nhập hàng về, chuyển giữa các kho, điều chỉnh sau khi đếm lại. Phiếu nhập kho làm trên POS được web tự lấy về (nhãn “Từ POS”), không cần nhập lại. Phiếu có ngày trước ngày kiểm kho gần nhất của kho đó sẽ không tính vào tồn.</p></div>${acts}</div>
       ${posPull.msg ? `<div class="msg ${posPull.cls}" role="status">${posPull.msg}</div>` : ""}
-      ${form && !form.at ? vForm() : ""}
-      ${rows.length ? `<div class="tw" style="margin-top:14px"><table><thead><tr><th class="l">Ngày</th><th class="l">Loại</th><th class="l">Kho</th><th class="l">Sản phẩm</th><th>Số lượng</th><th class="l">Người tạo · ghi chú</th>${CAN_WRITE ? "<th></th>" : ""}</tr></thead><tbody>
-        ${rows.map((r) => `<tr><td class="l">${fmtD(r.day)}</td><td class="l">${r.kind}${r.pos ? ' <span class="pill p-info">Từ POS</span>' : ""}</td><td class="l">${r.wh}</td><td class="l"><b>${esc(r.name || r.code)}</b><div class="sub2 mono">${esc(r.code)}</div></td><td>${r.qty}</td><td class="l muted" style="white-space:normal">${esc(r.who || "")}${r.note ? " · " + esc(r.note) : ""}</td>${CAN_WRITE ? `<td class="actions">${delBtn(r)}</td>` : ""}</tr>`).join("")}
-      </tbody></table></div><p class="hint keep" style="margin-top:8px">Hiện 300 phiếu gần nhất.</p>` : (form ? "" : Shell.empty("receipt", "Chưa có phiếu kho", "Phiếu nhập, chuyển kho, điều chỉnh sẽ hiện ở đây.", ""))}</div>`;
+      ${form && !form.at ? vForm() : ""}${pbar}
+      ${all0 && !view.length ? Shell.empty("inbox", "Không có phiếu khớp", "Thử bỏ bớt bộ lọc hoặc từ khoá.", "") : ""}
+      ${view.length ? `<div class="tw" style="margin-top:4px"><table><thead><tr><th class="l">Ngày</th><th class="l">Loại</th><th class="l">Kho</th><th class="l">Sản phẩm</th><th>Số lượng</th><th class="l">Người tạo · ghi chú</th>${CAN_WRITE ? "<th></th>" : ""}</tr></thead><tbody>
+        ${view.map((r) => `<tr><td class="l">${fmtD(r.day)}</td><td class="l">${r.kind}${r.pos ? ' <span class="pill p-info">Từ POS</span>' : ""}</td><td class="l">${r.wh}</td><td class="l"><b>${esc(r.name || r.code)}</b><div class="sub2 mono">${esc(r.code)}</div></td><td>${r.qty}</td><td class="l muted" style="white-space:normal">${esc(r.who || "")}${r.note ? " · " + esc(r.note) : ""}</td>${CAN_WRITE ? `<td class="actions">${delBtn(r)}</td>` : ""}</tr>`).join("")}
+      </tbody></table></div><p class="hint keep" style="margin-top:8px">Hiện 300 phiếu gần nhất.</p>` : (form || all0 ? "" : Shell.empty("receipt", "Chưa có phiếu kho", "Phiếu nhập, chuyển kho, điều chỉnh sẽ hiện ở đây.", ""))}</div>`;
   }
   async function saveForm() {
     readForm();
@@ -421,7 +431,7 @@
     return [...m.values()].sort((a, b) => b.as_of.localeCompare(a.as_of) || a.wh.localeCompare(b.wh));
   }
   function vKiem() {
-    const whs = activeWH(), k = kiem || (kiem = { wh: S.gowh || (S.wh !== "all" ? S.wh : (whs[0] || {}).id) || "", day: today, end: true, rows: null, file: "", msg: "" });
+    const whs = activeWH(), k = kiem || (kiem = { wh: S.gowh || (S.wh !== "all" ? S.wh : (whs[0] || {}).id) || "", day: today, end: true, rows: null, file: "", msg: "", open: !!S.gowh || !COUNTS.length });
     const asof = k.end ? addDay(k.day, 1) : k.day;
     const batches = countBatches(), exists = batches.find((b) => b.wh === k.wh && b.as_of === asof);
     const prev = k.rows;
@@ -441,10 +451,6 @@
         </tbody></table></div>${ok.length > 300 ? `<p class="hint keep">Hiện 300 / ${N(ok.length)} dòng.</p>` : ""}
         <div class="formrow"><button type="button" class="btn" id="kSave">Lưu số kiểm kho</button><button type="button" class="btn ghost" id="kClear">Chọn file khác</button></div></div>`;
     })() : "";
-    const hist = batches.length ? `<div class="tw"><table><thead><tr><th class="l">Kho</th><th class="l">Tính từ</th><th>Số mã</th><th>Tổng số lượng</th><th class="l">Người nhập</th>${CAN_WRITE ? "<th></th>" : ""}</tr></thead><tbody>
-      ${batches.map((b) => { const cur = asOf(b.wh) === b.as_of, id = "c:" + b.wh + "|" + b.as_of; return `<tr><td class="l"><b>${esc(whName(b.wh))}</b></td><td class="l">đầu ngày ${fmtD(b.as_of)} ${cur ? '<span class="pill p-good">Đang dùng</span>' : '<span class="pill p-mute">Cũ</span>'}</td><td>${N(b.n)}</td><td>${Q(b.qty)}</td><td class="l muted">${esc(b.who || "")}</td>
-        ${CAN_WRITE ? `<td class="actions"><button type="button" class="lnk" data-dlcount="${esc(b.wh + "|" + b.as_of)}">Tải file</button><button type="button" class="lnk ${arm === id ? "danger" : ""}" data-delcount="${esc(b.wh + "|" + b.as_of)}">${arm === id ? "Bấm lần nữa để xoá" : "Xoá"}</button></td>` : ""}</tr>`; }).join("")}
-      </tbody></table></div>` : Shell.empty("inbox", "Chưa có lần kiểm kho nào", "Số kiểm kho đầu tiên là mốc để web bắt đầu tính tồn.", "");
     const formHtml = CAN_WRITE ? `<div class="editor stkform">
       <ol class="steps"><li>Chọn kho và ngày đếm. <b>Tải file mẫu</b>: có sẵn mã, tên sản phẩm của kho đó.</li><li>Điền cột <b>Số đếm thực tế</b> (dòng để trống = 0; thêm dòng nếu có mã khác).</li><li>Tải file lên, xem lại rồi bấm <b>Lưu số kiểm kho</b>.</li></ol>
       <div class="frow">
@@ -457,17 +463,35 @@
         <label class="btn sm filebtn">Chọn file kiểm kho (.xlsx, .csv)<input type="file" id="kFile" accept=".xlsx,.xls,.csv" hidden></label></div>
       ${k.msg ? `<div class="msg ${k.msgCls || "neg"}" role="status">${k.msg}</div>` : ""}
       ${preview}</div>` : '<p class="muted">Tài khoản này chỉ xem. Kho, kế toán, quản lý nhập số kiểm kho.</p>';
-    // Kiểm lẻ vài mã: không đổi mốc kiểm kho, chỉ ghi phiếu điều chỉnh cho đúng các mã vừa đếm.
-    const adj = MOVES.filter((m) => m.kind === "dieu_chinh").slice(0, 8);
-    const single = CAN_WRITE ? `<div class="card c-cyan"><div class="cardhead"><div><h2>Kiểm lẻ vài mã</h2><p class="hint keep">Chỉ đếm lại một vài sản phẩm, không cần làm file cho cả kho. Nhập số thực tế đang có, web tự cộng / trừ phần chênh lệch; các mã khác giữ nguyên.</p></div>
-        ${form && form.at === "kiem" ? "" : `<button type="button" class="btn sm" data-newform="dieu_chinh" data-at="kiem">+ Kiểm lẻ vài mã</button>`}</div>
-      ${form && form.at === "kiem" ? vForm() : ""}
-      ${adj.length ? `<div class="tw" style="margin-top:10px"><table><thead><tr><th class="l">Ngày</th><th class="l">Kho</th><th class="l">Sản phẩm</th><th>Chênh lệch đã ghi</th><th class="l">Người nhập</th></tr></thead><tbody>
-        ${adj.map((m) => `<tr><td class="l">${fmtD(m.day)}</td><td class="l">${esc(whName(m.wh_id))}</td><td class="l"><b>${esc(m.name || m.code)}</b><div class="sub2">${esc(m.code)}</div></td><td>${m.qty > 0 ? "+" : "−"}${Q(Math.abs(m.qty))}</td><td class="l muted">${esc(m.created_by_name || "")}</td></tr>`).join("")}
-        </tbody></table></div><p class="hint keep" style="margin-top:8px">${N(adj.length)} lần kiểm lẻ gần nhất. Muốn xoá một lần, vào tab Phiếu kho.</p>` : ""}</div>` : "";
-    return `<div class="card c-amber"><div class="cardhead"><div><h2>Nhập số kiểm kho</h2><p class="hint keep">Số đếm thực tế là mốc mới của kho: tồn được tính lại từ thời điểm này (số cũ, phiếu cũ trước mốc không còn tính).</p></div></div>${formHtml}</div>
-      ${single}
-      <div class="card"><div class="cardhead"><div><h2>Các lần kiểm kho</h2></div></div>${hist}</div>`;
+    // Danh sách phiếu kiểm kiểu POS: kiểm cả kho (tải file) và kiểm lẻ vài mã nằm chung một bảng, lọc theo loại;
+    // form chỉ mở khi bấm "Tạo phiếu kiểm".
+    const singles = []; { const g = new Map();
+      ADJ.forEach((m) => { const key = m.wh_id + "|" + m.day + "|" + String(m.created_at).slice(0, 19); let a = g.get(key); if (!a) { g.set(key, a = { type: "single", wh: m.wh_id, day: m.day, at: m.created_at, who: m.created_by_name, note: m.note, items: [] }); singles.push(a); } a.items.push(m); }); }
+    const list = batches.map((b) => ({ type: "full", wh: b.wh, day: b.as_of, at: b.at || b.as_of, who: b.who, b })).concat(singles)
+      .sort((a, b) => String(b.day).localeCompare(String(a.day)) || String(b.at).localeCompare(String(a.at)));
+    const shown = list.filter((x) => kFilter === "all" || x.type === kFilter);
+    const chip = (kf, label, n) => `<button type="button" class="stchip${kFilter === kf ? " on" : ""}" data-kfilter="${kf}" aria-pressed="${kFilter === kf}">${label}<span>${N(n)}</span></button>`;
+    const single = form && form.at === "kiem";
+    const bar = `<div class="stkbar"><div class="stchips" role="group" aria-label="Lọc loại phiếu kiểm">${chip("all", "Tất cả", list.length)}${chip("full", "Kiểm cả kho", batches.length)}${chip("single", "Kiểm lẻ vài mã", singles.length)}</div>
+      ${CAN_WRITE ? `<span class="grow"></span><button type="button" class="btn ghost sm" data-newform="dieu_chinh" data-at="kiem" ${single ? "disabled" : ""}>Kiểm lẻ vài mã</button><button type="button" class="btn sm" id="kOpen" aria-expanded="${!!k.open}">${k.open ? "Đóng phiếu kiểm cả kho" : "+ Tạo phiếu kiểm cả kho"}</button>` : ""}</div>`;
+    const fullCard = k.open ? `<div class="card c-amber"><div class="cardhead"><div><h2>Phiếu kiểm cả kho</h2><p class="hint keep">Số đếm thực tế là mốc mới của kho: tồn được tính lại từ thời điểm này (số cũ, phiếu cũ trước mốc không còn tính).</p></div></div>${formHtml}</div>` : (k.msg ? `<div class="msg ${k.msgCls || "neg"}" role="status">${k.msg}</div>` : "");
+    const singleCard = single ? `<div class="card c-cyan"><div class="cardhead"><div><h2>Kiểm lẻ vài mã</h2><p class="hint keep">Chỉ đếm lại một vài sản phẩm, không cần làm file cho cả kho. Nhập số thực tế đang có, web tự cộng / trừ phần chênh lệch; các mã khác và mốc kiểm kho giữ nguyên.</p></div></div>${vForm()}</div>` : "";
+    const sg = (q) => `<b class="${q < 0 ? "neg" : "pos"}">${q > 0 ? "+" : "−"}${Q(Math.abs(q))}</b>`;
+    const rowHtml = (x) => {
+      if (x.type === "full") { const b = x.b, cur = asOf(b.wh) === b.as_of, id = "c:" + b.wh + "|" + b.as_of;
+        return `<tr><td class="l">${fmtD(b.as_of)}<div class="sub2">tính từ đầu ngày</div></td><td class="l"><span class="pill p-warn">Kiểm cả kho</span></td><td class="l"><b>${esc(whName(b.wh))}</b></td>
+          <td class="l" style="white-space:normal"><b>${N(b.n)}</b> mã · tổng số đếm <b>${Q(b.qty)}</b></td><td class="l muted">${esc(b.who || "")}</td>
+          <td class="l">${cur ? '<span class="pill p-good">Đang dùng làm mốc</span>' : '<span class="pill p-mute">Đã có lần mới hơn</span>'}</td>
+          ${CAN_WRITE ? `<td class="actions"><button type="button" class="lnk" data-dlcount="${esc(b.wh + "|" + b.as_of)}">Tải file</button><button type="button" class="lnk ${arm === id ? "danger" : ""}" data-delcount="${esc(b.wh + "|" + b.as_of)}">${arm === id ? "Bấm lần nữa để xoá" : "Xoá"}</button></td>` : ""}</tr>`; }
+      const ids = x.items.map((m) => m.id).join(","), id = "a:" + ids, late = asOf(x.wh) && x.day < asOf(x.wh);
+      return `<tr><td class="l">${fmtD(x.day)}</td><td class="l"><span class="pill p-info">Kiểm lẻ</span></td><td class="l"><b>${esc(whName(x.wh))}</b></td>
+        <td class="l" style="white-space:normal">${x.items.slice(0, 4).map((m) => esc(m.name || m.code) + " " + sg(+m.qty)).join(" · ")}${x.items.length > 4 ? ` · <span class="muted">và ${N(x.items.length - 4)} mã nữa</span>` : ""}${x.note ? `<div class="sub2">${esc(x.note)}</div>` : ""}</td>
+        <td class="l muted">${esc(x.who || "")}</td><td class="l">${late ? '<span class="pill p-mute" title="Ngày của phiếu trước mốc kiểm kho hiện tại nên không còn tính vào tồn">Trước mốc, không tính</span>' : '<span class="pill p-good">Đã tính vào tồn</span>'}</td>
+        ${CAN_WRITE ? `<td class="actions"><button type="button" class="lnk ${arm === id ? "danger" : ""}" data-deladj="${esc(ids)}">${arm === id ? "Bấm lần nữa để xoá" : "Xoá"}</button></td>` : ""}</tr>`;
+    };
+    const table = shown.length ? `<div class="tw"><table><thead><tr><th class="l">Ngày</th><th class="l">Loại</th><th class="l">Kho</th><th class="l">Nội dung</th><th class="l">Người nhập</th><th class="l">Trạng thái</th>${CAN_WRITE ? "<th></th>" : ""}</tr></thead><tbody>${shown.map(rowHtml).join("")}</tbody></table></div>`
+      : Shell.empty("inbox", list.length ? "Không có phiếu loại này" : "Chưa có phiếu kiểm kho nào", list.length ? "Chọn “Tất cả” để xem các phiếu khác." : "Số kiểm kho đầu tiên là mốc để web bắt đầu tính tồn.", CAN_WRITE && !k.open && !list.length ? '<button type="button" class="btn sm" id="kOpen">+ Tạo phiếu kiểm cả kho</button>' : "");
+    return `${bar}${fullCard}${singleCard}<div class="card">${table}</div>`;
   }
   function readKiem() { if (!kiem) return; const w = $("#kWh"), d = $("#kDay"), e = document.querySelector('input[name="kEnd"]:checked'); if (w) kiem.wh = w.value; if (d) kiem.day = d.value || today; if (e) kiem.end = e.value === "1"; }
   const findCol = (keys, tests) => { for (const t of tests) { const k = keys.find((x) => t(x.toLowerCase())); if (k) return k; } return null; };
@@ -517,7 +541,7 @@
     const btn = $("#kSave"); if (btn) { btn.disabled = true; btn.textContent = "Đang lưu…"; }
     const { data, error } = await sb.rpc("stock_count_save", { p_wh: k.wh, p_as_of: asof, p_rows: k.rows.items, p_by: WHO });
     if (error) { k.msg = "Chưa lưu được: " + esc(error.message); paint(); return; }
-    kiem = { wh: k.wh, day: k.day, end: k.end, rows: null, file: "", msg: `Đã lưu ${N(data)} mã cho ${esc(whName(k.wh))}. Tồn tính từ đầu ngày ${fmtD(asof)}.`, msgCls: "pos" };
+    kiem = { wh: k.wh, day: k.day, end: k.end, rows: null, file: "", open: false, msg: `Đã lưu ${N(data)} mã cho ${esc(whName(k.wh))}. Tồn tính từ đầu ngày ${fmtD(asof)}.`, msgCls: "pos" };
     Shell.toast("Đã lưu số kiểm kho."); await loadAll();
   }
 
@@ -698,7 +722,7 @@
     const row = e.target.closest("tr[data-pk]"); if (row && !e.target.closest(".tip")) { S.detail = row.dataset.pk; paint(); window.scrollTo(0, 0); return; }
     if (e.target.closest("[data-back]")) { S.detail = null; return paint(); }
     const go = e.target.closest("[data-go]"); if (go) { if (go.dataset.gowh) { S.gowh = go.dataset.gowh; kiem = null; } return setTab(go.dataset.go); }
-    const nf2 = e.target.closest("[data-newform]"); if (nf2) { newForm(nf2.dataset.newform, nf2.dataset.code); if (nf2.dataset.at === "kiem") { form.at = "kiem"; if (kiem && kiem.wh) form.wh = kiem.wh; } else if (tab !== "phieu") { tab = "phieu"; S.detail = null; try { history.replaceState(null, "", "#phieu"); } catch (x) {} } paint(); const c = document.querySelector(".mCode"); if (c) (c.value ? document.querySelector(".mQty") : c).focus(); return; }
+    const nf2 = e.target.closest("[data-newform]"); if (nf2) { newForm(nf2.dataset.newform, nf2.dataset.code); if (nf2.dataset.at === "kiem") { form.at = "kiem"; if (kiem) { if (kiem.wh) form.wh = kiem.wh; kiem.open = false; } } else if (tab !== "phieu") { tab = "phieu"; S.detail = null; try { history.replaceState(null, "", "#phieu"); } catch (x) {} } paint(); const c = document.querySelector(".mCode"); if (c) (c.value ? document.querySelector(".mQty") : c).focus(); return; }
     if (e.target.closest("#mAdd")) { readForm(); form.lines.push({ code: "", name: "", qty: "" }); paint(); const c = document.querySelectorAll(".mCode"); c[c.length - 1].focus(); return; }
     const dl = e.target.closest("[data-delline]"); if (dl) { readForm(); form.lines.splice(+dl.dataset.delline, 1); return paint(); }
     if (e.target.closest("#mCancel")) { form = null; return paint(); }
@@ -742,6 +766,15 @@
       if (r.error || !r.data.length) Shell.toast("Chưa xoá được: " + (r.error ? r.error.message : "không có quyền"), { err: 1 }); else Shell.toast("Đã xoá phiếu.");
       return loadAll();
     }
+    if (e.target.closest("#kOpen")) { if (!kiem) return; kiem.open = !kiem.open; if (!kiem.open) { kiem.rows = null; kiem.file = ""; } else if (form && form.at === "kiem") form = null; kiem.msg = ""; return paint(); }
+    const kf = e.target.closest("[data-kfilter]"); if (kf) { kFilter = kf.dataset.kfilter; return paint(); }
+    const pf = e.target.closest("[data-pfilter]"); if (pf) { pFilter = pf.dataset.pfilter; return paint(); }
+    const da = e.target.closest("[data-deladj]"); if (da) {
+      const id = "a:" + da.dataset.deladj; if (arm !== id) { arm = id; return paint(); }
+      arm = null; const r = await sb.from("stock_moves").delete().in("id", da.dataset.deladj.split(",").map(Number)).select("id");
+      if (r.error || !r.data.length) Shell.toast("Chưa xoá được: " + (r.error ? r.error.message : "không có quyền"), { err: 1 }); else Shell.toast("Đã xoá phiếu kiểm lẻ. Tồn đã tính lại.");
+      return loadAll();
+    }
     if (e.target.closest("#kTpl")) { readKiem(); await loadKnown(); return downloadTpl(kiem.wh); }
     if (e.target.closest("#kSave")) return saveCount();
     if (e.target.closest("#kClear")) { kiem.rows = null; kiem.file = ""; paint(); const f = $("#kFile"); if (f) f.click(); return; }
@@ -773,11 +806,12 @@
     if (e.target.closest("#cAdd")) { cfgEdit = { name: "", pos_names: [], note: "" }; cfgMsg = ""; paint(); $("#cName").focus(); return; }
     const ew = e.target.closest("[data-editwh]"); if (ew) { cfgEdit = Object.assign({}, WH.find((x) => x.id === ew.dataset.editwh)); cfgMsg = ""; paint(); $("#cName").focus(); return; }
     if (e.target.closest("#cCancel")) { cfgEdit = null; return paint(); }
-    if (arm && !e.target.closest("[data-delmove],[data-delcount],#mgAll")) { arm = null; paint(); }
+    if (arm && !e.target.closest("[data-delmove],[data-delcount],[data-deladj],#mgAll")) { arm = null; paint(); }
   });
   document.addEventListener("keydown", (e) => { if ((e.key === "Enter" || (e.key === " " && e.target.matches && e.target.matches(".whcard"))) && e.target.matches && e.target.matches("tr[data-pk], .whcard")) { e.preventDefault(); e.target.click(); } });
   document.addEventListener("input", (e) => {
     if (e.target.id === "stq") { S.q = e.target.value; S.page = 0; paint(); return; }
+    if (e.target.id === "pq") { pQ = e.target.value; paint(); return; }
     if (e.target.id === "kitq") { kitQ = e.target.value; paint(); return; }
     if (form && e.target.closest(".mline")) { readForm(); document.querySelectorAll(".mline").forEach((r, i) => { const h = document.getElementById("mh" + i); if (h) h.innerHTML = lineHint(form.lines[i]); }); }
   });
