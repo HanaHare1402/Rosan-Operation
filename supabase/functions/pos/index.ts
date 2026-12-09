@@ -96,8 +96,9 @@ async function syncPurchases(sb: any, deadline: number, since = 0) {
 async function syncImages(sb: any, deadline: number) {
   const { data: shops, error } = await sb.from("pos_shops").select("*").eq("active", true).not("api_key_secret_id", "is", null);
   if (error) throw error;
-  const out = { images: 0, read: 0, errors: [] as string[], partial: false };
+  const out = { images: 0, read: 0, errors: [] as string[], partial: false, aliases: null as number | null, merged: 0, counts_left: 0 };
   const map = new Map<string, string>();
+  const cat: Record<string, unknown>[] = [];   // danh mục mẫu mã: để gộp mã cũ về mã hiện tại
   const norm = (v: unknown) => String(v ?? "").trim().toLowerCase();
   const pick = (v: any): string => {
     const a = Array.isArray(v) ? v : v ? [v] : [];
@@ -116,6 +117,8 @@ async function syncImages(sb: any, deadline: number) {
         pages = Number(body.total_pages) || pages;
         for (const v of list) {
           out.read++;
+          if (v?.id && v?.product?.display_id) cat.push({ variation_id: String(v.id), product_id: v.product_id != null ? String(v.product_id) : "",
+            code: String(v.product.display_id), vcode: v.display_id != null ? String(v.display_id) : "", name: v.product?.name ?? null });
           const url = pick(v?.images) || pick(v?.product?.images) || pick(v?.product?.image);
           if (!url) continue;
           for (const k of [v?.product?.display_id, v?.display_id, v?.product?.name]) { const n = norm(k); if (n && !map.has(n)) map.set(n, url); }
@@ -129,6 +132,13 @@ async function syncImages(sb: any, deadline: number) {
     const { error: e } = await sb.from("product_images").upsert(rows.slice(i, i + 500));
     if (e) { out.errors.push(e.message.slice(0, 200)); break; }
     out.images += Math.min(500, rows.length - i);
+  }
+  // Gộp mã cũ: chỉ làm khi đã đọc trọn danh mục. Database chưa có hàm (chưa chạy SQL) thì bỏ qua, không coi là lỗi.
+  if (cat.length && !out.partial) {
+    // Gửi cả danh mục trong một lần gọi: hàm cần thấy đủ mọi mã hiện tại mới quyết định mã nào là mã cũ.
+    const { data, error: e } = await sb.rpc("stock_set_catalog", { p_rows: cat });
+    if (e) { if (!/stock_set_catalog|schema cache/i.test(e.message)) out.errors.push(e.message.slice(0, 200)); }
+    else { out.aliases = data?.aliases ?? 0; out.merged = (data?.moves || 0) + (data?.counts || 0); out.counts_left = data?.counts_left || 0; }
   }
   await sb.from("app_settings").upsert({ key: "pos_images", value: { at: new Date().toISOString(), ...out }, updated_at: new Date().toISOString() });
   return out;
@@ -471,7 +481,10 @@ async function handle(req: Request): Promise<Response> {
     // Kéo phiếu nhập kho từ POS ngay (nút ở Tồn kho → Phiếu kho).
     if (body.action === "purchases") {
       if (!["admin", "quan_ly", "ke_toan", "kho"].includes(role || "")) return json({ error: "Chỉ admin, quản lý, kế toán hoặc kho" }, 403);
-      return json({ ok: true, ...(await syncPurchases(sb, deadline)) });
+      // Trước khi lấy phiếu: đọc danh mục sản phẩm để gộp mã cũ về mã hiện tại (lỗi ở đây không chặn việc lấy phiếu).
+      let catalog: unknown = null;
+      try { catalog = await syncImages(sb, deadline - 30_000); } catch (e) { catalog = { error: String((e as Error).message || e).slice(0, 200) }; }
+      return json({ ok: true, ...(await syncPurchases(sb, deadline)), catalog });
     }
 
     // Lấy ảnh sản phẩm từ POS ngay (nút ở Tồn kho).
