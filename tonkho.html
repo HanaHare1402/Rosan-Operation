@@ -10,7 +10,7 @@
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Be+Vietnam+Pro:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap">
 <link rel="icon" type="image/png" href="img/favicon.png">
-<link rel="stylesheet" href="css/app.css?v=20261209d">
+<link rel="stylesheet" href="css/app.css?v=20261209e">
 </head>
 <body>
 <div class="app">
@@ -24,10 +24,10 @@
   </main>
 </div>
 <script defer src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
-<script src="config.js?v=20261209d"></script>
+<script src="config.js?v=20261209e"></script>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.109.0/dist/umd/supabase.js"></script>
-<script src="js/auth.js?v=20261209d"></script>
-<script src="js/shell.js?v=20261209d"></script>
+<script src="js/auth.js?v=20261209e"></script>
+<script src="js/shell.js?v=20261209e"></script>
 <script>
 (async function () {
   const ME = await Auth.requireAuth();
@@ -62,7 +62,7 @@
   const CAN_WRITE = ["admin", "quan_ly", "ke_toan", "kho"].includes(ME.role);
   const CAN_CFG = ["admin", "quan_ly"].includes(ME.role);
   let NT = null;
-  let MERGED = [], mergeMsg = ""; // các mã người dùng đã gộp tay
+  let MERGED = [], mergeMsg = "", mgRun = null; const mgOff = new Set(), mgKeep = new Map(); // các mã người dùng đã gộp tay
   let ALIAS = new Map(); // mã cũ (viết thường) → mã hiện tại trên POS
   let IMG = {}; // ảnh sản phẩm từ POS: { mã hoặc tên viết thường: đường dẫn }
   let imgPull = { busy: false, msg: "", cls: "" }; // trạng thái nút "Lấy ảnh từ POS"
@@ -529,28 +529,52 @@
   function dupCard() {
     const gs = dupGroups();
     if (!gs.length && !MERGED.length && !mergeMsg) return "";
-    const rows = gs.map((g) => g.items.map((a, i) => { const id = "mg:" + g.key + "|" + a.pk; return `<tr${i ? "" : ' class="grpfirst"'}>
+    const keepOf = (g) => (g.items.find((a) => a.pk === mgKeep.get(g.key)) || g.items[0]).pk;
+    const sel = gs.filter((g) => !mgOff.has(g.key));
+    const rows = gs.map((g) => g.items.map((a, i) => `<tr${i ? "" : ' class="grpfirst"'}>
+        ${CAN_WRITE ? `<td class="l">${i ? "" : `<input type="checkbox" data-mgon="${esc(g.key)}" ${mgOff.has(g.key) ? "" : "checked"} ${mgRun ? "disabled" : ""} aria-label="Gộp nhóm ${esc(g.name)}">`}</td>` : ""}
         <td class="l">${i ? "" : "<b>" + esc(g.name) + "</b>"}</td><td class="l">${esc(a.code)}</td>
         <td>${a.on == null ? "–" : Q(a.on)}</td><td>${Q(a.s30)}</td>
-        ${CAN_WRITE ? `<td class="actions"><button type="button" class="lnk ${arm === id ? "danger" : ""}" data-mergeto="${esc(a.pk)}" data-grp="${esc(g.key)}">${arm === id ? "Bấm lần nữa để gộp " + N(g.items.length - 1) + " mã còn lại vào mã này" : "Giữ mã này"}</button></td>` : ""}</tr>`; }).join("")).join("");
-    const done = MERGED.length ? `<h3 style="margin:16px 0 6px;font-size:14px">Mã đã gộp</h3><div class="tw"><table><thead><tr><th class="l">Mã phụ</th><th class="l">Tính vào mã</th><th class="l">Người gộp</th>${CAN_WRITE ? "<th></th>" : ""}</tr></thead><tbody>
-      ${MERGED.map((x) => `<tr><td class="l">${esc(x.alias_key)}</td><td class="l"><b>${esc(x.code)}</b></td><td class="l muted">${esc(x.updated_by_name || "")}</td>${CAN_WRITE ? `<td class="actions"><button type="button" class="lnk" data-unmerge="${esc(x.alias_key)}">Bỏ gộp</button></td>` : ""}</tr>`).join("")}</tbody></table></div>` : "";
-    return `<div class="card c-orange"><div class="cardhead"><div><h2>Sản phẩm trùng tên, khác mã${gs.length ? " · " + N(gs.length) : ""}</h2><p class="hint keep">Trên POS có nhiều sản phẩm cùng tên nhưng khác mã, nên tồn bị chia ra nhiều dòng. Nếu đó là <b>cùng một món hàng trong kho</b>, bấm “Giữ mã này” ở mã muốn dùng: đơn bán, hàng chờ gửi, phiếu nhập và số kiểm kho của các mã còn lại sẽ tính chung vào mã đó. Nếu là hai món khác nhau thì để nguyên.</p></div></div>
-      ${mergeMsg ? `<div class="msg" role="status">${mergeMsg}</div>` : ""}
-      ${gs.length ? `<div class="tw"><table><thead><tr><th class="l">Tên sản phẩm</th><th class="l">Mã trên POS</th><th>Tồn thực tế</th><th>Bán 30 ngày</th>${CAN_WRITE ? "<th></th>" : ""}</tr></thead><tbody>${rows}</tbody></table></div>` : (mergeMsg ? "" : '<p class="muted" style="margin:0">Không còn sản phẩm nào trùng tên khác mã.</p>')}
+        ${CAN_WRITE ? `<td class="l"><label class="mgkeep"><input type="radio" name="mk_${esc(g.key)}" data-mgkeep="${esc(a.pk)}" data-grp="${esc(g.key)}" ${keepOf(g) === a.pk ? "checked" : ""} ${mgRun ? "disabled" : ""}> ${keepOf(g) === a.pk ? "<b>Mã chính</b>" : '<span class="muted">Chọn làm mã chính</span>'}</label></td>` : ""}</tr>`).join("")).join("");
+    const done = MERGED.length ? `<details class="mgdone"><summary>Mã đã gộp · ${N(MERGED.length)}</summary><div class="tw" style="max-height:320px;overflow:auto"><table><thead><tr><th class="l">Mã phụ</th><th class="l">Tính vào mã</th><th class="l">Người gộp</th>${CAN_WRITE ? "<th></th>" : ""}</tr></thead><tbody>
+      ${MERGED.map((x) => `<tr><td class="l">${esc(x.alias_key)}</td><td class="l"><b>${esc(x.code)}</b></td><td class="l muted">${esc(x.updated_by_name || "")}</td>${CAN_WRITE ? `<td class="actions"><button type="button" class="lnk" data-unmerge="${esc(x.alias_key)}">Bỏ gộp</button></td>` : ""}</tr>`).join("")}</tbody></table></div></details>` : "";
+    const bar = CAN_WRITE && gs.length ? `<div class="formrow" style="margin:0 0 10px;align-items:center">
+        ${mgRun ? `<span class="spinner"></span> <b>Đang gộp ${N(mgRun.done)} / ${N(mgRun.total)} nhóm…</b> <span class="muted">Đừng đóng trang.</span><div class="bar" style="flex:1 1 160px;margin:0"><i style="width:${Math.round(mgRun.done / mgRun.total * 100)}%"></i></div>`
+        : `<button type="button" class="btn sm ${arm === "mgall" ? "danger" : ""}" id="mgAll" ${sel.length ? "" : "disabled"}>${arm === "mgall" ? `Bấm lần nữa để gộp ${N(sel.length)} nhóm` : `Gộp ${N(sel.length)} nhóm đã chọn`}</button>
+          <button type="button" class="btn ghost sm" id="mgToggle">${sel.length === gs.length ? "Bỏ chọn tất cả" : "Chọn tất cả"}</button>
+          <span class="muted">Mã chính mặc định là mã bán nhiều nhất 30 ngày qua.</span>`}</div>` : "";
+    return `<div class="card c-orange"><div class="cardhead"><div><h2>Sản phẩm trùng tên, khác mã${gs.length ? " · " + N(gs.length) : ""}</h2><p class="hint keep">Trên POS có nhiều sản phẩm cùng tên nhưng khác mã, nên tồn bị chia ra nhiều dòng. Nhóm nào là <b>cùng một món hàng trong kho</b> thì để dấu tích và chọn <b>mã chính</b>: đơn bán, hàng chờ gửi, phiếu nhập và số kiểm kho của các mã còn lại sẽ tính chung vào mã chính. Nhóm nào là hai món khác nhau thì bỏ tích.</p></div></div>
+      ${mergeMsg ? `<div class="msg" role="status">${mergeMsg}</div>` : ""}${bar}
+      ${gs.length ? `<div class="tw" style="max-height:60vh;overflow:auto"><table class="mgtab"><thead><tr>${CAN_WRITE ? '<th class="l"><span class="sr-only">Gộp</span></th>' : ""}<th class="l">Tên sản phẩm</th><th class="l">Mã trên POS</th><th>Tồn thực tế</th><th>Bán 30 ngày</th>${CAN_WRITE ? '<th class="l">Mã chính</th>' : ""}</tr></thead><tbody>${rows}</tbody></table></div>` : (mergeMsg ? "" : '<p class="muted" style="margin:0">Không còn sản phẩm nào trùng tên khác mã.</p>')}
       ${done}</div>`;
   }
-  async function mergeCodes(grpKey, keepPk) {
-    const g = dupGroups().find((x) => x.key === grpKey), keep = g && g.items.find((a) => a.pk === keepPk);
-    if (!keep) return;
-    const notes = [];
-    for (const a of g.items) {
-      if (a.pk === keepPk) continue;
-      const { data, error } = await sb.rpc("stock_merge_codes", { p_from: a.code, p_to: keep.code, p_by: WHO });
-      if (error) { mergeMsg = `<span class="neg">Chưa gộp được mã ${esc(a.code)}: ${/stock_merge_codes|schema cache/i.test(error.message) ? "database chưa có chức năng gộp mã, nhờ admin chạy file SQL 20261209010000_merge_codes.sql trên Supabase rồi thử lại." : esc(error.message)}</span>`; return loadAll(); }
-      (data && data.dropped || []).forEach((d) => notes.push(`Lần kiểm kho ${fmtD(d.as_of)} của ${esc(whName(d.wh))} có số đếm ở cả hai mã (${esc(keep.code)}: ${Q(d.kept)}, ${esc(a.code)}: ${Q(d.qty)}): web giữ số ${Q(d.kept)} của mã chính. Nếu thực tế là hai lô riêng, vào Phiếu kho → Điều chỉnh tồn để nhập số đúng.`));
-    }
-    mergeMsg = `<span class="pos">Đã gộp ${N(g.items.length - 1)} mã vào <b>${esc(keep.code)}</b>. Tồn của “${esc(g.name)}” giờ tính chung một dòng.</span>${notes.length ? "<br>" + notes.join("<br>") : ""}`;
+  // Gộp nhiều nhóm một lượt: mỗi nhóm gộp các mã còn lại vào mã chính. Chạy 4 việc song song, có tiến độ.
+  async function mergeSelected() {
+    const gs = dupGroups().filter((g) => !mgOff.has(g.key));
+    if (!gs.length) return;
+    const jobs = gs.map((g) => ({ g, keep: g.items.find((a) => a.pk === mgKeep.get(g.key)) || g.items[0] }));
+    mgRun = { done: 0, total: jobs.length }; mergeMsg = ""; paint();
+    const notes = [], fails = []; let okGroups = 0, okCodes = 0, noFn = false, next = 0;
+    const work = async () => {
+      while (next < jobs.length && !noFn) {
+        const { g, keep } = jobs[next++]; let ok = true;
+        for (const a of g.items) {
+          if (a.pk === keep.pk) continue;
+          const { data, error } = await sb.rpc("stock_merge_codes", { p_from: a.code, p_to: keep.code, p_by: WHO });
+          if (error) { ok = false; if (/stock_merge_codes|schema cache/i.test(error.message)) noFn = true; else fails.push(`${esc(g.name)} (${esc(a.code)}): ${esc(error.message)}`); continue; }
+          okCodes++;
+          (data && data.dropped || []).forEach((d) => notes.push(`${esc(g.name)} · ${esc(whName(d.wh))} · kiểm kho ${fmtD(d.as_of)}: giữ ${Q(d.kept)} của mã chính ${esc(keep.code)}, bỏ ${Q(d.qty)} của ${esc(a.code)}`));
+        }
+        if (ok) okGroups++;
+        mgRun.done++; paint();
+      }
+    };
+    await Promise.all([work(), work(), work(), work()]);
+    mgRun = null; mgOff.clear(); mgKeep.clear();
+    mergeMsg = noFn ? '<span class="neg">Database chưa có chức năng gộp mã: nhờ admin chạy file SQL 20261209010000_merge_codes.sql trên Supabase rồi bấm gộp lại.</span>'
+      : `<span class="${fails.length ? "warn" : "pos"}">Đã gộp <b>${N(okGroups)}</b> nhóm (${N(okCodes)} mã phụ) về mã chính.</span>`
+        + (fails.length ? `<br><span class="neg">${N(fails.length)} mã chưa gộp được:</span> ${fails.slice(0, 5).join("; ")}${fails.length > 5 ? "…" : ""}` : "")
+        + (notes.length ? `<details style="margin-top:6px"><summary><b>${N(notes.length)}</b> chỗ lần kiểm kho có số đếm ở cả hai mã: web giữ số của mã chính (bấm để xem)</summary><div style="max-height:220px;overflow:auto;margin-top:6px">${notes.join("<br>")}</div><p style="margin:6px 0 0">Nếu thực tế là hai lô riêng, vào Phiếu kho → Điều chỉnh tồn nhập số đúng, hoặc kiểm kho lại.</p></details>` : "");
     try { localStorage.removeItem("tv_stk"); } catch (x) {}
     return loadAll();
   }
@@ -691,10 +715,8 @@
       try { localStorage.removeItem("tv_stk"); } catch (x) {}
       return loadAll();
     }
-    const mt = e.target.closest("[data-mergeto]"); if (mt) {
-      const id = "mg:" + mt.dataset.grp + "|" + mt.dataset.mergeto; if (arm !== id) { arm = id; return paint(); }
-      arm = null; return mergeCodes(mt.dataset.grp, mt.dataset.mergeto);
-    }
+    if (e.target.closest("#mgAll")) { if (arm !== "mgall") { arm = "mgall"; return paint(); } arm = null; return mergeSelected(); }
+    if (e.target.closest("#mgToggle")) { const gs = dupGroups(); if (gs.some((g) => mgOff.has(g.key))) mgOff.clear(); else gs.forEach((g) => mgOff.add(g.key)); return paint(); }
     const um = e.target.closest("[data-unmerge]"); if (um) {
       const { error } = await sb.rpc("stock_unmerge_code", { p_from: um.dataset.unmerge });
       mergeMsg = error ? `<span class="neg">Chưa bỏ gộp được: ${esc(error.message)}</span>` : `Đã bỏ gộp mã <b>${esc(um.dataset.unmerge)}</b>. Đơn bán tách lại ngay; phiếu nhập từ POS tách lại sau khi bấm “Lấy phiếu nhập từ POS”.`;
@@ -738,7 +760,7 @@
     if (e.target.closest("#cAdd")) { cfgEdit = { name: "", pos_names: [], note: "" }; cfgMsg = ""; paint(); $("#cName").focus(); return; }
     const ew = e.target.closest("[data-editwh]"); if (ew) { cfgEdit = Object.assign({}, WH.find((x) => x.id === ew.dataset.editwh)); cfgMsg = ""; paint(); $("#cName").focus(); return; }
     if (e.target.closest("#cCancel")) { cfgEdit = null; return paint(); }
-    if (arm && !e.target.closest("[data-delmove],[data-delcount],[data-mergeto]")) { arm = null; paint(); }
+    if (arm && !e.target.closest("[data-delmove],[data-delcount],#mgAll")) { arm = null; paint(); }
   });
   document.addEventListener("keydown", (e) => { if ((e.key === "Enter" || (e.key === " " && e.target.matches && e.target.matches(".whcard"))) && e.target.matches && e.target.matches("tr[data-pk], .whcard")) { e.preventDefault(); e.target.click(); } });
   document.addEventListener("input", (e) => {
@@ -747,6 +769,8 @@
     if (form && e.target.closest(".mline")) { readForm(); document.querySelectorAll(".mline").forEach((r, i) => { const h = document.getElementById("mh" + i); if (h) h.innerHTML = lineHint(form.lines[i]); }); }
   });
   document.addEventListener("change", (e) => {
+    if (e.target.dataset && e.target.dataset.mgon) { if (e.target.checked) mgOff.delete(e.target.dataset.mgon); else mgOff.add(e.target.dataset.mgon); return paint(); }
+    if (e.target.dataset && e.target.dataset.mgkeep) { mgKeep.set(e.target.dataset.grp, e.target.dataset.mgkeep); return paint(); }
     if (e.target.id === "whSel") { S.wh = e.target.value; store.set("stk_wh", S.wh); S.page = 0; S.st = "all"; return paint(); }
     if (e.target.id === "stper") { S.per = +e.target.value; S.page = 0; store.set("per_stk", String(S.per)); return paint(); }
     if (form && (e.target.id === "fWh" || e.target.id === "fTo")) { readForm(); return paint(); }
