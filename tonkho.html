@@ -10,7 +10,7 @@
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Be+Vietnam+Pro:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap">
 <link rel="icon" type="image/png" href="img/favicon.png">
-<link rel="stylesheet" href="css/app.css?v=20261209a">
+<link rel="stylesheet" href="css/app.css?v=20261209b">
 </head>
 <body>
 <div class="app">
@@ -24,10 +24,10 @@
   </main>
 </div>
 <script defer src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
-<script src="config.js?v=20261209a"></script>
+<script src="config.js?v=20261209b"></script>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.109.0/dist/umd/supabase.js"></script>
-<script src="js/auth.js?v=20261209a"></script>
-<script src="js/shell.js?v=20261209a"></script>
+<script src="js/auth.js?v=20261209b"></script>
+<script src="js/shell.js?v=20261209b"></script>
 <script>
 (async function () {
   const ME = await Auth.requireAuth();
@@ -62,6 +62,7 @@
   const CAN_WRITE = ["admin", "quan_ly", "ke_toan", "kho"].includes(ME.role);
   const CAN_CFG = ["admin", "quan_ly"].includes(ME.role);
   let NT = null;
+  let ALIAS = new Map(); // mã cũ (viết thường) → mã hiện tại trên POS
   let IMG = {}; // ảnh sản phẩm từ POS: { mã hoặc tên viết thường: đường dẫn }
   let imgPull = { busy: false, msg: "", cls: "" }; // trạng thái nút "Lấy ảnh từ POS"
   let posPull = { busy: false, msg: "", cls: "" }; // trạng thái nút "Lấy phiếu nhập từ POS"
@@ -98,7 +99,7 @@
   async function fetchAll(mk) { let out = []; for (let i = 0; ; i += 1000) { const r = await mk().range(i, i + 999); if (r.error) return r; out = out.concat(r.data || []); if (!r.data || r.data.length < 1000) return { data: out }; } }
   async function loadAll() {
     loading = true; err = ""; paint();
-    const [w, r, c, mv, pw, nt, im] = await Promise.all([
+    const [w, r, c, mv, pw, nt, im, al] = await Promise.all([
       sb.from("warehouses").select("*").order("sort").order("name"),
       sb.rpc("stock_report_all"),
       fetchAll(() => sb.from("stock_counts").select("wh_id,as_of,qty,created_by_name,created_at").order("as_of", { ascending: false }).order("id")),
@@ -106,6 +107,7 @@
       sb.rpc("stock_pos_warehouses"),
       sb.rpc("stock_nhap_totals_all"),
       sb.rpc("product_images_all"),
+      fetchAll(() => sb.from("product_aliases").select("alias_key,code").order("alias_key")),
     ]);
     loading = false;
     const e = [w, r, c, mv].find((x) => x.error);
@@ -114,6 +116,7 @@
     R = (r.data || []).map((x) => ({ wh: x.wh_id, pk: x.product_key, code: x.code, name: x.name, as_of: x.as_of, base: +x.base, nhap: +x.nhap, chuyen: +x.chuyen, dc: +x.dieu_chinh, ban: +x.ban, hoan: +x.hoan,
       on: x.on_hand == null ? null : +x.on_hand, pend: +x.cho_gui || 0, s30: +x.sold_30d, last: x.last_sale, cost: x.unit_cost == null ? null : +x.unit_cost }));
     // Tổng nhập từ trước tới nay theo kho × mã (null = database chưa có hàm, ẩn cột).
+    ALIAS = new Map(al && !al.error ? (al.data || []).map((x) => [x.alias_key, x.code]) : []);
     IMG = im && !im.error && im.data && typeof im.data === "object" ? im.data : {};
     NT = nt.error ? null : new Map((nt.data || []).map((x) => [x.wh_id + "|" + x.product_key, +x.total || 0]));
     if (S.wh !== "all" && !WH.some((x) => x.id === S.wh)) S.wh = "all";
@@ -420,6 +423,7 @@
         <div class="statstrip" style="margin:12px 0"><div><span class="l">Số mã</span><b>${N(ok.length)}</b><span class="muted">${esc(k.file)}</span></div><div><span class="l">Tổng số lượng</span><b>${Q(ok.reduce((t, x) => t + x.qty, 0))}</b><span class="muted">${esc(whName(k.wh))}</span></div>
           <div><span class="l">Tính từ</span><b>đầu ngày ${fmtD(asof)}</b><span class="muted">${k.end ? "đếm cuối ngày " + fmtD(k.day) : "đếm đầu ngày"}</span></div><div><span class="l">Bỏ qua</span><b>${N(prev.skipped.length)}</b><span class="muted">dòng không có mã</span></div></div>
         ${prev.blank ? `<div class="msg muted">${N(prev.blank)} dòng để trống số đếm: coi như 0 (không có trong kho).</div>` : ""}
+        ${prev.renamed ? `<div class="msg muted">${N(prev.renamed)} dòng dùng mã cũ của sản phẩm: đã đổi sang mã hiện tại trên POS.</div>` : ""}
         ${prev.merged ? `<div class="msg muted">${N(prev.merged)} mã xuất hiện nhiều dòng: đã cộng dồn.</div>` : ""}
         ${kitLike.length ? `<div class="msg warn">${N(kitLike.length)} dòng trông như mã combo: ${kitLike.slice(0, 6).map((x) => "<b>" + esc(x.code) + "</b>").join(", ")}${kitLike.length > 6 ? "…" : ""}. Kiểm kho nên đếm <b>từng món lẻ</b> (VD “ACSE + CER” đếm vào ACSE và CER). Sửa file rồi tải lại, hoặc khai báo mã này ở phần Combo nếu nó là một món riêng.</div>` : ""}
         ${unknown.length ? `<div class="msg warn">${N(unknown.length)} mã chưa thấy trong đơn 45 ngày qua: ${unknown.slice(0, 8).map((x) => "<b>" + esc(x.code) + "</b>").join(", ")}${unknown.length > 8 ? "…" : ""}. Kiểm tra lại có đúng mã sản phẩm trên POS không (vẫn lưu được).</div>` : ""}
@@ -464,9 +468,9 @@
         const kn = findCol(keys, [(x) => x.includes("tên"), (x) => x.includes("name")]);
         const kq = findCol(keys, [(x) => x.includes("đếm") || x.includes("thực tế"), (x) => x.includes("số lượng") || /^sl$|qty|quantity/.test(x), (x) => x.includes("tồn") && !x.includes("web")]);
         if (!kc || !kq) { kiem.rows = null; kiem.msg = `File cần có cột <b>Mã sản phẩm</b> và cột <b>Số đếm thực tế</b> (hoặc Số lượng). Cột đang có: ${keys.map(esc).join(", ") || "không có"}. Dùng “Tải file mẫu” cho đúng mẫu.`; paint(); return; }
-        const m = new Map(), skipped = []; let blank = 0, merged = 0, badQ = [];
+        const m = new Map(), skipped = []; let blank = 0, merged = 0, renamed = 0, badQ = [];
         data.forEach((r, i) => {
-          const code = String(r[kc]).trim(); if (!code) { if (String(r[kq]).trim()) skipped.push(i + 2); return; }
+          let code = String(r[kc]).trim(); if (ALIAS.has(pk(code))) { code = ALIAS.get(pk(code)); renamed++; } if (!code) { if (String(r[kq]).trim()) skipped.push(i + 2); return; }
           const raw = String(r[kq]).trim().replace(/\s/g, "");
           if (raw === "") { blank++; return; }
           const qn = +raw.replace(/\.(?=\d{3}(\D|$))/g, "").replace(",", ".");
@@ -476,14 +480,14 @@
         });
         if (badQ.length) { kiem.rows = null; kiem.msg = `Số đếm không hợp lệ ở ${badQ.length} dòng: ${badQ.slice(0, 5).map(esc).join("; ")}${badQ.length > 5 ? "…" : ""}. Sửa trong file rồi tải lại.`; paint(); return; }
         if (!m.size) { kiem.rows = null; kiem.msg = "File không có dòng nào có số đếm."; paint(); return; }
-        kiem.rows = { items: [...m.values()], skipped, blank, merged }; kiem.file = file.name; kiem.msg = ""; paint();
+        kiem.rows = { items: [...m.values()], skipped, blank, merged, renamed }; kiem.file = file.name; kiem.msg = ""; paint();
       } catch (x) { kiem.rows = null; kiem.msg = "Không đọc được file: " + esc(x.message) + ". Kiểm tra file là .xlsx hoặc .csv."; paint(); }
     };
     rd.readAsArrayBuffer(file);
   }
   function downloadTpl(wh) {
     if (typeof XLSX === "undefined") { Shell.toast("Không tải được thư viện Excel. Tải lại trang rồi thử lại.", { err: 1 }); return; }
-    const mine = R.filter((r) => r.wh === wh).sort((a, b) => b.s30 - a.s30);
+    const mine = R.filter((r) => r.wh === wh && !ALIAS.has(r.pk)).sort((a, b) => b.s30 - a.s30);
     const list = mine.length ? mine.map((r) => ({ "Mã sản phẩm": r.code, "Tên sản phẩm": r.name || "", "Tồn trên web": r.on == null ? "" : r.on, "Số đếm thực tế": "" }))
       : [...KNOWN.values()].map((p) => ({ "Mã sản phẩm": p.code, "Tên sản phẩm": p.name, "Tồn trên web": "", "Số đếm thực tế": "" }));
     if (!list.length) list.push({ "Mã sản phẩm": "", "Tên sản phẩm": "", "Tồn trên web": "", "Số đếm thực tế": "" });
@@ -640,6 +644,7 @@
         const parts = [`Đã lấy <b>${N(r.purchases || 0)}</b> phiếu nhập từ POS (${N(r.lines || 0)} dòng hàng).`];
         if (other) parts.push(`${N(other)} phiếu chưa hoàn tất hoặc đã huỷ trên POS nên không tính.`);
         if ((r.no_wh || []).length) parts.push(`Chưa lấy được phiếu của kho POS ${r.no_wh.map((x) => "“" + esc(x) + "”").join(", ")} vì chưa gán vào kho nào ${CAN_CFG ? "(gán ở tab Cấu hình kho rồi bấm lấy lại)" : "(báo quản lý gán kho)"}.`);
+        if (r.catalog && r.catalog.aliases) parts.push(`Web đang gộp <b>${N(r.catalog.aliases)}</b> mã cũ về mã hiện tại trên POS${r.catalog.counts_left ? ` (${N(r.catalog.counts_left)} mã cũ còn nằm trong lần kiểm kho trước, sẽ hết khi kiểm kho lại)` : ""}.`);
         if (r.partial) parts.push("Chưa lấy hết vì nhiều phiếu, bấm lấy lần nữa.");
         if ((r.errors || []).length) parts.push("Lỗi: " + esc(r.errors.join("; ")));
         posPull = { busy: false, msg: parts.join(" "), cls: (r.errors || []).length ? "neg" : (r.no_wh || []).length || r.partial ? "warn" : "pos" };
