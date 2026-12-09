@@ -10,7 +10,7 @@
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Be+Vietnam+Pro:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap">
 <link rel="icon" type="image/png" href="img/favicon.png">
-<link rel="stylesheet" href="css/app.css?v=20261209g">
+<link rel="stylesheet" href="css/app.css?v=20261209h">
 </head>
 <body>
 <div class="app">
@@ -24,10 +24,10 @@
   </main>
 </div>
 <script defer src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
-<script src="config.js?v=20261209g"></script>
+<script src="config.js?v=20261209h"></script>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.109.0/dist/umd/supabase.js"></script>
-<script src="js/auth.js?v=20261209g"></script>
-<script src="js/shell.js?v=20261209g"></script>
+<script src="js/auth.js?v=20261209h"></script>
+<script src="js/shell.js?v=20261209h"></script>
 <script>
 (async function () {
   const ME = await Auth.requireAuth();
@@ -318,6 +318,26 @@
     form = { kind, day: today, wh: first, to: (whs.find((w) => w.id !== first) || {}).id || "", note: "", lines: [{ code: p ? p.code : (code || ""), name: p ? p.name : "", qty: "" }] };
     formMsg = ""; loadKnown();
   }
+  // Kiểm lẻ: thời điểm đếm (đầu ngày / cuối ngày) → ngày bắt đầu tính (asof) và tồn của mã tại thời điểm đó.
+  let SINCE = { key: "", map: null, err: "", loading: false };
+  const kAsof = (f) => (f.end ? addDay(f.day, 1) : f.day);
+  const kPast = (f) => f.at === "kiem" && kAsof(f) <= today;         // đếm trước lúc này: phải lùi tồn về thời điểm đếm
+  async function loadSince() {
+    const f = form; if (!f || !kPast(f) || !f.wh) return;
+    const key = f.wh + "|" + kAsof(f); if (SINCE.key === key && (SINCE.map || SINCE.loading)) return;
+    SINCE = { key, map: null, err: "", loading: true };
+    const { data, error } = await sb.rpc("stock_since", { p_wh: f.wh, p_from: kAsof(f) });
+    if (SINCE.key !== key) return;
+    SINCE = { key, loading: false, err: error ? error.message : "", map: error ? null : new Map((data || []).map((x) => [x.product_key, (+x.ban || 0) - (+x.hoan || 0) - (+x.moves || 0)])) };
+    if (form && form.at === "kiem") paint();
+  }
+  // Tồn của mã tại thời điểm đếm; undefined = chưa tính được (đang tải hoặc database chưa có hàm).
+  function onHandAt(f, key) {
+    const now = onHand(f.wh, key);
+    if (!kPast(f)) return now;
+    if (SINCE.key !== f.wh + "|" + kAsof(f) || !SINCE.map) return undefined;
+    return now == null ? null : now + (SINCE.map.get(key) || 0);
+  }
   function readForm() {
     if (!form) return;
     const v = (id) => { const e = document.getElementById(id); return e ? e.value : undefined; };
@@ -325,6 +345,7 @@
     if (v("fWh") !== undefined) form.wh = v("fWh");
     if (v("fTo") !== undefined) form.to = v("fTo");
     if (v("fNote") !== undefined) form.note = v("fNote");
+    const en = document.querySelector('input[name="fEnd"]:checked'); if (en) form.end = en.value === "1";
     document.querySelectorAll(".mline").forEach((row, i) => {
       const l = form.lines[i]; if (!l) return;
       l.code = row.querySelector(".mCode").value.trim(); l.qty = row.querySelector(".mQty").value;
@@ -334,9 +355,10 @@
   function lineHint(l) {
     if (!l.code) return "";
     const key = pk(l.code), name = l.name || (KNOWN.get(key) || {}).name;
-    const cur = form.kind === "chuyen" || form.kind === "dieu_chinh" ? onHand(form.wh, key) : null;
+    const atK = form.at === "kiem", cur = atK ? onHandAt(form, key) : form.kind === "chuyen" || form.kind === "dieu_chinh" ? onHand(form.wh, key) : null;
+    if (atK && cur === undefined) return (name ? esc(name) : "") + (SINCE.err ? "" : ' · <span class="muted">đang tính tồn tại thời điểm đếm…</span>');
     let t = name ? esc(name) : '<span class="warnt">Mã chưa thấy trong đơn gần đây – kiểm tra lại</span>';
-    if (cur != null) t += ` · tồn ${esc(whName(form.wh))}: <b>${Q(cur)}</b>`;
+    if (cur != null) t += ` · tồn ${esc(whName(form.wh))}${atK && kPast(form) ? " lúc " + (form.end ? "cuối ngày " + fmtD(form.day) : "đầu ngày " + fmtD(form.day)) : ""}: <b>${Q(cur)}</b>`;
     if (form.kind === "dieu_chinh" && cur != null && l.qty !== "" && isFinite(+l.qty)) { const d = +l.qty - cur; t += ` · chênh lệch <b class="${d < 0 ? "neg" : d > 0 ? "pos" : ""}">${d > 0 ? "+" : d < 0 ? "−" : ""}${Q(Math.abs(d))}</b>`; }
     return t;
   }
@@ -350,8 +372,10 @@
     return `<form id="mForm" class="editor stkform" novalidate>
       ${f.at === "kiem" ? `<h3 class="sr-only">${title}</h3>` : `<div class="cardhead" style="margin-bottom:6px"><div><h3 style="margin:0">${title}</h3><p class="hint keep" style="margin:2px 0 0">${help}</p></div></div>`}
       <div class="frow">
-        <label>Ngày<input type="date" id="fDay" value="${esc(f.day)}" max="${addDay(today, 1)}" required></label>
+        <label>${f.at === "kiem" ? "Ngày đếm" : "Ngày"}<input type="date" id="fDay" value="${esc(f.day)}" max="${f.at === "kiem" ? today : addDay(today, 1)}" required></label>
         ${f.kind === "chuyen" ? whSel("fWh", f.wh, "Từ kho") + whSel("fTo", f.to, "Đến kho") : whSel("fWh", f.wh, "Kho")}
+        ${f.at === "kiem" ? `<fieldset class="radios"><legend>Số đếm là tồn ${tip("Đếm sau khi đã gửi hết hàng trong ngày: chọn “Cuối ngày”. Đếm buổi sáng trước khi gửi hàng: chọn “Đầu ngày”. Web so số đếm với tồn đúng tại thời điểm đó, nên nhập muộn vài ngày vẫn đúng.")}</legend>
+          <label><input type="radio" name="fEnd" value="1" ${f.end ? "checked" : ""}> Cuối ngày</label><label><input type="radio" name="fEnd" value="0" ${f.end ? "" : "checked"}> Đầu ngày</label></fieldset>` : ""}
         <label class="grow">Ghi chú<input type="text" id="fNote" value="${esc(f.note)}" placeholder="VD: lô hàng tàu 25/10, số phiếu…"></label>
       </div>
       <div class="mlines">${f.lines.map((l, i) => `<div class="mline">
@@ -360,6 +384,7 @@
         <button type="button" class="icon-btn" data-delline="${i}" aria-label="Bỏ dòng ${i + 1}" title="Bỏ dòng" ${f.lines.length < 2 ? "disabled" : ""}>${Shell.icon("x")}</button>
         <div class="mhint" id="mh${i}">${lineHint(l)}</div></div>`).join("")}</div>
       <div class="formrow"><button type="button" class="btn ghost sm" id="mAdd">+ Thêm dòng</button></div>
+      ${f.at === "kiem" && kPast(f) && SINCE.err && SINCE.key === f.wh + "|" + kAsof(f) ? `<div class="msg warn" role="status">Chưa tính được tồn tại thời điểm đếm${/stock_since|schema cache/i.test(SINCE.err) ? ": database chưa có hàm, nhờ admin chạy file SQL 20261209020000_stock_since.sql trên Supabase" : " (" + esc(SINCE.err) + ")"}. Tạm thời chỉ lưu được khi chọn <b>Cuối ngày hôm nay</b> (so với tồn lúc này).</div>` : ""}
       <div class="msg" id="mMsg" role="status">${formMsg}</div>
       <div class="formrow"><button type="submit" class="btn">${f.at === "kiem" ? "Lưu số đếm" : "Lưu phiếu"}</button><button type="button" class="btn ghost" id="mCancel">Huỷ</button></div>
     </form>`;
@@ -414,7 +439,15 @@
     if (f.kind === "nhap") res = await sb.from("stock_moves").insert(lines.map((l) => mk(l, "nhap", f.wh, +l.qty)));
     else if (f.kind === "chuyen") res = await sb.rpc("stock_transfer", { p_day: f.day, p_from: f.wh, p_to: f.to, p_items: lines.map((l) => ({ code: l.code.trim(), name: l.name || null, qty: +l.qty })), p_note: f.note || null, p_by: WHO });
     else {
-      const rows = lines.map((l) => mk(l, "dieu_chinh", f.wh, +l.qty - (onHand(f.wh, pk(l.code)) || 0))).filter((r) => r.qty !== 0);
+      let rows;
+      if (f.at === "kiem") {
+        const asof = kAsof(f), base = asOf(f.wh);
+        if (base && asof < base) return bad(`Thời điểm đếm (${f.end ? "cuối" : "đầu"} ngày ${fmtD(f.day)}) nằm trước mốc kiểm kho hiện tại của ${esc(whName(f.wh))} (đầu ngày ${fmtD(base)}), nên không tính được. Chọn ngày từ ${fmtD(base)} trở đi.`);
+        if (kPast(f)) { await loadSince(); if (!SINCE.map || SINCE.key !== f.wh + "|" + asof) return bad("Chưa tính được tồn tại thời điểm đếm. Xem thông báo phía trên, hoặc chọn Cuối ngày hôm nay."); }
+        const day = asof > today ? today : asof;   // phiếu ghi vào ngày bắt đầu tính
+        rows = lines.map((l) => ({ ...mk(l, "dieu_chinh", f.wh, +l.qty - (onHandAt(f, pk(l.code)) || 0)), day,
+          note: [`Kiểm lẻ ${f.end ? "cuối" : "đầu"} ngày ${fmtD(f.day)}: đếm được ${Q(+l.qty)}`, f.note].filter(Boolean).join(" · ") })).filter((r) => r.qty !== 0);
+      } else rows = lines.map((l) => mk(l, "dieu_chinh", f.wh, +l.qty - (onHand(f.wh, pk(l.code)) || 0))).filter((r) => r.qty !== 0);
       if (!rows.length) return bad("Số thực tế khớp với tồn trên web, không cần điều chỉnh.");
       res = await sb.from("stock_moves").insert(rows);
     }
@@ -722,7 +755,7 @@
     const row = e.target.closest("tr[data-pk]"); if (row && !e.target.closest(".tip")) { S.detail = row.dataset.pk; paint(); window.scrollTo(0, 0); return; }
     if (e.target.closest("[data-back]")) { S.detail = null; return paint(); }
     const go = e.target.closest("[data-go]"); if (go) { if (go.dataset.gowh) { S.gowh = go.dataset.gowh; kiem = null; } return setTab(go.dataset.go); }
-    const nf2 = e.target.closest("[data-newform]"); if (nf2) { newForm(nf2.dataset.newform, nf2.dataset.code); if (nf2.dataset.at === "kiem") { form.at = "kiem"; if (kiem) { if (kiem.wh) form.wh = kiem.wh; kiem.open = false; } } else if (tab !== "phieu") { tab = "phieu"; S.detail = null; try { history.replaceState(null, "", "#phieu"); } catch (x) {} } paint(); const c = document.querySelector(".mCode"); if (c) (c.value ? document.querySelector(".mQty") : c).focus(); return; }
+    const nf2 = e.target.closest("[data-newform]"); if (nf2) { newForm(nf2.dataset.newform, nf2.dataset.code); if (nf2.dataset.at === "kiem") { form.at = "kiem"; form.end = true; if (kiem) { if (kiem.wh) form.wh = kiem.wh; kiem.open = false; } } else if (tab !== "phieu") { tab = "phieu"; S.detail = null; try { history.replaceState(null, "", "#phieu"); } catch (x) {} } paint(); const c = document.querySelector(".mCode"); if (c) (c.value ? document.querySelector(".mQty") : c).focus(); return; }
     if (e.target.closest("#mAdd")) { readForm(); form.lines.push({ code: "", name: "", qty: "" }); paint(); const c = document.querySelectorAll(".mCode"); c[c.length - 1].focus(); return; }
     const dl = e.target.closest("[data-delline]"); if (dl) { readForm(); form.lines.splice(+dl.dataset.delline, 1); return paint(); }
     if (e.target.closest("#mCancel")) { form = null; return paint(); }
@@ -820,7 +853,7 @@
     if (e.target.dataset && e.target.dataset.mgkeep) { mgKeep.set(e.target.dataset.grp, e.target.dataset.mgkeep); return paint(); }
     if (e.target.id === "whSel") { S.wh = e.target.value; store.set("stk_wh", S.wh); S.page = 0; S.st = "all"; return paint(); }
     if (e.target.id === "stper") { S.per = +e.target.value; S.page = 0; store.set("per_stk", String(S.per)); return paint(); }
-    if (form && (e.target.id === "fWh" || e.target.id === "fTo")) { readForm(); return paint(); }
+    if (form && (e.target.id === "fWh" || e.target.id === "fTo" || (form.at === "kiem" && (e.target.id === "fDay" || e.target.name === "fEnd")))) { readForm(); paint(); if (form.at === "kiem") loadSince(); return; }
     if (e.target.id === "kWh" || e.target.id === "kDay" || e.target.name === "kEnd") { readKiem(); if (e.target.id === "kWh") kiem.rows = null; return paint(); }
     if (e.target.id === "kFile" && e.target.files[0]) { loadKnown().then(() => parseCount(e.target.files[0])); return; }
     const mp = e.target.closest("[data-mappos]"); if (mp) return mapPos(mp.dataset.mappos, mp.value);
