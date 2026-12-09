@@ -1311,3 +1311,5 @@ table.mgtab input[type=checkbox],table.mgtab input[type=radio]{width:18px;height
 details.mgdone{margin-top:14px}details.mgdone>summary{cursor:pointer;font-weight:650;min-height:32px}
 .sr-only{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
 .btn.danger{background:var(--bad);border-color:var(--bad);color:#fff}
+.stkbar #pq{width:280px;max-width:100%;min-height:36px}
+@media (max-width:600px){.stkbar #pq{flex:1 1 100%;width:auto}}
