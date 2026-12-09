@@ -10,7 +10,7 @@
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Be+Vietnam+Pro:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap">
 <link rel="icon" type="image/png" href="img/favicon.png">
-<link rel="stylesheet" href="css/app.css?v=20261208e">
+<link rel="stylesheet" href="css/app.css?v=20261209a">
 </head>
 <body>
 <div class="app">
@@ -24,10 +24,10 @@
   </main>
 </div>
 <script defer src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
-<script src="config.js?v=20261208e"></script>
+<script src="config.js?v=20261209a"></script>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.109.0/dist/umd/supabase.js"></script>
-<script src="js/auth.js?v=20261208e"></script>
-<script src="js/shell.js?v=20261208e"></script>
+<script src="js/auth.js?v=20261209a"></script>
+<script src="js/shell.js?v=20261209a"></script>
 <script>
 (async function () {
   const ME = await Auth.requireAuth();
@@ -200,6 +200,7 @@
     const SK = { code: (a) => pk(a.code), name: (a) => pk(a.name || a.code), tn: (a) => a.tn, av: (a) => a.av ?? -Infinity, pend: (a) => a.pend, on: (a) => a.on ?? -Infinity, value: (a) => a.value, st: (a) => a.cover };
     if (S.sort && SK[S.sort.k]) { const f = SK[S.sort.k], d = S.sort.dir; rows.sort((a, b) => { const x = f(a), y = f(b); return (typeof x === "string" ? x.localeCompare(y, "vi") : (x === y ? 0 : x < y ? -1 : 1)) * d; }); }
     else rows.sort((a, b) => (ST[a.st][2] - ST[b.st][2]) || (a.cover - b.cover) || (b.s30 - a.s30));
+    VIEWROWS = rows;
     const n = Math.max(1, Math.ceil(rows.length / S.per)); if (S.page > n - 1) S.page = n - 1;
     const pg = rows.slice(S.page * S.per, (S.page + 1) * S.per);
     const ini = (t) => String(t || "?").replace(/[^\p{L}\p{N} ]/gu, " ").trim().split(/\s+/).slice(0, 2).map((w) => w[0]).join("").toUpperCase() || "?";
@@ -225,9 +226,29 @@
     return `<div class="stkbar">${whSel}
         <input type="search" id="stq" placeholder="Tìm mã hoặc tên sản phẩm" value="${esc(S.q)}" aria-label="Tìm sản phẩm">
         <div class="stchips" role="group" aria-label="Lọc theo trạng thái">${chips}</div>
-        ${whMeta ? `<span class="muted">${whMeta}</span>` : ""}${CAN_WRITE && !Object.keys(IMG).length ? `<button type="button" class="btn ghost sm" id="imgPull" ${imgPull.busy ? "disabled" : ""} title="Lấy ảnh sản phẩm đang có trên POS về hiện ở bảng này. Sau đó web tự cập nhật ảnh mỗi 6 giờ.">${imgPull.busy ? '<span class="spinner"></span> Đang lấy ảnh…' : "Lấy ảnh từ POS"}</button>` : ""}</div>
+        ${whMeta ? `<span class="muted">${whMeta}</span>` : ""}${rows.length ? `<button type="button" class="btn ghost sm" id="stkExport" title="Tải về Excel đúng danh sách đang xem (theo kho, trạng thái và ô tìm đang chọn), đủ mọi trang">Xuất Excel</button>` : ""}${CAN_WRITE && !Object.keys(IMG).length ? `<button type="button" class="btn ghost sm" id="imgPull" ${imgPull.busy ? "disabled" : ""} title="Lấy ảnh sản phẩm đang có trên POS về hiện ở bảng này. Sau đó web tự cập nhật ảnh mỗi 6 giờ.">${imgPull.busy ? '<span class="spinner"></span> Đang lấy ảnh…' : "Lấy ảnh từ POS"}</button>` : ""}</div>
       ${imgPull.msg ? `<div class="msg ${imgPull.cls}" role="status">${imgPull.msg}</div>` : ""}${attnCard}
       ${rows.length ? `<div class="tw stkscroll" id="stkScroll" tabindex="0" role="region" aria-label="Bảng tồn theo sản phẩm, cuộn được. Bấm tiêu đề cột để sắp xếp, bấm một dòng để xem chi tiết."><table class="stktab pos"><thead>${head}</thead><tbody>${body}</tbody><tfoot>${foot}</tfoot></table></div><div class="stkfoot">${sumLine}${pager(rows.length)}</div>` : `<div class="card">${Shell.empty("inbox", S.q || S.st !== "all" ? "Không có sản phẩm khớp" : "Chưa có số tồn", S.q || S.st !== "all" ? "Thử bỏ lọc hoặc đổi từ khoá." : "Nhập số kiểm kho để bắt đầu theo dõi tồn.", "")}</div>`}`;
+  }
+  // Xuất Excel danh sách đang xem ở bảng tồn (đã lọc kho / trạng thái / ô tìm, đủ mọi trang, đúng thứ tự đang sắp).
+  let VIEWROWS = [];
+  function exportStock() {
+    if (typeof XLSX === "undefined") { Shell.toast("Không tải được thư viện Excel. Tải lại trang rồi thử lại.", { err: 1 }); return; }
+    if (!VIEWROWS.length) return;
+    const stName = { all: "tat-ca", het: "het-hang", sap: "sap-het", lau: "ton-lau", on: "on", chua: "chua-kiem-kho" }[S.st] || S.st;
+    const data = VIEWROWS.map((a) => {
+      const o = { "Mã sản phẩm": a.code, "Tên sản phẩm": a.name || a.code, "Kho": S.wh === "all" ? "Tất cả kho" : whName(S.wh) };
+      if (NT) o["Tổng nhập"] = a.tn || 0;
+      o["Có thể bán"] = a.av == null ? "" : a.av; o["Chờ gửi"] = a.pend || 0; o["Tổng tồn kho"] = a.on == null ? "" : a.on;
+      if (SEE_COST) o["Giá trị tồn"] = a.value || 0;
+      o["Bán 30 ngày"] = a.s30 || 0; o["Bán trung bình / ngày"] = Math.round((a.avg || 0) * 10) / 10; o["Trạng thái"] = ST[a.st][0];
+      return o;
+    });
+    const ws = XLSX.utils.json_to_sheet(data); ws["!cols"] = Object.keys(data[0]).map((k) => ({ wch: k === "Tên sản phẩm" ? 40 : k === "Mã sản phẩm" ? 24 : 16 }));
+    const wb = XLSX.utils.book_new(); XLSX.utils.book_append_sheet(wb, ws, "Ton kho");
+    const d = new Date(), day = d.getFullYear() + "-" + String(d.getMonth() + 1).padStart(2, "0") + "-" + String(d.getDate()).padStart(2, "0");
+    XLSX.writeFile(wb, `ton-kho-${stName}-${day}.xlsx`);
+    Shell.toast(`Đã tải ${N(data.length)} sản phẩm về máy.`);
   }
   const imgOf = (a) => IMG[pk(a.code)] || IMG[pk(a.name)] || "";
   // Một lớp cuộn: bảng tồn cao vừa khít phần còn lại của màn hình, trang không cuộn thêm.
@@ -601,6 +622,7 @@
     if (e.target.closest("#mAdd")) { readForm(); form.lines.push({ code: "", name: "", qty: "" }); paint(); const c = document.querySelectorAll(".mCode"); c[c.length - 1].focus(); return; }
     const dl = e.target.closest("[data-delline]"); if (dl) { readForm(); form.lines.splice(+dl.dataset.delline, 1); return paint(); }
     if (e.target.closest("#mCancel")) { form = null; return paint(); }
+    if (e.target.closest("#stkExport")) return exportStock();
     if (e.target.closest("#imgPull")) {
       imgPull = { busy: true, msg: "", cls: "muted" }; paint();
       try {
