@@ -1180,9 +1180,15 @@ function ensureKP(){
   const call=a=>rpcAll('kpi_report',a,['who','product_key']);
   const main=flt?call({...base,p_market:F.mkt||null,p_channel:F.ch==='all'?null:F.ch}).then(r=>{KP.noFlt=!!(r.error&&/function|schema cache|p_channel/i.test(r.error.message));return KP.noFlt?call(base):r}):(KP.noFlt=false,call(base));
   Promise.all([main,getKSet(m),
-    SEE_COST?sbc.from('pl_other').select('item,amount_vnd').eq('month',m):Promise.resolve({data:[]})]).then(([r,st,o])=>{
+    SEE_COST?sbc.from('pl_other').select('*').eq('month',m):Promise.resolve({data:[]}),
+    SEE_COST?rpcAll('ship_real_report',{p_from:dayISO(from),p_to:dayISO(to),p_project:F.proj||null,p_market:F.mkt||null,p_channel:F.ch==='all'?null:F.ch},['who','product_key']).catch(e=>({error:e})):Promise.resolve({error:1})]).then(([r,st,o,sh])=>{
     if(key!==KP.key)return;
-    KP.loading=false;KP.set=st;KP.month=m;KP.other={};(o.data||[]).forEach(x=>KP.other[x.item]=+x.amount_vnd||0);
+    KP.loading=false;KP.set=st;KP.month=m;
+    // Chi phí ngoài đơn hàng: dòng không ghi kênh = cả công ty (chia theo doanh thu); dòng có kênh = của riêng kênh đó (tính trọn).
+    KP.plRows=o.data||[];KP.other={};KP.own={};const chans=F.ch==='all'?null:F.ch.split(',');
+    KP.plRows.forEach(x=>{const ch=x.channel||'',v=+x.amount_vnd||0;if(ch&&chans&&!chans.includes(ch))return;KP.other[x.item]=(KP.other[x.item]||0)+v;if(ch)KP.own[x.item]=(KP.own[x.item]||0)+v});
+    // Cước vận chuyển thật (file của hãng) cho báo cáo KQKD; chưa chạy SQL / chưa tải file thì báo cáo dùng mức ước tính.
+    KP.ship=sh.error?null:(sh.data||[]).map(x=>({who:x.who||'~',pk:x.product_key,sOk:+x.ship_ok||0,sRet:+x.ship_ret||0,sProc:+x.ship_proc||0,nFee:+x.n_fee||0,mOk:+x.miss_ok||0,mRet:+x.miss_ret||0,mProc:+x.miss_proc||0}));
     if(r.error){KP.err=r.error.message;KP.rows=[]}else{KP.err='';KP.rows=r.data.map(kRow);KP.old=r.data.length>0&&!('ok_n' in r.data[0])}
     // Kỳ trước (khi bật so sánh): để ô Lợi nhuận gộp ở Tổng quan / Team / Nhân sự có mũi tên so sánh.
     if(F.cmp){const [pf,pt]=prevDates();call({...base,p_from:dayISO(pf),p_to:dayISO(pt),...(flt&&!KP.noFlt?{p_market:F.mkt||null,p_channel:F.ch==='all'?null:F.ch}:{})}).then(a=>{if(key!==KP.key||a.error)return;KP.prev=a.data.map(kRow);if(['tongquan','team','nhansu'].includes(view))render()})}
@@ -1204,10 +1210,14 @@ function plCalc(a,s,share){
 // phí dịch vụ vận chuyển 1% doanh thu + VAT 12%, phí NEMI 1% doanh thu, không có phí fulfill và bao bì;
 // chi phí test là số thật nhập theo tháng; chi phí khác để trống thì lấy 5% NET.
 const KQ={dvvc_pct:1.12,nemi_pct:1,other_pct:5};
-function kqCalc(a,s,share){
-  const c=kCalc(a,s),o=KP.other||{},x=k=>(+o[k]||0)*share;
+const SHF=['sOk','sRet','sProc','nFee','mOk','mRet','mProc'];
+function shipSum(keyFn){const m=new Map();(KP.ship||[]).forEach(r=>{const k=keyFn(r);let a=m.get(k);if(!a){a={};SHF.forEach(f=>a[f]=0);m.set(k,a)}SHF.forEach(f=>a[f]+=r[f])});return m}
+function kqCalc(a,s,share,shareOwn,sh,avg){
+  const c=kCalc(a,s),o=KP.other||{},own=KP.own||{},x=k=>((+o[k]||0)-(+own[k]||0))*share+(+own[k]||0)*(shareOwn||0);
+  // Cước thật: đơn có trong file lấy đúng số của hãng, đơn chưa có tạm tính theo cước trung bình của các đơn đã có.
+  const real=avg!=null;if(real){sh=sh||{sOk:0,sRet:0,sProc:0,mOk:0,mRet:0,mProc:0};c.ship=sh.sOk+sh.sRet+sh.sProc+(sh.mOk+sh.mRet+sh.mProc)*avg}
   const dvvc=c.ok*KQ.dvvc_pct/100,nemi=c.ok*KQ.nemi_pct/100;
-  const shipOk=c.n?c.ship*(a.okN||0)/c.n:0,shipRet=c.n?c.ship*(a.retN||0)/c.n:0,shipProc=c.ship-shipOk-shipRet;
+  const shipOk=real?sh.sOk+sh.mOk*avg:c.n?c.ship*(a.okN||0)/c.n:0,shipRet=real?sh.sRet+sh.mRet*avg:c.n?c.ship*(a.retN||0)/c.n:0,shipProc=c.ship-shipOk-shipRet;
   const direct=c.ship+c.cogs+dvvc+nemi+c.plat+c.ads,gp3=c.ok-direct;
   const test=x('test'),vn=x('qldn_vn')+x('nguyen_lieu')+x('luong_vn'),kho=x('kho_phil'),net=gp3-test-vn-kho;
   const cpkAuto=!(+o.chi_phi_khac>0),cpk=cpkAuto?Math.max(0,net)*KQ.other_pct/100:x('chi_phi_khac'),profit=net+x('thu_nhap_khac')-cpk;
@@ -1245,8 +1255,9 @@ V.kqkd=()=>{
   const s=KP.set,ms=monthShare(),T0=kSum(KP.rows,()=>'*')[0],totOk=KP.allOk||T0.ok||1,byProd=kqMode==='prod';
   if(byProd&&!PRODS)loadProducts();
   // Theo sản phẩm (giống form gốc): mỗi sản phẩm một cột, chi phí chung (dòng 9, 10, thu / chi khác) chỉ tính ở cột Tổng.
-  const T=kqCalc(T0,s,ms*(KP.allOk?Math.min(1,T0.ok/KP.allOk):1)),ovI=T.ok?T.over/T.ok:0,ovS=T.sent?T.over/T.sent:0,groups=byProd?kSum(KP.rows,r=>r.pk).sort((a,b)=>b.sent-a.sent).map(a=>[a.name||a.k,kqCalc(a,s,0),a.k])
-    :kSum(KP.rows,keyFn).sort((a,b)=>b.ok-a.ok).map(a=>[nameFn(a.k),kqCalc(a,s,ms*a.ok/totOk)]);
+  const shT=shipSum(()=>'*').get('*'),shipOn=!!(shT&&shT.nFee>0),avg=shipOn?(shT.sOk+shT.sRet+shT.sProc)/shT.nFee:null,shG=shipOn?shipSum(byProd?(r=>r.pk):keyFn):new Map(),shMiss=shipOn?shT.mOk+shT.mRet+shT.mProc:0;
+  const T=kqCalc(T0,s,ms*(KP.allOk?Math.min(1,T0.ok/KP.allOk):1),ms,shT,avg),ovI=T.ok?T.over/T.ok:0,ovS=T.sent?T.over/T.sent:0,groups=byProd?kSum(KP.rows,r=>r.pk).sort((a,b)=>b.sent-a.sent).map(a=>[a.name||a.k,kqCalc(a,s,0,0,shG.get(a.k),avg),a.k])
+    :kSum(KP.rows,keyFn).sort((a,b)=>b.ok-a.ok).map(a=>[nameFn(a.k),kqCalc(a,s,ms*a.ok/totOk,ms*a.ok/(T0.ok||1),shG.get(a.k),avg)]);
   const cols=[['Tổng',T]].concat(groups.length>1||byProd?groups:[]);
   // Số lượng hàng đã giao và giá vốn 1 sản phẩm theo từng sản phẩm (từ dòng hàng trong đơn).
   const pq=new Map();if(byProd&&PRODS)PRODS.rows.forEach(r=>{if(r.g!=='ok')return;const k=pkey(r.name);const o=pq.get(k)||{q:0,c:0};o.q+=r.qty;o.c+=r.cogs||0;pq.set(k,o)});
@@ -1256,7 +1267,7 @@ V.kqkd=()=>{
     ['Doanh số gửi đi (0)',a=>a.sent,'h'],['Số đơn đã gửi',a=>a.n,'ind','n'],
     ['I. Doanh thu (đơn đã giao)',a=>a.ok,'sec'],['Hoàn',a=>a.ret,'ind'],['Đang giao (chưa có kết quả)',a=>a.proc,'ind'],
     ['II. Chi phí = 1 + 2 + 3 + 4 + 5'+(T.plat?' (+ phí sàn)':''),a=>a.direct,'sec','cost'],
-    ['1. Chi phí vận chuyển',a=>a.ship,'h','cost'],['a. Đơn thành công',a=>a.shipOk,'ind'],['b. Đơn hoàn',a=>a.shipRet,'ind'],['c. Đơn đang xử lý',a=>a.shipProc,'ind'],
+    [shipOn?'1. Chi phí vận chuyển (cước thật theo file của hãng)':'1. Chi phí vận chuyển (ước tính)',a=>a.ship,'h','cost'],['a. Đơn thành công',a=>a.shipOk,'ind'],['b. Đơn hoàn',a=>a.shipRet,'ind'],['c. Đơn đang xử lý',a=>a.shipProc,'ind'],
     ['2. Giá vốn hàng đã giao',a=>a.cogs,'h','cost'],...(byProd?[['a. Số lượng hàng đã bán (đã giao)',(a,c)=>qOf(c)||0,'ind','n'],['b. Giá vốn 1 sản phẩm',(a,c)=>{const q=qOf(c);return q?a.cogs/q:0},'ind','unit']]:[]),
     ['3. Chi phí dịch vụ vận chuyển (1% doanh thu + VAT 12%)',a=>a.dvvc,'h','cost'],['4. Chi phí dịch vụ NEMI (1% doanh thu)',a=>a.nemi,'h','cost'],...(T.plat?[['Phí sàn (Shopee, TikTok)',a=>a.plat,'ind','cost']]:[]),['5. Chi phí marketing (quảng cáo)',a=>a.ads,'h','cost'],
     ['III. Lợi nhuận gộp = I − II',a=>a.gp3,'sec','res'],['Biên lợi nhuận / doanh thu = III ÷ I − chi phí chung',a=>a.ok?a.gp3/a.ok-ovI:NaN,'ind','pct'],['Biên lợi nhuận / doanh số = III ÷ (0) − chi phí chung',a=>a.sent?a.gp3/a.sent-ovS:NaN,'ind','pct'],
@@ -1274,10 +1285,18 @@ V.kqkd=()=>{
   const oldSql=KP.old?`<span class="pill p-bad">Chưa tách cước theo trạng thái đơn ${tipT('Dòng 1a, 1b chưa tách được cước theo đơn thành công / hoàn: cần chạy file SQL 20261027000000_pl_detail.sql trên Supabase.')}</span>`:'';
   const missing=T.miss?`<span class="pill p-warn">${N(T.miss)} đơn chưa có giá vốn ${tipT('Đơn đã giao có sản phẩm chưa khớp giá nhập, phần đó đang tính giá vốn bằng 0. Sửa ở Quản trị → Giá vốn.')}</span>${Auth.ADMIN_TABS.giavon.includes(ME.role)?'<a class="btn ghost sm" href="admin#giavon">Mở Giá vốn</a>':''}`:'';
   const noTest=T.sent&&!(+(KP.other||{}).test>0)?`<span class="pill p-warn">Chưa nhập chi phí test ${tipT('Dòng 6 lấy số thật của tháng, nhập ở ô “Chi phí ngoài đơn hàng” bên dưới. Chưa nhập nên đang bằng 0.')}</span>`:'';
+  const shipPill=!T.sent?'':!KP.ship?`<span class="pill p-warn">Cước vận chuyển đang ước tính ${tipT('Dòng 1 đang nhân số đơn với mức cước trong thông số KPI. Để lấy cước thật: admin chạy file SQL 20261210010000_kqkd_real.sql trên Supabase, rồi tải file cước của hãng ở mục “Cước vận chuyển thực tế” bên dưới.')}</span>`
+    :!shipOn?`<span class="pill p-warn">Cước vận chuyển đang ước tính: chưa có file cước của kỳ này ${tipT('Dòng 1 đang nhân số đơn với mức cước trong thông số KPI. Tải file cước của hãng vận chuyển ở mục “Cước vận chuyển thực tế” bên dưới để lấy số thật.')}</span>`
+    :shMiss?`<span class="pill p-warn">${N(shMiss)} / ${N(shMiss+shT.nFee)} đơn chưa có cước trong file ${tipT('Các đơn này tạm tính theo cước trung bình của những đơn đã có ('+M(Math.round(avg))+' đ / đơn). Tải thêm file cước của hãng để đủ.')}</span>`
+    :`<span class="pill p-good">Cước thật: đủ ${N(shT.nFee)} đơn</span>`;
   const noAds=T.sent&&!T.usd?`<span class="pill p-warn">Chưa có chi phí quảng cáo ${tipT('Kỳ này chưa ai nhập chi phí ads (màn Chi phí ads), nên dòng 6 đang bằng 0.')}</span>`:'';
-  const o=KP.other||{};
-  const otherCard=`<form class="card" id="plForm" novalidate><div class="cardhead"><div><h2>Chi phí ngoài đơn hàng · tháng ${fmtM(KP.month)}</h2><p class="hint">Số cả tháng (đồng). Báo cáo lấy theo số ngày của khoảng đang xem${ms<1?` (${P(ms,0)} tháng)`:''} và chia cho từng ${multiProj?'dự án':'team'} theo doanh thu.${CAN_KSET?'':' Chỉ admin và kế toán sửa được.'}</p></div></div>
-    <div class="form">${PL_ITEMS.map(([k,l])=>`<label for="pl_${k}">${l.replace(/^[a-c]\. /,'')}<input id="pl_${k}" class="plnum" type="text" inputmode="numeric" autocomplete="off" value="${o[k]?N(Math.round(o[k])):''}" placeholder="VD 145.000.000" ${CAN_KSET?'':'disabled'}></label>`).join('')}</div>
+  // Ô nhập theo kênh đang lọc: chọn đúng một kênh thì nhập / sửa số của riêng kênh đó; còn lại là số chung cả công ty.
+  const plCh=F.ch!=='all'&&!F.ch.includes(',')&&F.ch!=='__none'?F.ch:'',chName=id=>(byId(CAT.channels,id)||{name:id}).name;KP.plCh=plCh;
+  const o={};(KP.plRows||[]).forEach(x=>{if((x.channel||'')===plCh)o[x.item]=+x.amount_vnd||0});
+  const byCh=new Map();(KP.plRows||[]).forEach(x=>{const c=x.channel||'';if(c!==plCh&&+x.amount_vnd)byCh.set(c,(byCh.get(c)||0)+(+x.amount_vnd))});
+  const chNote=byCh.size?`<p class="hint keep" style="margin:0 0 8px">Đã nhập ở chỗ khác trong tháng này: ${[...byCh].map(([c,v])=>`<b>${c?esc(chName(c)):'Cả công ty'}</b> ${M(v)}`).join(' · ')}. Muốn sửa số của kênh nào thì chọn kênh đó ở bộ lọc phía trên.</p>`:'';
+  const otherCard=`<form class="card" id="plForm" novalidate><div class="cardhead"><div><h2>Chi phí ngoài đơn hàng · tháng ${fmtM(KP.month)} · ${plCh?'kênh '+esc(chName(plCh)):'cả công ty'}</h2><p class="hint keep">${plCh?`Số cả tháng (đồng) của <b>riêng kênh ${esc(chName(plCh))}</b>: báo cáo của kênh này tính trọn, không chia với kênh khác.`:'Số cả tháng (đồng) của <b>cả công ty</b>: web chia cho từng kênh theo doanh thu. Nếu kế toán đã chia sẵn theo kênh, chọn kênh ở bộ lọc phía trên rồi nhập số của kênh đó.'} Báo cáo lấy theo số ngày của khoảng đang xem${ms<1?` (${P(ms,0)} tháng)`:''} và chia cho từng ${multiProj?'dự án':'team'} theo doanh thu.${CAN_KSET?'':' Chỉ admin và kế toán sửa được.'}</p></div></div>
+    ${chNote}<div class="form">${PL_ITEMS.map(([k,l])=>`<label for="pl_${k}">${l.replace(/^[a-c]\. /,'')}<input id="pl_${k}" class="plnum" type="text" inputmode="numeric" autocomplete="off" value="${o[k]?N(Math.round(o[k])):''}" placeholder="VD 145.000.000" ${CAN_KSET?'':'disabled'}></label>`).join('')}</div>
     <p class="hint keep" style="margin:6px 0 0">Gõ số tiền đồng, không có số lẻ: 145000000 hoặc 145.000.000 đều được (dấu chấm / phẩy chỉ để ngăn cách hàng nghìn).</p>
     ${CAN_KSET?`<div class="formrow"><button class="btn" type="submit">Lưu cho tháng ${fmtM(KP.month)}</button><span class="fmsg" id="plMsg"></span></div>`:''}</form>`;
   // Ô số tóm tắt (đọc lướt) và cơ cấu chi phí: khoản nào chiếm nhiều nhất trên doanh số gửi đi.
@@ -1291,13 +1310,14 @@ V.kqkd=()=>{
   const modeSeg=`<div class="seg" role="group" aria-label="Cột của báo cáo">${[...(multiProj?[['proj','Theo dự án']]:[]),['team','Theo team'],['prod','Theo sản phẩm']].map(([k,l])=>`<button type="button" data-kqmode="${k}" class="${(kqMode===k||(k==='team'&&kqMode==='proj'&&!multiProj))?'on':''}" aria-pressed="${kqMode===k||(k==='team'&&kqMode==='proj'&&!multiProj)}">${l}</button>`).join('')}</div>`;
   return `${tiles}${costCard}<div class="card pl c-green"><div class="cardhead"><div><h2>Báo cáo kết quả kinh doanh · ${esc(rangeLabel())}</h2></div><div class="page-actions">${modeSeg}${exportBtn('tPL')}</div></div>
     ${(()=>{const fl=F.ch!=='all'||F.mkt;const nf=fl&&KP.noFlt?`<span class="pill p-warn">Chưa lọc theo kênh / thị trường ${tipT('Báo cáo đang hiện số của mọi kênh. Admin chạy file SQL 20261111000000_kqkd_filters.sql trên Supabase để lọc được.')}</span>`:'';
-      const sh=fl&&!KP.noFlt&&KP.allOk?`<span class="pill p-info">Chi phí chung chia theo doanh thu: ${P(T0.ok/KP.allOk)} ${tipT('Chi phí Việt Nam, kho Philippines, thu / chi khác của cả công ty được chia theo tỷ lệ doanh thu đã giao của phần đang lọc trên toàn công ty.')}</span>`:'';
-      return oldSql||missing||noAds||noTest||nf||sh?`<div class="warnrow">${nf}${oldSql}${missing}${noAds}${noTest}${sh}</div>`:''})()}
+      const sh=fl&&!KP.noFlt&&KP.allOk?`<span class="pill p-info">Chi phí chung chia theo doanh thu: ${P(T0.ok/KP.allOk)} ${tipT('Chi phí nhập cho “Cả công ty” được chia theo tỷ lệ doanh thu đã giao của phần đang lọc trên toàn công ty. Chi phí nhập riêng cho kênh đang xem thì tính trọn, không chia.')}</span>`:'';
+      return oldSql||missing||noAds||noTest||shipPill||nf||sh?`<div class="warnrow">${nf}${oldSql}${missing}${noAds}${noTest}${shipPill}${sh}</div>`:''})()}
     ${(()=>{const mw=240+130+84+(cols.length-1)*124,cg=`<colgroup><col style="width:240px"><col style="width:130px"><col style="width:84px">${cols.slice(1).map(()=>'<col style="width:124px">').join('')}</colgroup>`;
       // Hàng tiêu đề là bảng riêng, cố định dưới bộ lọc (sticky thật, không giật); kéo ngang thân bảng thì tiêu đề kéo theo.
       return `<div class="fh"><table id="tPLh" class="pltab" style="min-width:${mw}px">${cg}<thead><tr><th class="l">Chỉ tiêu (đồng)</th>${cols.map((c,i)=>`<th title="${esc(c[0])}"><span class="pn">${esc(c[0])}</span></th>${i===0?'<th>Tỷ lệ</th>':''}`).join('')}</tr></thead></table></div>
       <div class="tw fhb"><table id="tPL" class="pltab" style="min-width:${mw}px">${cg}<tbody>${body}</tbody></table></div>`})()}</div>
   ${otherCard}
+  ${shipCard()}
   <div class="card c-blue" id="jt"><h2>Đối soát file J&amp;T / FFM</h2>
   <div class="msg warn gpnote" role="note"><b>Ghi chú</b><br>Chọn đơn vị FFM, rồi tải file .xlsx hoặc .csv (file xuất từ J&amp;T / FFM dùng được luôn). Cần cột <b>COD</b> và <b>Order Status</b> (hoặc Trạng thái: Delivered / Signed = đã giao, Returned = hoàn);
     nên có <b>Mã vận đơn</b> (Waybill Number, để bỏ dòng trùng) và <b>Tên sản phẩm</b> (để xem hoàn theo sản phẩm). File chỉ đọc trong trình duyệt, không gửi đi đâu. <button class="lnk" type="button" id="jtSample">Tải file mẫu</button></div>
@@ -1305,14 +1325,70 @@ V.kqkd=()=>{
   <div class="drop" id="drop"><input type="file" id="jtFile" accept=".xlsx,.xls,.csv" style="max-width:100%"><div style="margin-top:6px;font-size:12px">hoặc kéo thả file vào đây</div></div>
   <div id="jtOut" style="margin-top:14px"></div></div>`;
 };
+// ---------- cước vận chuyển thực tế: tải file của hãng (mã vận đơn + cước), web ghép vào đơn theo mã vận đơn ----------
+const SF={rows:null,keys:[],kWb:'',kFee:'',kFee2:'',file:'',carrier:'',msg:'',cls:'',busy:'',files:null,filesErr:'',arm:''};
+const sfNum=v=>{if(typeof v==='number')return v;const t=String(v).replace(/[^\d,.-]/g,'');return parseFloat(t.includes(',')&&!t.includes('.')?t.replace(',','.'):t.replace(/,/g,''))||0};
+function sfLoadFiles(){SF.files=null;sbc.rpc('ship_fee_files').then(({data,error})=>{SF.files=error?[]:(data||[]);SF.filesErr=error?error.message:'';if(view==='kqkd')render()})}
+// Cộng cước theo mã vận đơn (một mã có thể nằm nhiều dòng: chiều đi, chiều hoàn).
+function sfAgg(){const m=new Map();let bad=0;(SF.rows||[]).forEach(r=>{const t=String(r[SF.kWb]==null?'':r[SF.kWb]).trim().toUpperCase();if(!t){bad++;return}const f=sfNum(r[SF.kFee])+(SF.kFee2?sfNum(r[SF.kFee2]):0);m.set(t,(m.get(t)||0)+f)});return {m,bad}}
+function shipCard(){
+  if(!SEE_COST)return '';
+  if(SF.files===null&&!SF.filesReq){SF.filesReq=true;sfLoadFiles()}
+  const need=/ship_fee_files|schema cache|function/i.test(SF.filesErr||'');
+  const opt=(sel,none)=>(none?`<option value="">${none}</option>`:'')+SF.keys.map(k=>`<option value="${esc(k)}" ${k===sel?'selected':''}>${esc(k)}</option>`).join('');
+  let prev='';
+  if(SF.rows){const {m,bad}=sfAgg(),tot=[...m.values()].reduce((t,v)=>t+v,0),dup=SF.rows.length-bad-m.size;
+    prev=`<div class="form" style="margin-top:12px"><label for="sfWb">Cột mã vận đơn<select id="sfWb">${opt(SF.kWb)}</select></label><label for="sfFee">Cột cước<select id="sfFee">${opt(SF.kFee)}</select></label>
+      <label for="sfFee2">Cộng thêm cột (nếu có, VD cước hoàn)<select id="sfFee2">${opt(SF.kFee2,'Không')}</select></label><label for="sfCar">Hãng vận chuyển<input id="sfCar" type="text" maxlength="40" value="${esc(SF.carrier)}" placeholder="VD J&T"></label></div>
+      <div class="statstrip" style="margin:12px 0"><div><span class="l">Vận đơn</span><b>${N(m.size)}</b><span class="muted">${esc(SF.file)}</span></div><div><span class="l">Tổng cước</span><b>${N(Math.round(tot))}</b><span class="muted">tiền của thị trường (peso)</span></div>
+        <div><span class="l">Trung bình / vận đơn</span><b>${m.size?N(Math.round(tot/m.size*100)/100):'–'}</b></div><div><span class="l">Dòng trùng mã</span><b>${N(dup)}</b><span class="muted">đã cộng dồn${bad?' · '+N(bad)+' dòng không có mã':''}</span></div></div>
+      ${!tot?'<div class="msg warn" role="status">Tổng cước đang bằng 0: kiểm tra đã chọn đúng cột cước chưa.</div>':''}
+      <div class="formrow"><button type="button" class="btn" id="sfSave" ${SF.busy||!m.size||!tot?'disabled':''}>${SF.busy||`Lưu cước của ${N(m.size)} vận đơn`}</button><button type="button" class="btn ghost" id="sfCancel" ${SF.busy?'disabled':''}>Bỏ file này</button></div>`}
+  const list=SF.files&&SF.files.length?`<div class="tw" style="margin-top:12px"><table><thead><tr><th class="l">File đã tải</th><th class="l">Hãng</th><th>Vận đơn</th><th>Tổng cước</th><th class="l">Lúc tải</th>${CAN_KSET?'<th></th>':''}</tr></thead><tbody>
+    ${SF.files.map(f=>`<tr><td class="l">${esc(f.file||'(không tên)')}</td><td class="l">${esc(f.carrier||'')}</td><td>${N(f.n)}</td><td>${N(Math.round(f.fee))}</td><td class="l muted">${esc(new Date(f.at).toLocaleString('vi-VN'))}${f.by?' · '+esc(f.by):''}</td>${CAN_KSET?`<td class="actions"><button type="button" class="lnk ${SF.arm===f.file?'danger':''}" data-sfdel="${esc(f.file)}">${SF.arm===f.file?'Bấm lần nữa để xoá cước của file này':'Xoá'}</button></td>`:''}</tr>`).join('')}</tbody></table></div>`:'';
+  return `<div class="card c-blue" id="sf"><div class="cardhead"><div><h2>Cước vận chuyển thực tế ${tipT('Dòng “1. Chi phí vận chuyển” của báo cáo lấy cước thật từ các file này, ghép với đơn theo mã vận đơn. Mức cước / đơn trong thông số KPI chỉ dùng cho bảng KPI nhân sự.')}</h2><p class="hint keep">Tải file đối soát / bảng kê cước của hãng vận chuyển (J&amp;T, GPX…): cần cột <b>mã vận đơn</b> và cột <b>cước</b>. Tải lại file mới thì mã trùng được thay bằng số mới.</p></div></div>
+    ${need?'<div class="msg warn" role="status">Chưa dùng được: admin chạy file SQL 20261210010000_kqkd_real.sql trên Supabase trước.</div>':''}
+    ${CAN_KSET&&!SF.rows?`<div class="formrow"><label for="sfFile" class="muted">Chọn file cước (.xlsx, .csv)</label><input type="file" id="sfFile" accept=".xlsx,.xls,.csv" style="max-width:100%"></div>`:''}${CAN_KSET?'':'<p class="muted">Chỉ admin và kế toán tải được file cước.</p>'}
+    ${SF.msg?`<div class="msg ${SF.cls}" role="status">${SF.msg}</div>`:''}${prev}${SF.files===null&&!need?'<div class="skel" style="height:12px;margin-top:12px"></div>':list||(need?'':'<p class="muted" style="margin-top:12px">Chưa có file cước nào: báo cáo đang dùng mức cước ước tính.</p>')}</div>`;
+}
+function sfRead(file){
+  SF.msg='';SF.cls='';
+  if(typeof XLSX==='undefined'){SF.msg='Không tải được thư viện đọc Excel. Thử lưu file thành .csv rồi tải lại.';SF.cls='neg';render();return}
+  const fr=new FileReader();
+  fr.onload=e=>{try{
+    const isCsv=/\.csv$/i.test(file.name);const wb=isCsv?XLSX.read(new TextDecoder('utf-8').decode(e.target.result).replace(/^\ufeff/,''),{type:'string'}):XLSX.read(new Uint8Array(e.target.result),{type:'array'});
+    const data=XLSX.utils.sheet_to_json(wb.Sheets[wb.SheetNames[0]],{defval:''});
+    if(!data.length){SF.msg='File không có dòng dữ liệu nào.';SF.cls='neg';render();return}
+    const keys=Object.keys(data[0]),nk=k=>k.normalize('NFC').toLowerCase().replace(/\s+/g,' ').trim(),find=(...c)=>keys.find(k=>c.some(x=>nk(k).includes(x)))||'';
+    SF.rows=data;SF.keys=keys;SF.file=file.name;SF.kFee2='';
+    SF.kWb=find('waybill','mã vận đơn','ma van don','tracking','vận đơn','awb')||keys[0];
+    SF.kFee=find('tổng cước','total fee','total freight','shipping fee','freight','cước','cuoc','phí vận chuyển','fee')||keys[Math.min(1,keys.length-1)];
+    if(!SF.carrier)SF.carrier=/gpx/i.test(file.name)?'GPX':/j&?t|jnt/i.test(file.name)?'J&T':'';
+    render()}catch(x){SF.rows=null;SF.msg='Không đọc được file: '+esc(x.message)+'. Kiểm tra file là .xlsx hoặc .csv.';SF.cls='neg';render()}};
+  fr.readAsArrayBuffer(file);
+}
+async function sfSave(){
+  const {m}=sfAgg(),all=[...m].map(([t,f])=>({t,f})),name=SF.file;let done=0;
+  for(let i=0;i<all.length;i+=2000){
+    SF.busy=`Đang lưu ${N(Math.min(i+2000,all.length))} / ${N(all.length)}…`;render();
+    const {error}=await sbc.rpc('ship_fees_save',{p_rows:all.slice(i,i+2000),p_carrier:SF.carrier||null,p_file:name,p_by:ME.full_name||ME.email||''});
+    if(error){SF.busy='';SF.msg=`Mới lưu được ${N(done)} / ${N(all.length)} vận đơn: ${/ship_fees_save|schema cache/i.test(error.message)?'cần chạy file SQL 20261210010000_kqkd_real.sql trên Supabase trước':esc(error.message)}. Bấm lưu lại để tiếp tục.`;SF.cls='neg';render();return}
+    done+=Math.min(2000,all.length-i)}
+  SF.busy='';SF.rows=null;SF.msg=`Đã lưu cước của ${N(done)} vận đơn từ file ${esc(name)}. Báo cáo phía trên đã tính lại.`;SF.cls='pos';
+  Shell.toast('Đã lưu cước vận chuyển thực tế.');KP.key='';sfLoadFiles();render();
+}
 // Xuất Excel bảng KQKD: đọc thẳng từ bảng đang hiện.
 async function savePL(){
   const rows=[],msg=$('#plMsg');
   // Tiền đồng không có số lẻ: dấu chấm / phẩy / khoảng trắng chỉ là ngăn cách hàng nghìn ("144,994,323" = 144.994.323 đ).
   for(const [k,l] of PL_ITEMS){const v=val('pl_'+k);if(/[^\d.,\s]/.test(v)){msg.className='fmsg neg';msg.textContent=`“${l.replace(/^[a-c]\. /,'')}”: chỉ gõ chữ số (VD 145000000 hoặc 145.000.000).`;$('#pl_'+k).focus();return}
-    const n=+(v.replace(/\D/g,'')||0);rows.push({month:KP.month,item:k,amount_vnd:n,updated_at:new Date().toISOString()})}
+    const n=+(v.replace(/\D/g,'')||0);rows.push({month:KP.month,item:k,channel:KP.plCh||'',amount_vnd:n,updated_at:new Date().toISOString()})}
   msg.className='fmsg muted';msg.textContent='Đang lưu…';
-  const {error}=await sbc.from('pl_other').upsert(rows,{onConflict:'month,item'});
+  let {error}=await sbc.from('pl_other').upsert(rows,{onConflict:'month,item,channel'});
+  // Database chưa có cột kênh: số chung cả công ty vẫn lưu kiểu cũ; số theo kênh thì cần chạy SQL trước.
+  if(error&&/channel|constraint|conflict/i.test(error.message)){
+    if(KP.plCh){msg.className='fmsg neg';msg.textContent='Chưa lưu được theo kênh: cần chạy file SQL 20261210010000_kqkd_real.sql trên Supabase trước.';return}
+    ({error}=await sbc.from('pl_other').upsert(rows.map(({channel,...r})=>r),{onConflict:'month,item'}))}
   if(error){msg.className='fmsg neg';msg.textContent='Chưa lưu được: '+error.message+'. Kiểm tra đã chạy file SQL 20261027000000_pl_detail.sql chưa.';return}
   Shell.toast(`Đã lưu chi phí ngoài đơn hàng tháng ${fmtM(KP.month)}.`);KP.key='';render();
 }
@@ -1708,6 +1784,11 @@ document.addEventListener('click',e=>{
   const t=e.target.closest('[data-team]');if(t){curTeam=t.dataset.team;store.set('team',curTeam);render();return}
   const g=e.target.closest('[data-go]');if(g&&g.dataset.go){const i=g.dataset.go.indexOf(':');const v=g.dataset.go.slice(0,i),k=g.dataset.go.slice(i+1);if(v==='chiphi'&&k&&view==='chiphi'&&!adLeave())return;if(v==='team'){curTeam=k;store.set('team',k)}if(v==='nhansu'){curStaff=k;store.set('staff',k)}if(v==='kpi')kWho=k;if(v==='sanpham'){if(k.startsWith('@niche:')){pNiche=k.slice(7);pTab='all';pDetail=''}else pDetail=k}if(v==='chiphi'&&k){const [d,st]=k.split('|');adDay=d;adStaff=st;adEdit=null}if(ALLOWED.includes(v))go(v);return}
   const kv=e.target.closest('[data-kview]');if(kv){kView=kv.dataset.kview;store.set('kview',kView);render();return}
+  if(e.target.closest('#sfSave')){sfSave();return}
+  if(e.target.closest('#sfCancel')){SF.rows=null;SF.msg='';render();return}
+  const sfd=e.target.closest('[data-sfdel]');if(sfd){const f=sfd.dataset.sfdel;if(SF.arm!==f){SF.arm=f;render();return}SF.arm='';
+    sbc.rpc('ship_fees_delete_file',{p_file:f}).then(({error})=>{if(error){SF.msg='Chưa xoá được: '+esc(error.message);SF.cls='neg'}else{SF.msg='';Shell.toast('Đã xoá cước của file '+f+'.')}KP.key='';sfLoadFiles();render()});return}
+  if(SF.arm){SF.arm='';render()}
   const kq=e.target.closest('[data-kqmode]');if(kq){kqMode=kq.dataset.kqmode;store.set('kqmode2',kqMode);render();return}
   const km=e.target.closest('[data-kmode]');if(km&&!RD_ONLY){kMode=km.dataset.kmode;store.set('kmode',kMode);kWho='';render();return}
   if(e.target.closest('#kSetBtn')){kSetOpen=!kSetOpen;render();return}
@@ -1770,6 +1851,9 @@ document.addEventListener('change',e=>{
   if(e.target.id==='fFrom'||e.target.id==='fTo'){const k=e.target.id==='fFrom'?'from':'to';if(e.target.value){F[k]=e.target.value;store.set(k,F[k]);setF('range','custom')}}
   if(e.target.id==='staffSel'){curStaff=e.target.value;store.set('staff',curStaff);pgState('prodStaff').page=0;render()}
   if(e.target.id==='jtFile'&&e.target.files[0])runJT(e.target.files[0]);
+  if(e.target.id==='sfFile'&&e.target.files[0])sfRead(e.target.files[0]);
+  if(['sfWb','sfFee','sfFee2'].includes(e.target.id)){SF.kWb=val('sfWb');SF.kFee=val('sfFee');SF.kFee2=val('sfFee2');SF.carrier=val('sfCar');render()}
+  if(e.target.id==='sfCar')SF.carrier=e.target.value.trim();
   if(e.target.id==='kWhoSel'){kWho=e.target.value;render()}
   if(e.target.matches&&e.target.matches('[data-kshow]')){kShowHow=e.target.checked;render()}
   if(e.target.id==='kAllProds'){kAllProds=e.target.checked;store.set('kallp',kAllProds?'1':'0');render()}
