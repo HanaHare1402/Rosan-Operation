@@ -90,7 +90,7 @@
 
   // ---------- trạng thái trang ----------
   const HP = new URLSearchParams((location.hash.split("?")[1]) || "");
-  const TABS = [["ton", "Tồn kho"], ["phieu", "Phiếu kho"], ["kiem", "Kiểm kho"], ["combo", "Combo"], ...(CAN_CFG ? [["kho", "Cấu hình kho"]] : [])];
+  const TABS = [["ton", "Tồn kho"], ["phieu", "Phiếu kho"], ["kiem", "Kiểm kho"], ["combo", "Combo"], ...(SEE_COST ? [["bc", "Báo cáo nhập xuất tồn"]] : []), ...(CAN_CFG ? [["kho", "Cấu hình kho"]] : [])];
   let tab = (location.hash.slice(1).split("?")[0]) || "ton"; if (!TABS.some(([k]) => k === tab)) tab = "ton";
   try { history.replaceState(null, "", "#" + tab); } catch (e) {}
   const S = { wh: store.get("stk_wh", "all"), st: HP.get("st") || "all", q: "", page: 0, per: +store.get("per_stk", "50") || 50, detail: null, sort: null };
@@ -188,9 +188,98 @@
     if (err) { $("#view").innerHTML = `<div class="card">${Shell.empty("alert", "Chưa tải được tồn kho", esc(err), '<button class="btn ghost sm" type="button" id="reload2">Thử lại</button>')}</div>`; return; }
     if (loading && !WH.length) return;
     const keepFocus = document.activeElement && document.activeElement.id, selStart = document.activeElement && document.activeElement.selectionStart;
-    $("#view").innerHTML = ({ ton: vTon, phieu: vPhieu, kiem: vKiem, combo: vCombo, kho: vKho })[tab]();
+    $("#view").innerHTML = ({ ton: vTon, phieu: vPhieu, kiem: vKiem, combo: vCombo, kho: vKho, bc: vBc })[tab]();
     fitTable();
     if (keepFocus) { const e = document.getElementById(keepFocus); if (e) { e.focus(); try { if (selStart != null) e.setSelectionRange(selStart, selStart); } catch (x) {} } }
+  }
+
+  // ===== Báo cáo tổng hợp tồn kho cho kế toán: đầu kỳ – nhập – xuất – cuối kỳ (số lượng và giá trị) =====
+  // Lùi từ tồn hiện tại: cuối kỳ = tồn hiện tại − phát sinh sau kỳ; đầu kỳ = cuối kỳ − phát sinh trong kỳ.
+  const BC = { preset: "month", from: "", to: "", wh: "all", q: "", val: true, key: "", rows: null, notes: [], loading: false, prog: "", err: "" };
+  const bcRange = () => {
+    const d = new Date(), y = d.getFullYear(), m = d.getMonth();
+    if (BC.preset === "month") return [isoD(new Date(y, m, 1)), today];
+    if (BC.preset === "last") return [isoD(new Date(y, m - 1, 1)), isoD(new Date(y, m, 0))];
+    if (BC.preset === "quarter") return [isoD(new Date(y, m - m % 3, 1)), today];
+    return [BC.from || isoD(new Date(y, m, 1)), BC.to || today];
+  };
+  const FL = ["nhap", "chuyen_den", "chuyen_di", "dc_cong", "dc_tru", "ban", "hoan"];
+  const flIn = (x) => x.nhap + x.chuyen_den + x.hoan + x.dc_cong, flOut = (x) => x.ban + x.chuyen_di + x.dc_tru;
+  async function loadBc() {
+    const [from, to] = bcRange(), key = [from, to, BC.wh, loadedAt && +loadedAt].join("|");
+    if (key === BC.key) return; BC.key = key; BC.rows = null; BC.err = ""; BC.notes = []; BC.loading = true; BC.prog = "";
+    if (from > to) { BC.loading = false; BC.err = "Ngày bắt đầu phải trước ngày kết thúc."; return paint(); }
+    const whs = activeWH().filter((w) => BC.wh === "all" || w.id === BC.wh), end = addDay(to, 1), out = [], notes = [];
+    const cost = new Map(); R.forEach((r) => { if (r.cost != null && !cost.has(r.pk)) cost.set(r.pk, r.cost); });
+    const call = async (wh, a, b) => { const { data, error } = await sb.rpc("stock_flow", { p_wh: wh, p_from: a, p_to: b }); if (error) throw error; return data || []; };
+    try {
+      for (const w of whs) {
+        const base = asOf(w.id);
+        if (!base) { notes.push(`${esc(w.name)}: chưa có kiểm kho nên chưa tính được tồn.`); continue; }
+        if (end <= base) { notes.push(`${esc(w.name)}: kỳ này nằm trước mốc kiểm kho ${fmtD(base)}, web không còn số để tính.`); continue; }
+        const start = from < base ? base : from;
+        if (start !== from) notes.push(`${esc(w.name)}: đầu kỳ lấy từ mốc kiểm kho ${fmtD(base)} (phát sinh trước mốc không còn tính).`);
+        // Gọi theo từng tháng để mỗi lệnh đủ nhẹ.
+        const m = new Map(), add = (list, f) => list.forEach((x) => { let a = m.get(x.product_key); if (!a) { a = { pk: x.product_key, code: x.code, name: x.name, per: {}, aft: {} }; FL.forEach((k) => { a.per[k] = 0; a.aft[k] = 0; }); m.set(x.product_key, a); } FL.forEach((k) => { a[f][k] += +x[k] || 0; }); if (!a.name && x.name) a.name = x.name; });
+        let a = start, i = 0; const chunks = [];
+        while (a < end) { const [y, mo] = a.split("-").map(Number), nx = isoD(new Date(y, mo, 1)), b = nx < end ? nx : end; chunks.push([a, b]); a = b; }
+        for (const [c1, c2] of chunks) { BC.prog = `${w.name}: ${++i} / ${chunks.length + (end <= today ? 1 : 0)}`; if (tab === "bc") paint(); add(await call(w.id, c1, c2), "per"); if (BC.key !== key) return; }
+        if (end <= today) { BC.prog = `${w.name}: phát sinh sau kỳ`; if (tab === "bc") paint(); add(await call(w.id, end, null), "aft"); if (BC.key !== key) return; }
+        R.forEach((r) => { if (r.wh === w.id && !m.has(r.pk)) { const z = { pk: r.pk, code: r.code, name: r.name, per: {}, aft: {} }; FL.forEach((k) => { z.per[k] = 0; z.aft[k] = 0; }); m.set(r.pk, z); } });
+        m.forEach((x) => {
+          const r = R.find((y) => y.wh === w.id && y.pk === x.pk), now = r && r.on != null ? r.on : 0;
+          const close = now - (flIn(x.aft) - flOut(x.aft)), nin = flIn(x.per), nout = flOut(x.per), open = close - nin + nout;
+          if (!open && !nin && !nout && !close) return;
+          const c = cost.has(x.pk) ? cost.get(x.pk) : null;
+          out.push({ wh: w.id, pk: x.pk, code: (r && r.code) || x.code || x.pk, name: (r && r.name) || x.name || "", open, nin, nout, close, cost: c, per: x.per });
+        });
+      }
+      BC.rows = out.sort((a, b) => a.wh.localeCompare(b.wh) || String(a.code).localeCompare(String(b.code))); BC.notes = notes;
+    } catch (x) { BC.err = /stock_flow|schema cache|function/i.test(x.message || "") ? "Chưa có hàm tính báo cáo trên database: admin chạy file SQL 20261210020000_stock_flow.sql trên Supabase." : "Chưa tính được báo cáo: " + esc(x.message || String(x)) + ". Thử chọn kỳ ngắn hơn."; }
+    BC.loading = false; BC.prog = ""; if (tab === "bc") paint();
+  }
+  const bcView = () => { const q = pk(BC.q); return (BC.rows || []).filter((r) => !q || pk(r.code).includes(q) || pk(r.name).includes(q)); };
+  function vBc() {
+    if (!SEE_COST) return ""; loadBc();
+    const [from, to] = bcRange(), whs = activeWH();
+    const seg = `<div class="seg" role="group" aria-label="Kỳ báo cáo">${[["month", "Tháng này"], ["last", "Tháng trước"], ["quarter", "Quý này"], ["custom", "Tự chọn"]].map(([k, l]) => `<button type="button" data-bcp="${k}" class="${BC.preset === k ? "on" : ""}" aria-pressed="${BC.preset === k}">${l}</button>`).join("")}</div>`;
+    const bar = `<div class="stkbar">${seg}${BC.preset === "custom" ? `<label class="sr-only" for="bcFrom">Từ ngày</label><input type="date" id="bcFrom" value="${esc(from)}" max="${today}"><label class="sr-only" for="bcTo">Đến ngày</label><input type="date" id="bcTo" value="${esc(to)}" max="${today}">` : ""}
+      <label class="sr-only" for="bcWh">Kho</label><select id="bcWh"><option value="all">Tất cả kho</option>${whs.map((w) => `<option value="${esc(w.id)}" ${w.id === BC.wh ? "selected" : ""}>${esc(w.name)}</option>`).join("")}</select>
+      <input type="search" id="bcq" placeholder="Tìm mã hoặc tên hàng" value="${esc(BC.q)}" aria-label="Tìm mã hoặc tên hàng"><span class="grow"></span>
+      <label style="display:inline-flex;gap:6px;align-items:center"><input type="checkbox" id="bcVal" ${BC.val ? "checked" : ""}> Hiện giá trị</label>
+      <button type="button" class="btn ghost sm" id="bcExport" ${BC.rows && BC.rows.length ? "" : "disabled"}>Tải Excel</button></div>`;
+    const head = `<div class="cardhead"><div><h2>Tổng hợp tồn kho · ${fmtD(from)} – ${fmtD(to)} ${tip("Đầu kỳ + Nhập kho − Xuất kho = Cuối kỳ. Nhập kho gồm phiếu nhập, chuyển đến, hàng hoàn về, điều chỉnh tăng. Xuất kho gồm hàng gửi đi, chuyển đi, điều chỉnh giảm. Giá trị = số lượng × giá vốn hiện tại của mã (ở Quản trị → Giá vốn).")}</h2><p class="hint keep">Báo cáo cho kế toán: tồn thực trong kho theo kỳ. Số “Có thể bán” cho marketing nằm ở tab Tồn kho.</p></div></div>`;
+    const notes = BC.notes.map((n) => `<div class="msg muted">${n}</div>`).join("");
+    if (BC.err) return `${bar}<div class="card">${head}<div class="msg neg" role="status">${BC.err}</div></div>`;
+    if (BC.loading || !BC.rows) return `${bar}<div class="card">${head}<p class="muted" role="status">Đang tính báo cáo… ${esc(BC.prog)}</p><div class="skel" style="height:12px"></div><div class="skel" style="height:12px"></div></div>`;
+    const rows = bcView(), v = BC.val, many = BC.wh === "all" && whs.length > 1;
+    if (!BC.rows.length) return `${bar}<div class="card">${head}${notes}${Shell.empty("inbox", "Kỳ này chưa có số", "Không có tồn và không có phát sinh trong kỳ đã chọn.", "")}</div>`;
+    const T = rows.reduce((t, r) => { ["open", "nin", "nout", "close"].forEach((k) => { t[k] += r[k]; t[k + "V"] += r.cost == null ? 0 : r[k] * r.cost; }); return t; }, { open: 0, nin: 0, nout: 0, close: 0, openV: 0, ninV: 0, noutV: 0, closeV: 0 });
+    const noCost = rows.filter((r) => r.cost == null && (r.open || r.close || r.nin || r.nout)).length;
+    const qn = (x) => x ? `<span class="${x < 0 ? "neg" : ""}">${x < 0 ? "−" : ""}${Q(Math.abs(x))}</span>` : '<span class="z">–</span>';
+    const vn = (x, c) => c == null ? '<span class="muted">–</span>' : x ? `<span class="${x < 0 ? "neg" : ""}">${M(x * c)}</span>` : '<span class="z">–</span>';
+    const pair = (x, c) => `<td>${qn(x)}</td>${v ? `<td>${vn(x, c)}</td>` : ""}`;
+    const grp = ["Đầu kỳ", "Nhập kho", "Xuất kho", "Cuối kỳ"];
+    const thead = v ? `<tr><th class="l" rowspan="2">Mã hàng</th><th class="l" rowspan="2">Tên hàng</th>${grp.map((g) => `<th colspan="2" style="text-align:center">${g}</th>`).join("")}</tr><tr>${grp.map(() => "<th>Số lượng</th><th>Giá trị</th>").join("")}</tr>`
+      : `<tr><th class="l">Mã hàng</th><th class="l">Tên hàng</th>${grp.map((g) => `<th>${g}</th>`).join("")}</tr>`;
+    const LIM = 300, body = rows.slice(0, LIM).map((r) => `<tr><td class="l"><b>${esc(r.code)}</b>${many ? `<div class="sub2">${esc(whName(r.wh))}</div>` : ""}</td><td class="l" style="white-space:normal">${esc(r.name)}</td>${pair(r.open, r.cost)}${pair(r.nin, r.cost)}${pair(r.nout, r.cost)}${pair(r.close, r.cost)}</tr>`).join("");
+    const tp = (k) => `<td><b>${Q(T[k])}</b></td>${v ? `<td><b>${M(T[k + "V"])}</b></td>` : ""}`;
+    const foot = `<tr><td class="l" colspan="2"><b>Tổng cộng</b> <span class="muted">${N(rows.length)} dòng</span></td>${tp("open")}${tp("nin")}${tp("nout")}${tp("close")}</tr>`;
+    return `${bar}<div class="card">${head}${notes}${noCost && v ? `<div class="msg warn" role="status">${N(noCost)} mã chưa có giá vốn nên chưa tính được giá trị (cột giá trị để “–”). Bổ sung ở Quản trị → Giá vốn.</div>` : ""}
+      <div class="tw" style="max-height:62vh;overflow:auto"><table><thead>${thead}</thead><tbody>${body || `<tr><td class="l muted" colspan="${v ? 10 : 6}">Không có mã nào khớp từ khoá.</td></tr>`}</tbody><tfoot>${foot}</tfoot></table></div>
+      ${rows.length > LIM ? `<p class="hint keep">Hiện ${N(LIM)} / ${N(rows.length)} dòng (tổng cộng tính đủ mọi dòng). Tìm theo mã / tên, hoặc tải Excel để xem đủ.</p>` : ""}</div>`;
+  }
+  function exportBc() {
+    if (typeof XLSX === "undefined") { Shell.toast("Không tải được thư viện Excel. Tải lại trang rồi thử lại.", { err: 1 }); return; }
+    const rows = bcView(); if (!rows.length) return; const [from, to] = bcRange(), val = (x, c) => c == null ? "" : Math.round(x * c);
+    const data = rows.map((r) => ({ "Tên kho": whName(r.wh), "Mã hàng": r.code, "Tên hàng": r.name, "Giá vốn": r.cost == null ? "" : r.cost,
+      "Đầu kỳ - Số lượng": r.open, "Đầu kỳ - Giá trị": val(r.open, r.cost), "Nhập kho - Số lượng": r.nin, "Nhập kho - Giá trị": val(r.nin, r.cost),
+      "Xuất kho - Số lượng": r.nout, "Xuất kho - Giá trị": val(r.nout, r.cost), "Cuối kỳ - Số lượng": r.close, "Cuối kỳ - Giá trị": val(r.close, r.cost),
+      "Nhập: phiếu nhập": r.per.nhap, "Nhập: chuyển đến": r.per.chuyen_den, "Nhập: hoàn về": r.per.hoan, "Nhập: điều chỉnh tăng": r.per.dc_cong,
+      "Xuất: gửi đi": r.per.ban, "Xuất: chuyển đi": r.per.chuyen_di, "Xuất: điều chỉnh giảm": r.per.dc_tru }));
+    const ws = XLSX.utils.json_to_sheet(data); ws["!cols"] = Object.keys(data[0]).map((k) => ({ wch: k === "Tên hàng" ? 40 : k === "Mã hàng" || k === "Tên kho" ? 24 : 18 }));
+    const wb = XLSX.utils.book_new(); XLSX.utils.book_append_sheet(wb, ws, "Tong hop ton kho");
+    XLSX.writeFile(wb, `tong-hop-ton-kho-${from}-den-${to}.xlsx`);
   }
 
   // ===== Tồn kho =====
@@ -942,6 +1031,8 @@
     }
     if (e.target.closest("#kTpl")) { readKiem(); await loadKnown(); return downloadTpl(kiem.wh); }
     if (e.target.closest("#kSave")) return saveCount();
+    const bcp = e.target.closest("[data-bcp]"); if (bcp) { if (bcp.dataset.bcp === "custom" && BC.preset !== "custom") { const [f, t] = bcRange(); BC.from = f; BC.to = t; } BC.preset = bcp.dataset.bcp; return paint(); }
+    if (e.target.closest("#bcExport")) return exportBc();
     const rvb = e.target.closest("[data-rev]"); if (rvb) return openRev(rvb.dataset.rev);
     if (e.target.closest("#revClose")) { rev = null; return paint(); }
     const rvo = e.target.closest("[data-revonly]"); if (rvo && rev) { const n = $("#revNote"); if (n) rev.note = n.value; rev.only = rvo.dataset.revonly; return paint(); }
@@ -994,6 +1085,7 @@
   document.addEventListener("input", (e) => {
     if (e.target.id === "stq") { S.q = e.target.value; S.page = 0; paint(); return; }
     if (e.target.id === "pq") { pQ = e.target.value; paint(); return; }
+    if (e.target.id === "bcq") { BC.q = e.target.value; paint(); return; }
     if (e.target.id === "kitq") { kitQ = e.target.value; paint(); return; }
     if (form && e.target.closest(".mline")) { readForm(); document.querySelectorAll(".mline").forEach((r, i) => { const h = document.getElementById("mh" + i); if (h) h.innerHTML = lineHint(form.lines[i]); }); }
   });
@@ -1001,6 +1093,9 @@
     if (e.target.dataset && e.target.dataset.mgon) { if (e.target.checked) mgOff.delete(e.target.dataset.mgon); else mgOff.add(e.target.dataset.mgon); return paint(); }
     if (e.target.dataset && e.target.dataset.mgkeep) { mgKeep.set(e.target.dataset.grp, e.target.dataset.mgkeep); return paint(); }
     if (e.target.id === "whSel") { S.wh = e.target.value; store.set("stk_wh", S.wh); S.page = 0; S.st = "all"; return paint(); }
+    if (e.target.id === "bcWh") { BC.wh = e.target.value; return paint(); }
+    if (e.target.id === "bcVal") { BC.val = e.target.checked; return paint(); }
+    if (e.target.id === "bcFrom" || e.target.id === "bcTo") { BC.from = $("#bcFrom").value || BC.from; BC.to = $("#bcTo").value || BC.to; return paint(); }
     if (e.target.id === "stper") { S.per = +e.target.value; S.page = 0; store.set("per_stk", String(S.per)); return paint(); }
     if (form && (e.target.id === "fWh" || e.target.id === "fTo" || (form.at === "kiem" && (e.target.id === "fDay" || e.target.name === "fEnd")))) { readForm(); paint(); if (form.at === "kiem") loadSince(); return; }
     if (e.target.id === "kWh" || e.target.id === "kDay" || e.target.name === "kEnd" || e.target.name === "kRet") { readKiem(); if (e.target.id === "kWh") kiem.rows = null; return paint(); }
