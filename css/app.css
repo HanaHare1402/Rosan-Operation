@@ -1333,3 +1333,12 @@ details.rznote{margin:0 0 10px}details.rznote>summary{cursor:pointer;color:var(-
 details.rznote>.msg{margin-top:6px}
 details.rznote>summary{list-style:none}details.rznote>summary::-webkit-details-marker{display:none}
 details.rznote>summary::before{content:"▸"}details.rznote[open]>summary::before{content:"▾"}
+/* Nút phễu lọc ở tiêu đề cột: ẩn, hiện khi rê chuột / focus / đang lọc; màn chạm luôn hiện */
+.colflt{position:absolute;top:50%;right:13px;transform:translateY(-50%);width:26px;height:26px;border-radius:6px;border:1px solid transparent;background:var(--panel-2);color:var(--muted);display:grid;place-items:center;cursor:pointer;padding:0;opacity:0;z-index:1}
+.colflt svg{width:14px;height:14px}
+table.rztab th.l .colflt{right:13px}
+table.rztab th:hover>.colflt,.colflt:focus,.colflt.on{opacity:1}
+.colflt:hover{color:var(--ink);border-color:var(--line)}
+.colflt.on{color:var(--accent);border-color:var(--accent)}
+.colflt:focus-visible{outline:2px solid var(--accent);outline-offset:1px}
+@media (hover:none){.colflt{opacity:1}}

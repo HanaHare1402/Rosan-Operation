@@ -10,7 +10,7 @@
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Be+Vietnam+Pro:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap">
 <link rel="icon" type="image/png" href="img/favicon.png">
-<link rel="stylesheet" href="css/app.css?v=20261210b">
+<link rel="stylesheet" href="css/app.css?v=20261211a">
 </head>
 <body>
 <div class="app">
@@ -24,10 +24,10 @@
   </main>
 </div>
 <script defer src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
-<script src="config.js?v=20261210b"></script>
+<script src="config.js?v=20261211a"></script>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.109.0/dist/umd/supabase.js"></script>
-<script src="js/auth.js?v=20261210b"></script>
-<script src="js/shell.js?v=20261210b"></script>
+<script src="js/auth.js?v=20261211a"></script>
+<script src="js/shell.js?v=20261211a"></script>
 <script>
 (async function () {
   const ME = await Auth.requireAuth();
@@ -273,10 +273,12 @@
     const rz = (k, label) => `<span class="colrz" role="separator" aria-orientation="vertical" tabindex="0" data-rz="${k}" aria-label="Đổi độ rộng cột ${label}: kéo, hoặc dùng phím mũi tên trái / phải" title="Kéo để đổi độ rộng cột"></span>`;
     const fsel = (k, label) => `<select id="bcf_${k}" data-bcf="${k}" aria-label="Lọc ${label}">${[["", "Tất cả"], ["nz", "Khác 0"], ["pos", "Lớn hơn 0"], ["neg", "Âm"], ["zero", "Bằng 0"]].map(([c, l]) => `<option value="${c}" ${BC.f[k] === c ? "selected" : ""}>${l}</option>`).join("")}</select>`;
     const ftxt = (k, label) => `<input type="text" id="bcf_${k}" data-bcf="${k}" value="${esc(BC.f[k])}" placeholder="Lọc ${label}" aria-label="Lọc ${label}">`;
-    const frow = `<tr class="frow"><th class="l">${ftxt("code", "mã hàng")}</th><th class="l">${ftxt("name", "tên hàng")}</th>${grp.map(([k, g]) => `<th>${fsel(k, "số lượng " + g.toLowerCase())}</th>${v ? "<th></th>" : ""}`).join("")}</tr>`;
+    const fshow = BC.fopen || bcFiltered();
+    const fb = (k, label) => `<button type="button" class="colflt${BC.f[k] ? " on" : ""}" data-bcfo="${k}" aria-expanded="${fshow}" aria-label="Lọc cột ${label}${BC.f[k] ? " (đang lọc)" : ""}" title="Lọc cột ${label}">${Shell.icon("filter")}</button>`;
+    const frow = !fshow ? "" : `<tr class="frow"><th class="l">${ftxt("code", "mã hàng")}</th><th class="l">${ftxt("name", "tên hàng")}</th>${grp.map(([k, g]) => `<th>${fsel(k, "số lượng " + g.toLowerCase())}</th>${v ? "<th></th>" : ""}`).join("")}</tr>`;
     const colgroup = `<colgroup>${colKeys.map((k) => `<col data-col="${k}" style="width:${BC.w[k]}px">`).join("")}</colgroup>`;
-    const thead = (v ? `<tr><th class="l" rowspan="2">Mã hàng${rz("code", "Mã hàng")}</th><th class="l" rowspan="2">Tên hàng${rz("name", "Tên hàng")}</th>${grp.map(([, g]) => `<th colspan="2" style="text-align:center">${g}</th>`).join("")}</tr><tr>${grp.map(([k, g]) => `<th>Số lượng${rz(k, g + " số lượng")}</th><th>Giá trị${rz(k + "V", g + " giá trị")}</th>`).join("")}</tr>`
-      : `<tr><th class="l">Mã hàng${rz("code", "Mã hàng")}</th><th class="l">Tên hàng${rz("name", "Tên hàng")}</th>${grp.map(([k, g]) => `<th>${g}${rz(k, g)}</th>`).join("")}</tr>`) + frow;
+    const thead = (v ? `<tr><th class="l" rowspan="2">Mã hàng${fb("code", "mã hàng")}${rz("code", "Mã hàng")}</th><th class="l" rowspan="2">Tên hàng${fb("name", "tên hàng")}${rz("name", "Tên hàng")}</th>${grp.map(([, g]) => `<th colspan="2" style="text-align:center">${g}</th>`).join("")}</tr><tr>${grp.map(([k, g]) => `<th>Số lượng${fb(k, "số lượng " + g.toLowerCase())}${rz(k, g + " số lượng")}</th><th>Giá trị${rz(k + "V", g + " giá trị")}</th>`).join("")}</tr>`
+      : `<tr><th class="l">Mã hàng${fb("code", "mã hàng")}${rz("code", "Mã hàng")}</th><th class="l">Tên hàng${fb("name", "tên hàng")}${rz("name", "Tên hàng")}</th>${grp.map(([k, g]) => `<th>${g}${fb(k, g.toLowerCase())}${rz(k, g)}</th>`).join("")}</tr>`) + frow;
     const LIM = 300, body = rows.slice(0, LIM).map((r) => `<tr><td class="l"><b>${esc(r.code)}</b>${many ? `<div class="sub2">${esc(whName(r.wh))}</div>` : ""}</td><td class="l" style="white-space:normal">${esc(r.name)}</td>${pair(r.open, r.cost)}${pair(r.nin, r.cost)}${pair(r.nout, r.cost)}${pair(r.close, r.cost)}</tr>`).join("");
     const tp = (k) => `<td><b>${Q(T[k])}</b></td>${v ? `<td><b>${M(T[k + "V"])}</b></td>` : ""}`;
     const foot = `<tr><td class="l" colspan="2"><b>Tổng cộng</b> <span class="muted">${N(rows.length)} dòng</span></td>${tp("open")}${tp("nin")}${tp("nout")}${tp("close")}</tr>`;
@@ -1061,7 +1063,10 @@
     if (e.target.closest("#kSave")) return saveCount();
     const bcp = e.target.closest("[data-bcp]"); if (bcp) { if (bcp.dataset.bcp === "custom" && BC.preset !== "custom") { const [f, t] = bcRange(); BC.from = f; BC.to = t; } BC.preset = bcp.dataset.bcp; return paint(); }
     if (e.target.closest("#bcExport")) return exportBc();
-    if (e.target.closest("#bcClear")) { Object.keys(BC.f).forEach((k) => { BC.f[k] = ""; }); return paint(); }
+    if (e.target.closest("#bcClear")) { Object.keys(BC.f).forEach((k) => { BC.f[k] = ""; }); BC.fopen = false; return paint(); }
+    const fo = e.target.closest("[data-bcfo]"); if (fo) { const k = fo.dataset.bcfo, shown = BC.fopen || bcFiltered();
+      if (shown && !bcFiltered() && BC.fcol === k) { BC.fopen = false; BC.fcol = ""; paint(); const b = document.querySelector(`[data-bcfo="${k}"]`); if (b) b.focus(); return; }
+      BC.fopen = true; BC.fcol = k; paint(); const c = $("#bcf_" + k); if (c) c.focus(); return; }
     if (e.target.closest("#bcReset")) { BC.w = Object.assign({}, BCW0); store.set("bc_w", "{}"); return paint(); }
     const rvb = e.target.closest("[data-rev]"); if (rvb) return openRev(rvb.dataset.rev);
     if (e.target.closest("#revClose")) { rev = null; return paint(); }
