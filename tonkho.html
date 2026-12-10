@@ -10,7 +10,7 @@
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Be+Vietnam+Pro:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap">
 <link rel="icon" type="image/png" href="img/favicon.png">
-<link rel="stylesheet" href="css/app.css?v=20261209i">
+<link rel="stylesheet" href="css/app.css?v=20261210a">
 </head>
 <body>
 <div class="app">
@@ -24,10 +24,10 @@
   </main>
 </div>
 <script defer src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
-<script src="config.js?v=20261209i"></script>
+<script src="config.js?v=20261210a"></script>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.109.0/dist/umd/supabase.js"></script>
-<script src="js/auth.js?v=20261209i"></script>
-<script src="js/shell.js?v=20261209i"></script>
+<script src="js/auth.js?v=20261210a"></script>
+<script src="js/shell.js?v=20261210a"></script>
 <script>
 (async function () {
   const ME = await Auth.requireAuth();
@@ -238,7 +238,15 @@
     } catch (x) { BC.err = /stock_flow|schema cache|function/i.test(x.message || "") ? "Chưa có hàm tính báo cáo trên database: admin chạy file SQL 20261210020000_stock_flow.sql trên Supabase." : "Chưa tính được báo cáo: " + esc(x.message || String(x)) + ". Thử chọn kỳ ngắn hơn."; }
     BC.loading = false; BC.prog = ""; if (tab === "bc") paint();
   }
-  const bcView = () => { const q = pk(BC.q); return (BC.rows || []).filter((r) => !q || pk(r.code).includes(q) || pk(r.name).includes(q)); };
+  // Lọc theo từng cột: mã / tên chứa chữ; cột số lượng theo điều kiện. Độ rộng cột kéo được, nhớ trên máy.
+  BC.f = { code: "", name: "", open: "", nin: "", nout: "", close: "" };
+  const BCW0 = { code: 170, name: 260, open: 110, openV: 130, nin: 110, ninV: 130, nout: 110, noutV: 130, close: 110, closeV: 130 };
+  BC.w = (() => { try { return Object.assign({}, BCW0, JSON.parse(store.get("bc_w", "{}"))); } catch (e) { return Object.assign({}, BCW0); } })();
+  const numOk = (v, c) => !c || (c === "nz" ? v !== 0 : c === "neg" ? v < 0 : c === "pos" ? v > 0 : v === 0);
+  const bcFiltered = () => Object.values(BC.f).some(Boolean);
+  const bcView = () => { const q = pk(BC.q), f = BC.f, fc = pk(f.code), fn = pk(f.name);
+    return (BC.rows || []).filter((r) => (!q || pk(r.code).includes(q) || pk(r.name).includes(q)) && (!fc || pk(r.code).includes(fc)) && (!fn || pk(r.name).includes(fn))
+      && numOk(r.open, f.open) && numOk(r.nin, f.nin) && numOk(r.nout, f.nout) && numOk(r.close, f.close)); };
   function vBc() {
     if (!SEE_COST) return ""; loadBc();
     const [from, to] = bcRange(), whs = activeWH();
@@ -247,7 +255,7 @@
       <label class="sr-only" for="bcWh">Kho</label><select id="bcWh"><option value="all">Tất cả kho</option>${whs.map((w) => `<option value="${esc(w.id)}" ${w.id === BC.wh ? "selected" : ""}>${esc(w.name)}</option>`).join("")}</select>
       <input type="search" id="bcq" placeholder="Tìm mã hoặc tên hàng" value="${esc(BC.q)}" aria-label="Tìm mã hoặc tên hàng"><span class="grow"></span>
       <label style="display:inline-flex;gap:6px;align-items:center"><input type="checkbox" id="bcVal" ${BC.val ? "checked" : ""}> Hiện giá trị</label>
-      <button type="button" class="btn ghost sm" id="bcExport" ${BC.rows && BC.rows.length ? "" : "disabled"}>Tải Excel</button></div>`;
+      ${bcFiltered() ? '<button type="button" class="btn ghost sm" id="bcClear">Xoá lọc cột</button>' : ""}<button type="button" class="btn ghost sm" id="bcReset" title="Đưa độ rộng các cột về mặc định">Cột mặc định</button><button type="button" class="btn ghost sm" id="bcExport" ${BC.rows && BC.rows.length ? "" : "disabled"}>Tải Excel</button></div>`;
     const head = `<div class="cardhead"><div><h2>Tổng hợp tồn kho · ${fmtD(from)} – ${fmtD(to)} ${tip("Đầu kỳ + Nhập kho − Xuất kho = Cuối kỳ. Nhập kho gồm phiếu nhập, chuyển đến, hàng hoàn về, điều chỉnh tăng. Xuất kho gồm hàng gửi đi, chuyển đi, điều chỉnh giảm. Giá trị = số lượng × giá vốn hiện tại của mã (ở Quản trị → Giá vốn).")}</h2><p class="hint keep">Báo cáo cho kế toán: tồn thực trong kho theo kỳ. Số “Có thể bán” cho marketing nằm ở tab Tồn kho.</p></div></div>`;
     const notes = BC.notes.map((n) => `<div class="msg muted">${n}</div>`).join("");
     if (BC.err) return `${bar}<div class="card">${head}<div class="msg neg" role="status">${BC.err}</div></div>`;
@@ -259,14 +267,20 @@
     const qn = (x) => x ? `<span class="${x < 0 ? "neg" : ""}">${x < 0 ? "−" : ""}${Q(Math.abs(x))}</span>` : '<span class="z">–</span>';
     const vn = (x, c) => c == null ? '<span class="muted">–</span>' : x ? `<span class="${x < 0 ? "neg" : ""}">${M(x * c)}</span>` : '<span class="z">–</span>';
     const pair = (x, c) => `<td>${qn(x)}</td>${v ? `<td>${vn(x, c)}</td>` : ""}`;
-    const grp = ["Đầu kỳ", "Nhập kho", "Xuất kho", "Cuối kỳ"];
-    const thead = v ? `<tr><th class="l" rowspan="2">Mã hàng</th><th class="l" rowspan="2">Tên hàng</th>${grp.map((g) => `<th colspan="2" style="text-align:center">${g}</th>`).join("")}</tr><tr>${grp.map(() => "<th>Số lượng</th><th>Giá trị</th>").join("")}</tr>`
-      : `<tr><th class="l">Mã hàng</th><th class="l">Tên hàng</th>${grp.map((g) => `<th>${g}</th>`).join("")}</tr>`;
+    const grp = [["open", "Đầu kỳ"], ["nin", "Nhập kho"], ["nout", "Xuất kho"], ["close", "Cuối kỳ"]];
+    const colKeys = ["code", "name"].concat(...grp.map(([k]) => v ? [k, k + "V"] : [k])), tw = colKeys.reduce((t, k) => t + BC.w[k], 0);
+    const rz = (k, label) => `<span class="colrz" role="separator" aria-orientation="vertical" tabindex="0" data-rz="${k}" aria-label="Đổi độ rộng cột ${label}: kéo, hoặc dùng phím mũi tên trái / phải" title="Kéo để đổi độ rộng cột"></span>`;
+    const fsel = (k, label) => `<select id="bcf_${k}" data-bcf="${k}" aria-label="Lọc ${label}">${[["", "Tất cả"], ["nz", "Khác 0"], ["pos", "Lớn hơn 0"], ["neg", "Âm"], ["zero", "Bằng 0"]].map(([c, l]) => `<option value="${c}" ${BC.f[k] === c ? "selected" : ""}>${l}</option>`).join("")}</select>`;
+    const ftxt = (k, label) => `<input type="text" id="bcf_${k}" data-bcf="${k}" value="${esc(BC.f[k])}" placeholder="Lọc ${label}" aria-label="Lọc ${label}">`;
+    const frow = `<tr class="frow"><th class="l">${ftxt("code", "mã hàng")}</th><th class="l">${ftxt("name", "tên hàng")}</th>${grp.map(([k, g]) => `<th>${fsel(k, "số lượng " + g.toLowerCase())}</th>${v ? "<th></th>" : ""}`).join("")}</tr>`;
+    const colgroup = `<colgroup>${colKeys.map((k) => `<col data-col="${k}" style="width:${BC.w[k]}px">`).join("")}</colgroup>`;
+    const thead = (v ? `<tr><th class="l" rowspan="2">Mã hàng${rz("code", "Mã hàng")}</th><th class="l" rowspan="2">Tên hàng${rz("name", "Tên hàng")}</th>${grp.map(([, g]) => `<th colspan="2" style="text-align:center">${g}</th>`).join("")}</tr><tr>${grp.map(([k, g]) => `<th>Số lượng${rz(k, g + " số lượng")}</th><th>Giá trị${rz(k + "V", g + " giá trị")}</th>`).join("")}</tr>`
+      : `<tr><th class="l">Mã hàng${rz("code", "Mã hàng")}</th><th class="l">Tên hàng${rz("name", "Tên hàng")}</th>${grp.map(([k, g]) => `<th>${g}${rz(k, g)}</th>`).join("")}</tr>`) + frow;
     const LIM = 300, body = rows.slice(0, LIM).map((r) => `<tr><td class="l"><b>${esc(r.code)}</b>${many ? `<div class="sub2">${esc(whName(r.wh))}</div>` : ""}</td><td class="l" style="white-space:normal">${esc(r.name)}</td>${pair(r.open, r.cost)}${pair(r.nin, r.cost)}${pair(r.nout, r.cost)}${pair(r.close, r.cost)}</tr>`).join("");
     const tp = (k) => `<td><b>${Q(T[k])}</b></td>${v ? `<td><b>${M(T[k + "V"])}</b></td>` : ""}`;
     const foot = `<tr><td class="l" colspan="2"><b>Tổng cộng</b> <span class="muted">${N(rows.length)} dòng</span></td>${tp("open")}${tp("nin")}${tp("nout")}${tp("close")}</tr>`;
     return `${bar}<div class="card">${head}${notes}${noCost && v ? `<div class="msg warn" role="status">${N(noCost)} mã chưa có giá vốn nên chưa tính được giá trị (cột giá trị để “–”). Bổ sung ở Quản trị → Giá vốn.</div>` : ""}
-      <div class="tw" style="max-height:62vh;overflow:auto"><table><thead>${thead}</thead><tbody>${body || `<tr><td class="l muted" colspan="${v ? 10 : 6}">Không có mã nào khớp từ khoá.</td></tr>`}</tbody><tfoot>${foot}</tfoot></table></div>
+      <div class="tw" style="max-height:62vh;overflow:auto"><table class="rztab" id="tBc" style="width:${tw}px">${colgroup}<thead>${thead}</thead><tbody>${body || `<tr><td class="l muted" colspan="${v ? 10 : 6}">Không có mã nào khớp điều kiện lọc.</td></tr>`}</tbody><tfoot>${foot}</tfoot></table></div>
       ${rows.length > LIM ? `<p class="hint keep">Hiện ${N(LIM)} / ${N(rows.length)} dòng (tổng cộng tính đủ mọi dòng). Tìm theo mã / tên, hoặc tải Excel để xem đủ.</p>` : ""}</div>`;
   }
   function exportBc() {
@@ -965,6 +979,16 @@
 
   // ---------- sự kiện ----------
   function setTab(t) { tab = t; S.detail = null; arm = null; if (t === "kiem" && !KITS) loadKits(); try { history.replaceState(null, "", "#" + t); } catch (e) {} paint(); window.scrollTo(0, 0); }
+  // Kéo mép cột để đổi độ rộng (chuột, chạm, hoặc phím mũi tên khi đang đứng ở mép cột); độ rộng được nhớ trên máy.
+  const setColW = (k, w) => { w = Math.max(60, Math.min(700, Math.round(w))); BC.w[k] = w; const t = $("#tBc"); if (!t) return; const c = t.querySelector(`col[data-col="${k}"]`); if (c) c.style.width = w + "px";
+    t.style.width = [...t.querySelectorAll("col")].reduce((s, x) => s + (parseFloat(x.style.width) || 0), 0) + "px"; };
+  const saveColW = () => store.set("bc_w", JSON.stringify(BC.w));
+  let rzDrag = null;
+  document.addEventListener("pointerdown", (e) => { const h = e.target.closest && e.target.closest(".colrz"); if (!h) return; e.preventDefault(); rzDrag = { k: h.dataset.rz, x: e.clientX, w: BC.w[h.dataset.rz], h }; h.classList.add("on"); try { h.setPointerCapture(e.pointerId); } catch (x) {} });
+  document.addEventListener("pointermove", (e) => { if (rzDrag) setColW(rzDrag.k, rzDrag.w + e.clientX - rzDrag.x); });
+  const rzEnd = () => { if (!rzDrag) return; rzDrag.h.classList.remove("on"); rzDrag = null; saveColW(); };
+  document.addEventListener("pointerup", rzEnd); document.addEventListener("pointercancel", rzEnd);
+  document.addEventListener("keydown", (e) => { const h = e.target.closest && e.target.closest(".colrz"); if (!h || (e.key !== "ArrowLeft" && e.key !== "ArrowRight")) return; e.preventDefault(); setColW(h.dataset.rz, BC.w[h.dataset.rz] + (e.key === "ArrowRight" ? 16 : -16)); saveColW(); });
   document.addEventListener("click", async (e) => {
     const t = e.target.closest("[data-tab]"); if (t) return setTab(t.dataset.tab);
     if (e.target.closest("#reload,#reload2")) return loadAll();
@@ -1033,6 +1057,8 @@
     if (e.target.closest("#kSave")) return saveCount();
     const bcp = e.target.closest("[data-bcp]"); if (bcp) { if (bcp.dataset.bcp === "custom" && BC.preset !== "custom") { const [f, t] = bcRange(); BC.from = f; BC.to = t; } BC.preset = bcp.dataset.bcp; return paint(); }
     if (e.target.closest("#bcExport")) return exportBc();
+    if (e.target.closest("#bcClear")) { Object.keys(BC.f).forEach((k) => { BC.f[k] = ""; }); return paint(); }
+    if (e.target.closest("#bcReset")) { BC.w = Object.assign({}, BCW0); store.set("bc_w", "{}"); return paint(); }
     const rvb = e.target.closest("[data-rev]"); if (rvb) return openRev(rvb.dataset.rev);
     if (e.target.closest("#revClose")) { rev = null; return paint(); }
     const rvo = e.target.closest("[data-revonly]"); if (rvo && rev) { const n = $("#revNote"); if (n) rev.note = n.value; rev.only = rvo.dataset.revonly; return paint(); }
@@ -1086,6 +1112,7 @@
     if (e.target.id === "stq") { S.q = e.target.value; S.page = 0; paint(); return; }
     if (e.target.id === "pq") { pQ = e.target.value; paint(); return; }
     if (e.target.id === "bcq") { BC.q = e.target.value; paint(); return; }
+    if (e.target.dataset && e.target.dataset.bcf && e.target.tagName === "INPUT") { BC.f[e.target.dataset.bcf] = e.target.value; paint(); return; }
     if (e.target.id === "kitq") { kitQ = e.target.value; paint(); return; }
     if (form && e.target.closest(".mline")) { readForm(); document.querySelectorAll(".mline").forEach((r, i) => { const h = document.getElementById("mh" + i); if (h) h.innerHTML = lineHint(form.lines[i]); }); }
   });
@@ -1093,6 +1120,7 @@
     if (e.target.dataset && e.target.dataset.mgon) { if (e.target.checked) mgOff.delete(e.target.dataset.mgon); else mgOff.add(e.target.dataset.mgon); return paint(); }
     if (e.target.dataset && e.target.dataset.mgkeep) { mgKeep.set(e.target.dataset.grp, e.target.dataset.mgkeep); return paint(); }
     if (e.target.id === "whSel") { S.wh = e.target.value; store.set("stk_wh", S.wh); S.page = 0; S.st = "all"; return paint(); }
+    if (e.target.dataset && e.target.dataset.bcf && e.target.tagName === "SELECT") { BC.f[e.target.dataset.bcf] = e.target.value; return paint(); }
     if (e.target.id === "bcWh") { BC.wh = e.target.value; return paint(); }
     if (e.target.id === "bcVal") { BC.val = e.target.checked; return paint(); }
     if (e.target.id === "bcFrom" || e.target.id === "bcTo") { BC.from = $("#bcFrom").value || BC.from; BC.to = $("#bcTo").value || BC.to; return paint(); }

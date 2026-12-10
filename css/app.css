@@ -1313,3 +1313,14 @@ details.mgdone{margin-top:14px}details.mgdone>summary{cursor:pointer;font-weight
 .btn.danger{background:var(--bad);border-color:var(--bad);color:#fff}
 .stkbar #pq{width:280px;max-width:100%;min-height:36px}
 @media (max-width:600px){.stkbar #pq{flex:1 1 100%;width:auto}}
+
+/* Bảng báo cáo có cột kéo rộng / hẹp được và hàng lọc theo cột (tab Báo cáo nhập xuất tồn) */
+table.rztab{table-layout:fixed}
+table.rztab th{position:relative;overflow:hidden;text-overflow:ellipsis}
+table.rztab td{overflow:hidden;text-overflow:ellipsis}
+.colrz{position:absolute;top:0;right:0;width:11px;height:100%;cursor:col-resize;touch-action:none;z-index:2}
+.colrz::after{content:"";position:absolute;right:3px;top:22%;height:56%;width:2px;border-radius:2px;background:var(--line)}
+.colrz:hover::after,.colrz:focus-visible::after,.colrz.on::after{background:var(--accent)}
+.colrz:focus-visible{outline:2px solid var(--accent);outline-offset:-2px}
+table.rztab tr.frow th{padding:6px 8px;text-transform:none;letter-spacing:0;font-weight:400}
+table.rztab tr.frow input,table.rztab tr.frow select{width:100%;min-width:0;height:32px;padding:4px 8px;font-size:12px}
