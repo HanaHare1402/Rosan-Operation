@@ -216,9 +216,10 @@
       for (const w of whs) {
         const base = asOf(w.id);
         if (!base) { notes.push(`${esc(w.name)}: chưa có kiểm kho nên chưa tính được tồn.`); continue; }
-        if (end <= base) { notes.push(`${esc(w.name)}: kỳ này nằm trước mốc kiểm kho ${fmtD(base)}, web không còn số để tính.`); continue; }
+        if (end < base) { notes.push(`${esc(w.name)}: kỳ này nằm trước mốc kiểm kho ${fmtD(base)}, web không còn số để tính. Chọn kỳ có ngày ${fmtD(base)} trở đi.`); continue; }
         const start = from < base ? base : from;
-        if (start !== from) notes.push(`${esc(w.name)}: đầu kỳ lấy từ mốc kiểm kho ${fmtD(base)} (phát sinh trước mốc không còn tính).`);
+        if (end === base) notes.push(`${esc(w.name)}: vừa kiểm kho cuối ngày ${fmtD(to)}. Cuối kỳ là số kiểm kho; nhập, xuất trước mốc không còn tính nên để 0. Phát sinh mới hiện từ ${fmtD(base)}.`);
+        else if (start !== from) notes.push(`${esc(w.name)}: đầu kỳ lấy từ mốc kiểm kho ${fmtD(base)} (phát sinh trước mốc không còn tính).`);
         // Gọi theo từng tháng để mỗi lệnh đủ nhẹ.
         const m = new Map(), add = (list, f) => list.forEach((x) => { let a = m.get(x.product_key); if (!a) { a = { pk: x.product_key, code: x.code, name: x.name, per: {}, aft: {} }; FL.forEach((k) => { a.per[k] = 0; a.aft[k] = 0; }); m.set(x.product_key, a); } FL.forEach((k) => { a[f][k] += +x[k] || 0; }); if (!a.name && x.name) a.name = x.name; });
         let a = start, i = 0; const chunks = [];
