@@ -1324,3 +1324,12 @@ table.rztab td{overflow:hidden;text-overflow:ellipsis}
 .colrz:focus-visible{outline:2px solid var(--accent);outline-offset:-2px}
 table.rztab tr.frow th{padding:6px 8px;text-transform:none;letter-spacing:0;font-weight:400}
 table.rztab tr.frow input,table.rztab tr.frow select{width:100%;min-width:0;height:32px;padding:4px 8px;font-size:12px}
+/* Tiêu đề + hàng lọc và dòng tổng cộng đứng yên khi cuộn bảng báo cáo */
+.tw.rzbox{max-height:max(340px,calc(100vh - 330px));overflow:auto}
+table.rztab thead{position:sticky;top:0;z-index:3}
+table.rztab tfoot{position:sticky;bottom:0;z-index:3}
+table.rztab tfoot td{background:var(--panel-2);border-top:1px solid var(--line-2)}
+details.rznote{margin:0 0 10px}details.rznote>summary{cursor:pointer;color:var(--muted);font-size:12.5px;min-height:32px;display:flex;align-items:center;gap:6px}
+details.rznote>.msg{margin-top:6px}
+details.rznote>summary{list-style:none}details.rznote>summary::-webkit-details-marker{display:none}
+details.rznote>summary::before{content:"▸"}details.rznote[open]>summary::before{content:"▾"}
