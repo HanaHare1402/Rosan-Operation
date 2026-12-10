@@ -45,14 +45,29 @@
   };
   const icon = (n, extra) => `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"${extra || ""}>${P[n] || ""}</svg>`;
 
-  const REPORT = [
-    ["tongquan", "Tổng quan", "home"], ["team", "Team", "users"], ["nhansu", "Nhân sự", "user"], ["sanpham", "Sản phẩm", "box"], ["tonkho", "Tồn kho", "warehouse"],
-    ["donhang", "Đơn hàng", "receipt"], ["kqkd", "Kết quả kinh doanh", "chart"], ["kpi", "KPI", "target"], ["chiphi", "Chi phí ads", "pen"], ["canhbao", "Cảnh báo", "bell", "alertCnt"], ["caidat", "Cài đặt", "settings"],
+  // Menu chính: Tổng quan · Vận hành · Báo cáo · Cài đặt. Mỗi mục: [khoá, nhãn, biểu tượng, id số đỏ].
+  // Khoá đặc biệt: "tonkho" (trang Kho hàng), "bc" (Báo cáo nhập xuất tồn, nằm trong trang kho).
+  const NAV = [
+    ["", [["tongquan", "Tổng quan", "home"]]],
+    ["Vận hành", [["team", "Team", "users"], ["nhansu", "Nhân viên", "user"], ["sanpham", "Sản phẩm", "box"], ["donhang", "Đơn hàng", "receipt"], ["chiphi", "Chi phí ads", "pen"],
+      ["kpi", "KPI", "target"], ["canhbao", "Cảnh báo", "bell", "alertCnt"], ["tonkho", "Kho hàng", "warehouse"]]],
+    ["Báo cáo", [["kqkd", "Kết quả kinh doanh", "chart"], ["bc", "Nhập xuất tồn", "list"]]],
   ];
-  const ADMIN = [
-    ["danhmuc", "Danh mục", "folder"], ["chuakhaibao", "Chưa khai báo", "alert", "unmappedCnt"], ["giavon", "Giá vốn", "coins"], ["nhomsp", "Nhóm sản phẩm", "tag"],
-    ["pos", "Kết nối POS", "plug"], ["taikhoan", "Tài khoản", "shield"], ["nhatky", "Nhật ký đồng bộ", "list"], ["phanhoi", "Phản hồi", "chat", "fbCnt"],
+  const BC_ROLES = ["admin", "lanh_dao", "quan_ly", "ke_toan"], WHCFG_ROLES = ["admin", "quan_ly"];
+  // Các mục của trang Cài đặt, chia nhóm: [khoá, nhãn, mô tả, đường dẫn, id số đỏ].
+  const SET_GROUPS = [
+    ["Tổ chức", "users", [["danhmuc", "Danh mục", "Dự án, team, thị trường, kênh, nhân sự"], ["chuakhaibao", "Chưa khai báo", "Tên trên POS chưa khớp danh mục", "", "unmappedCnt"], ["taikhoan", "Tài khoản", "Tạo tài khoản, cấp vai trò và phạm vi xem"]]],
+    ["Sản phẩm và kho", "box", [["giavon", "Giá vốn", "Giá nhập hàng dùng để tính lợi nhuận"], ["nhomsp", "Nhóm sản phẩm", "Nhóm khó / dễ đẩy, người R&D theo tháng"], ["khocfg", "Cấu hình kho", "Danh sách kho và tên kho trên POS", "tonkho#kho"]]],
+    ["Kết nối", "plug", [["pos", "Kết nối POS", "Shop Pancake POS và việc kéo đơn về"], ["nhatky", "Nhật ký đồng bộ", "Lịch sử kéo đơn từ POS"]]],
+    ["Chung", "settings", [["chung", "Thông số chung", "Tài khoản và đơn vị FFM", "./#caidat"]]],
+    ["Hỗ trợ", "chat", [["phanhoi", "Phản hồi", "Góp ý và báo lỗi người dùng gửi về", "", "fbCnt"]]],
   ];
+  // Những mục Cài đặt một tài khoản được vào (ẩn trên giao diện không thay cho phân quyền trong database).
+  function settings(me) {
+    const views = (window.Auth && Auth.VIEWS[me.role]) || [];
+    const ok = (k) => k === "khocfg" ? views.includes("tonkho") && WHCFG_ROLES.includes(me.role) : k === "chung" ? views.includes("caidat") : ((window.Auth && Auth.ADMIN_TABS[k]) || []).includes(me.role);
+    return SET_GROUPS.map(([title, ic, items]) => ({ title, ic, items: items.filter(([k]) => ok(k)).map(([k, label, desc, href, cnt]) => ({ k, label, desc, href: href || "admin#" + k, cnt: cnt || "" })) })).filter((g) => g.items.length);
+  }
 
   const esc = (s) => String(s == null ? "" : s).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
   const initials = (n) => String(n || "?").trim().split(/\s+/).slice(-2).map((w) => w[0]).join("").toUpperCase();
@@ -61,20 +76,24 @@
   function render(me, page) {
     const app = document.querySelector(".app"), aside = app.querySelector("aside");
     const views = (window.Auth && Auth.VIEWS[me.role]) || [];
-    const adminTabs = ADMIN.filter(([k]) => (Auth.ADMIN_TABS[k] || []).includes(me.role));
-    const link = (k, label, ic, cnt, isAdmin) => {
-      // Tồn kho là trang riêng (tonkho.html).
-      if (k === "tonkho") return `<a href="tonkho" title="${esc(label)}"${page === "tonkho" ? ' class="on" aria-current="page"' : ""}>${icon(ic)}<span class="lbl">${esc(label)}</span></a>`;
-      const here = isAdmin ? page === "admin" : page === "index";
-      const href = (here ? "" : isAdmin ? "admin" : "./") + "#" + k;
-      const data = here ? (isAdmin ? ` data-tab="${k}"` : ` data-v="${k}"`) : "";
-      return `<a href="${href}"${data} title="${esc(label)}">${icon(ic)}<span class="lbl">${esc(label)}</span>${cnt ? `<span class="cnt" id="${cnt}"></span>` : ""}</a>`;
+    const sets = settings(me).flatMap((g) => g.items), on = ' class="on" aria-current="page"';
+    const link = (k, label, ic, cnt) => {
+      // Kho hàng và Báo cáo nhập xuất tồn nằm ở trang riêng (tonkho.html).
+      if (k === "tonkho" || k === "bc") return `<a href="${page === "tonkho" ? "" : "tonkho"}#${k === "bc" ? "bc" : "ton"}" data-nav="${k}" title="${esc(label)}">${icon(ic)}<span class="lbl">${esc(label)}</span></a>`;
+      const here = page === "index";
+      return `<a href="${here ? "" : "./"}#${k}"${here ? ` data-v="${k}"` : ""} title="${esc(label)}">${icon(ic)}<span class="lbl">${esc(label)}</span>${cnt ? `<span class="cnt" id="${cnt}"></span>` : ""}</a>`;
     };
+    const local = (h) => page === "admin" && h.startsWith("admin#") ? h.slice(5) : page === "tonkho" && h.startsWith("tonkho#") ? h.slice(6) : h;
+    const can = (k) => k === "bc" ? views.includes("tonkho") && BC_ROLES.includes(me.role) : views.includes(k);
+    const groups = NAV.map(([title, items]) => { const its = items.filter(([k]) => can(k)); return its.length ? (title ? `<div class="nav-group">${title}</div>` : "") + its.map((x) => link(...x)).join("") : ""; }).join("");
+    // Cài đặt: một mục duy nhất dẫn tới trang lưới; chỉ có một việc thì dẫn thẳng tới việc đó.
+    const setLink = !sets.length ? "" : sets.length === 1
+      ? `<div class="nav-group">Cài đặt</div><a href="${local(sets[0].href)}" data-nav="caidat" title="${esc(sets[0].label)}"${page === "admin" ? on : ""}>${icon("settings")}<span class="lbl">${esc(sets[0].label)}</span></a>`
+      : `<div class="nav-group">Hệ thống</div><a href="${local("admin#caidat")}" data-nav="caidat" title="Cài đặt"${page === "admin" ? on : ""}>${icon("settings")}<span class="lbl">Cài đặt</span><span class="cnt" id="setCnt"></span></a>`;
     aside.innerHTML = `
       <div class="brand-row"><img class="logo logo-img" src="img/rosan-mark.png" width="34" height="34" alt=""><div><div class="brand">Rosan Operation</div><div class="brand-sub">Vận hành - Rosan</div></div></div>
       <nav id="nav" aria-label="Điều hướng chính">
-        ${views.length ? `<div class="nav-group">Báo cáo</div>` + REPORT.filter(([k]) => views.includes(k)).map(([k, l, i, c]) => link(k, l, i, c, false)).join("") : ""}
-        ${adminTabs.length ? `<div class="nav-group">Quản trị</div>` + adminTabs.map(([k, l, i, c]) => link(k, l, i, c, true)).join("") : ""}
+        ${groups}${setLink}
       </nav>
       <div class="side-foot" id="sideFoot"></div>
       <div class="userbox">
@@ -361,7 +380,12 @@
   }
 
   // Số trên huy hiệu menu; 0 thì ẩn.
-  function badge(id, n) { const el = document.getElementById(id); if (!el) return; el.textContent = n ? String(n) : ""; }
+  const CNT = {};
+  function badge(id, n) {
+    const el = document.getElementById(id); if (el) el.textContent = n ? String(n) : ""; CNT[id] = n || 0;
+    // Số đỏ của các mục nằm trong Cài đặt cộng dồn lên mục Cài đặt ở menu.
+    if (id === "unmappedCnt" || id === "fbCnt") { const t = (CNT.unmappedCnt || 0) + (CNT.fbCnt || 0), s = document.getElementById("setCnt"); if (s) { s.textContent = t ? String(t) : ""; s.title = t ? "Có việc cần xử lý trong Cài đặt" : ""; } }
+  }
 
   // Khối trống có biểu tượng, tiêu đề, mô tả, nút.
   function empty(ic, title, text, actions) {
@@ -527,5 +551,5 @@
   window.addEventListener("scroll", (e) => { if (ss && !(e.target.closest && e.target.closest(".sspop"))) ssPos(); }, true);
   window.addEventListener("resize", () => ssPos());
 
-  window.Shell = { render, icon, badge, empty, toast, fixHeads, online: ONLINE, signedImages: signed, FB_CAT, FB_ST };
+  window.Shell = { render, icon, badge, settings, counts: CNT, empty, toast, fixHeads, online: ONLINE, signedImages: signed, FB_CAT, FB_ST };
 })();

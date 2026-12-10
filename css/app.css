@@ -1342,3 +1342,16 @@ table.rztab th:hover>.colflt,.colflt:focus,.colflt.on{opacity:1}
 .colflt.on{color:var(--accent);border-color:var(--accent)}
 .colflt:focus-visible{outline:2px solid var(--accent);outline-offset:1px}
 @media (hover:none){.colflt{opacity:1}}
+/* Trang Cài đặt dạng lưới: mỗi nhóm một thẻ, mỗi mục một dòng bấm được */
+.setgrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(260px,1fr));gap:16px;align-items:start}
+.setgroup{margin:0}
+.setgroup h2{display:flex;align-items:center;gap:8px;margin:0 0 8px;font-size:15px}
+.setgroup h2 svg{width:18px;height:18px;color:var(--muted);flex:none}
+.setitem{display:flex;flex-direction:column;gap:2px;min-height:44px;justify-content:center;padding:8px 10px;margin:0 -10px;border-radius:8px;text-decoration:none;color:var(--ink)}
+.setitem:hover{background:var(--sunk)}
+.setitem:focus-visible{outline:2px solid var(--accent);outline-offset:1px}
+.setitem .t{display:flex;align-items:center;gap:8px}
+.setitem .t b{color:var(--accent-ink);font-weight:600}
+.setitem .d{font-size:12.5px;color:var(--muted)}
+.setitem .cnt{font-family:var(--mono);font-size:10.5px;font-weight:600;background:var(--bad);color:#fff;padding:0 6px;border-radius:99px;line-height:17px;min-width:18px;text-align:center}
+.setitem .cnt:empty{display:none}

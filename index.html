@@ -10,7 +10,7 @@
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Be+Vietnam+Pro:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap">
 <link rel="icon" type="image/png" href="img/favicon.png">
-<link rel="stylesheet" href="css/app.css?v=20261211a">
+<link rel="stylesheet" href="css/app.css?v=20261211b">
 </head>
 <body>
 
@@ -31,11 +31,11 @@
 </div>
 
 <script defer src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
-<script src="config.js?v=20261211a"></script>
+<script src="config.js?v=20261211b"></script>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.109.0/dist/umd/supabase.js"></script>
-<script src="js/auth.js?v=20261211a"></script>
-<script src="js/settings-db.js?v=20261211a"></script>
-<script src="js/shell.js?v=20261211a"></script>
+<script src="js/auth.js?v=20261211b"></script>
+<script src="js/settings-db.js?v=20261211b"></script>
+<script src="js/shell.js?v=20261211b"></script>
 <script>
 (async function(){
 // ---------- đăng nhập và quyền ----------
@@ -1709,7 +1709,7 @@ V.caidat=()=>{
   const ef=editFfm?FFMS.find(f=>f.id===editFfm):null;
   const scopeTxt=ME.scope==='project'?(ME.project_ids||[]).map(projName).join(', '):ME.scope==='team'?teamName(ME.team_id):ME.scope==='self'?staffName(ME.staff_id):'';
   const nm=ME.full_name||ME.email||'';
-  return `<div class="card c-purple"><div class="cardhead"><div><h2>Tài khoản</h2></div></div>
+  return `<nav class="crumbs" aria-label="Đường dẫn"><a class="lnk" href="admin#caidat">Cài đặt</a><span aria-hidden="true">›</span><span>Thông số chung</span></nav><div class="card c-purple"><div class="cardhead"><div><h2>Tài khoản</h2></div></div>
   <div class="profile"><span class="pav big" aria-hidden="true">${esc((nm.trim()[0]||'?').toUpperCase())}</span>
     <div class="pinfo"><div class="pn">${esc(ME.full_name||'Chưa đặt tên')}</div><div class="sub2">${esc(ME.email||'')}</div>
       <div class="pchips"><span class="pill p-info">Vai trò: ${esc(Auth.ROLES[ME.role]||'–')}</span><span class="pill p-mute">Phạm vi: ${esc(Auth.SCOPES[ME.scope||'self'])}${scopeTxt?' · '+esc(scopeTxt):''}</span>${ME.staff_id?`<span class="pill p-good">Nhân sự: ${esc(staffName(ME.staff_id))}</span>`:''}</div></div>
@@ -1746,7 +1746,7 @@ async function submitFfm(){
 }
 
 // ---------- khung ----------
-const TITLES={tongquan:[ME.scope==='self'?'Số của tôi':'Tổng quan','Doanh số, đơn, giao hàng và hoàn'],team:['Team','Từng team và nhân sự trong team'],nhansu:['Nhân sự','Chỉ số từng người và sản phẩm đã bán'],sanpham:['Sản phẩm','Hiệu quả từng sản phẩm'],donhang:['Đơn hàng','Tra cứu đơn từ POS'],kqkd:['Kết quả kinh doanh','Doanh thu, giá vốn, lợi nhuận gộp theo team / dự án'],kpi:['KPI',''],chiphi:['Chi phí ads','Nhập chi phí quảng cáo theo ngày, nhân sự, sản phẩm'],canhbao:['Cảnh báo','Việc cần xử lý ngay'],caidat:['Cài đặt','Tài khoản và đơn vị FFM']};
+const TITLES={tongquan:[ME.scope==='self'?'Số của tôi':'Tổng quan','Doanh số, đơn, giao hàng và hoàn'],team:['Team','Từng team và nhân sự trong team'],nhansu:['Nhân viên','Chỉ số từng người và sản phẩm đã bán'],sanpham:['Sản phẩm','Hiệu quả từng sản phẩm'],donhang:['Đơn hàng','Tra cứu đơn từ POS'],kqkd:['Kết quả kinh doanh','Doanh thu, giá vốn, lợi nhuận gộp theo team / dự án'],kpi:['KPI',''],chiphi:['Chi phí ads','Nhập chi phí quảng cáo theo ngày, nhân sự, sản phẩm'],canhbao:['Cảnh báo','Việc cần xử lý ngay'],caidat:['Thông số chung','Tài khoản và đơn vị FFM']};
 let view='tongquan',keep={};
 function snapForm(){const k={};document.querySelectorAll('#view input:not([type=file]),#view select').forEach(e=>{if(e.id)k[e.id]=e.value});k.__focus=document.activeElement&&document.activeElement.id;return k}
 function render(){
@@ -1756,7 +1756,7 @@ function render(){
   const [f,t]=rangeDates(F.range);const last=new Date(t);last.setDate(last.getDate()-1);
   $('#title').textContent=view==='kpi'?'KPI · '+(kMode==='rd'?'R&D':'Nhân viên ADS'):TITLES[view][0];
   $('#subtitle').textContent=(scopeTxt?scopeTxt+' · ':'')+(view==='caidat'||view==='chiphi'?TITLES[view][1]:rangeLabel()+(view==='kpi'?' · lợi nhuận gộp tính lương':''));
-  document.querySelectorAll('#nav a[data-v]').forEach(a=>a.classList.toggle('on',a.dataset.v===view));
+  document.querySelectorAll('#nav a[data-v]').forEach(a=>a.classList.toggle('on',a.dataset.v===view));document.querySelectorAll('#nav a[data-nav="caidat"]').forEach(a=>a.classList.toggle('on',view==='caidat'));
   renderFilters();
   $('#view').innerHTML=(catErr?`<div class="msg neg">Không đọc được danh mục: ${esc(catErr)}. Kiểm tra đã chạy đủ các file SQL trên Supabase chưa.</div>`:'')+V[view]();
   if(keep.__view===view){Object.keys(before).forEach(id=>{if(id==='__focus')return;const e=document.getElementById(id);if(e&&!['pq','oq','staffSel','kWhoSel','adStaff','adDay'].includes(id)&&!e.classList.contains('adName')&&!e.classList.contains('adUsd'))e.value=before[id]});const fe=before.__focus&&document.getElementById(before.__focus);if(fe){fe.focus();if(fe.type==='search'||fe.type==='text')try{fe.setSelectionRange(fe.value.length,fe.value.length)}catch(x){}}}

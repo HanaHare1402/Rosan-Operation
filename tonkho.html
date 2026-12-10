@@ -10,7 +10,7 @@
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Be+Vietnam+Pro:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap">
 <link rel="icon" type="image/png" href="img/favicon.png">
-<link rel="stylesheet" href="css/app.css?v=20261211a">
+<link rel="stylesheet" href="css/app.css?v=20261211b">
 </head>
 <body>
 <div class="app">
@@ -24,10 +24,10 @@
   </main>
 </div>
 <script defer src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
-<script src="config.js?v=20261211a"></script>
+<script src="config.js?v=20261211b"></script>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.109.0/dist/umd/supabase.js"></script>
-<script src="js/auth.js?v=20261211a"></script>
-<script src="js/shell.js?v=20261211a"></script>
+<script src="js/auth.js?v=20261211b"></script>
+<script src="js/shell.js?v=20261211b"></script>
 <script>
 (async function () {
   const ME = await Auth.requireAuth();
@@ -182,9 +182,18 @@
 
   // ---------- vẽ ----------
   function paint() {
-    $("#tabs").innerHTML = TABS.map(([k, l]) => `<button type="button" role="tab" data-tab="${k}" class="${tab === k ? "on" : ""}" aria-selected="${tab === k}">${l}</button>`).join("");
+    // Báo cáo nhập xuất tồn (menu Báo cáo) và Cấu hình kho (Cài đặt) là màn riêng: không nằm trên dãy tab của Kho hàng.
+    const solo = tab === "bc" || tab === "kho";
+    $("#tabs").hidden = solo;
+    $("#tabs").innerHTML = TABS.filter(([k]) => k !== "bc" && k !== "kho").map(([k, l]) => `<button type="button" role="tab" data-tab="${k}" class="${tab === k ? "on" : ""}" aria-selected="${tab === k}">${l}</button>`).join("");
+    $("#title").textContent = tab === "bc" ? "Báo cáo nhập xuất tồn" : tab === "kho" ? "Cấu hình kho" : "Kho hàng";
+    $("#subtitle").textContent = tab === "bc" ? "Đầu kỳ, nhập, xuất, cuối kỳ của từng mã hàng theo kho" : tab === "kho" ? "Danh sách kho và tên kho trên POS" : "Số lượng từng sản phẩm trong từng kho, tính từ lần kiểm kho gần nhất";
+    document.title = $("#title").textContent + " - Rosan";
+    let cr = $("#crumbTop"); if (!cr) { $("#tabs").insertAdjacentHTML("afterend", '<nav class="crumbs" id="crumbTop" aria-label="Đường dẫn" style="margin-top:4px"></nav>'); cr = $("#crumbTop"); }
+    cr.hidden = tab !== "kho"; if (tab === "kho") cr.innerHTML = '<a class="lnk" href="admin#caidat">Cài đặt</a><span aria-hidden="true">›</span><span>Cấu hình kho</span>';
     $("#fresh").innerHTML = loading ? '<span class="muted">Đang tải…</span>' : loadedAt ? `<span class="muted">Cập nhật ${pad(loadedAt.getHours())}:${pad(loadedAt.getMinutes())}</span><button type="button" class="ibtn sm" id="reload" aria-label="Tải lại" title="Tải lại">${Shell.icon("refresh")}</button>` : "";
-    document.querySelectorAll("#nav a").forEach((a) => a.classList.toggle("on", /^tonkho/.test(a.getAttribute("href") || "")));
+    const navOn = tab === "bc" ? "bc" : tab === "kho" ? "caidat" : "tonkho";
+    document.querySelectorAll("#nav a").forEach((a) => { const o = a.dataset.nav === navOn; a.classList.toggle("on", o); if (o) a.setAttribute("aria-current", "page"); else a.removeAttribute("aria-current"); });
     if (err) { $("#view").innerHTML = `<div class="card">${Shell.empty("alert", "Chưa tải được tồn kho", esc(err), '<button class="btn ghost sm" type="button" id="reload2">Thử lại</button>')}</div>`; return; }
     if (loading && !WH.length) return;
     const keepFocus = document.activeElement && document.activeElement.id, selStart = document.activeElement && document.activeElement.selectionStart;
