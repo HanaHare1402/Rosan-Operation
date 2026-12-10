@@ -1170,7 +1170,7 @@ function staffDailyCard(staffId){
 // ---------- số theo sản phẩm dùng chung (Tổng quan, Team, Nhân sự, Sản phẩm, Kết quả kinh doanh) ----------
 // Lấy từ kpi_report (mỗi đơn tính cho sản phẩm chính): doanh số gửi đi, doanh thu đã giao, giá vốn, cước, phí, quảng cáo.
 const KP={key:'',rows:[],set:KDEF,month:'',other:{},loading:false,err:''};
-const PL_ITEMS=[['qldn_vn','a. Chi phí quản lý doanh nghiệp Việt Nam'],['nguyen_lieu','b. Chi phí nguyên liệu'],['luong_vn','c. Chi phí lương Việt Nam'],['kho_phil','Chi phí vận hành kho Philippines'],['thu_nhap_khac','Thu nhập khác'],['chi_phi_khac','Chi phí khác']];
+const PL_ITEMS=[['test','Chi phí test'],['qldn_vn','a. Chi phí quản lý doanh nghiệp Việt Nam'],['nguyen_lieu','b. Chi phí nguyên liệu'],['luong_vn','c. Chi phí lương Việt Nam'],['kho_phil','Chi phí vận hành kho Philippines'],['thu_nhap_khac','Thu nhập khác'],['chi_phi_khac','Chi phí khác (để trống = 5% NET)']];
 function ensureKP(){
   const key=JSON.stringify([F.proj,F.mkt,F.ch,F.range,F.from,F.to,F.cmp]);if(key===KP.key)return;
   KP.key=key;KP.loading=true;KP.rows=[];KP.prev=null;
@@ -1199,6 +1199,19 @@ function plCalc(a,s,share){
   const direct=c.ship+c.cogs+c.dvvc+c.gip+c.ffm+c.plat+c.ads,gp3=c.ok-direct;
   const vn=x('qldn_vn')+x('nguyen_lieu')+x('luong_vn'),kho=x('kho_phil'),net=gp3-c.test-c.pack-vn-kho,profit=net+x('thu_nhap_khac')-x('chi_phi_khac');
   return Object.assign(c,{shipOk,shipRet,shipProc,direct,gp3,vn,qldn:x('qldn_vn'),nl:x('nguyen_lieu'),luong:x('luong_vn'),kho,tnk:x('thu_nhap_khac'),cpk:x('chi_phi_khac'),net,profit});
+}
+// Báo cáo KQKD tính theo form báo cáo của kế toán (khác bảng KPI nhân sự, bảng KPI giữ nguyên plCalc / kCalc):
+// phí dịch vụ vận chuyển 1% doanh thu + VAT 12%, phí NEMI 1% doanh thu, không có phí fulfill và bao bì;
+// chi phí test là số thật nhập theo tháng; chi phí khác để trống thì lấy 5% NET.
+const KQ={dvvc_pct:1.12,nemi_pct:1,other_pct:5};
+function kqCalc(a,s,share){
+  const c=kCalc(a,s),o=KP.other||{},x=k=>(+o[k]||0)*share;
+  const dvvc=c.ok*KQ.dvvc_pct/100,nemi=c.ok*KQ.nemi_pct/100;
+  const shipOk=c.n?c.ship*(a.okN||0)/c.n:0,shipRet=c.n?c.ship*(a.retN||0)/c.n:0,shipProc=c.ship-shipOk-shipRet;
+  const direct=c.ship+c.cogs+dvvc+nemi+c.plat+c.ads,gp3=c.ok-direct;
+  const test=x('test'),vn=x('qldn_vn')+x('nguyen_lieu')+x('luong_vn'),kho=x('kho_phil'),net=gp3-test-vn-kho;
+  const cpkAuto=!(+o.chi_phi_khac>0),cpk=cpkAuto?Math.max(0,net)*KQ.other_pct/100:x('chi_phi_khac'),profit=net+x('thu_nhap_khac')-cpk;
+  return Object.assign(c,{dvvc,nemi,gip:nemi,ffm:0,pack:0,test,shipOk,shipRet,shipProc,direct,gp3,vn,qldn:x('qldn_vn'),nl:x('nguyen_lieu'),luong:x('luong_vn'),kho,tnk:x('thu_nhap_khac'),cpk,cpkAuto,net,profit,over:test+vn+kho+cpk});
 }
 // Theo sản phẩm: chi phí chung chia theo doanh thu đã giao của sản phẩm trên tổng doanh thu đang xem.
 function kpProducts(rows){
@@ -1232,8 +1245,8 @@ V.kqkd=()=>{
   const s=KP.set,ms=monthShare(),T0=kSum(KP.rows,()=>'*')[0],totOk=KP.allOk||T0.ok||1,byProd=kqMode==='prod';
   if(byProd&&!PRODS)loadProducts();
   // Theo sản phẩm (giống form gốc): mỗi sản phẩm một cột, chi phí chung (dòng 9, 10, thu / chi khác) chỉ tính ở cột Tổng.
-  const T=plCalc(T0,s,ms*(KP.allOk?Math.min(1,T0.ok/KP.allOk):1)),groups=byProd?kSum(KP.rows,r=>r.pk).sort((a,b)=>b.sent-a.sent).map(a=>[a.name||a.k,plCalc(a,s,0),a.k])
-    :kSum(KP.rows,keyFn).sort((a,b)=>b.ok-a.ok).map(a=>[nameFn(a.k),plCalc(a,s,ms*a.ok/totOk)]);
+  const T=kqCalc(T0,s,ms*(KP.allOk?Math.min(1,T0.ok/KP.allOk):1)),ovI=T.ok?T.over/T.ok:0,ovS=T.sent?T.over/T.sent:0,groups=byProd?kSum(KP.rows,r=>r.pk).sort((a,b)=>b.sent-a.sent).map(a=>[a.name||a.k,kqCalc(a,s,0),a.k])
+    :kSum(KP.rows,keyFn).sort((a,b)=>b.ok-a.ok).map(a=>[nameFn(a.k),kqCalc(a,s,ms*a.ok/totOk)]);
   const cols=[['Tổng',T]].concat(groups.length>1||byProd?groups:[]);
   // Số lượng hàng đã giao và giá vốn 1 sản phẩm theo từng sản phẩm (từ dòng hàng trong đơn).
   const pq=new Map();if(byProd&&PRODS)PRODS.rows.forEach(r=>{if(r.g!=='ok')return;const k=pkey(r.name);const o=pq.get(k)||{q:0,c:0};o.q+=r.qty;o.c+=r.cogs||0;pq.set(k,o)});
@@ -1242,17 +1255,17 @@ V.kqkd=()=>{
   const L=[
     ['Doanh số gửi đi (0)',a=>a.sent,'h'],['Số đơn đã gửi',a=>a.n,'ind','n'],
     ['I. Doanh thu (đơn đã giao)',a=>a.ok,'sec'],['Hoàn',a=>a.ret,'ind'],['Đang giao (chưa có kết quả)',a=>a.proc,'ind'],
-    ['II. Chi phí trực tiếp = 1 + 2 + 3 + 4 + 5 + 6 (+ phí sàn)',a=>a.direct,'sec','cost'],
+    ['II. Chi phí = 1 + 2 + 3 + 4 + 5'+(T.plat?' (+ phí sàn)':''),a=>a.direct,'sec','cost'],
     ['1. Chi phí vận chuyển',a=>a.ship,'h','cost'],['a. Đơn thành công',a=>a.shipOk,'ind'],['b. Đơn hoàn',a=>a.shipRet,'ind'],['c. Đơn đang xử lý',a=>a.shipProc,'ind'],
     ['2. Giá vốn hàng đã giao',a=>a.cogs,'h','cost'],...(byProd?[['a. Số lượng hàng đã bán (đã giao)',(a,c)=>qOf(c)||0,'ind','n'],['b. Giá vốn 1 sản phẩm',(a,c)=>{const q=qOf(c);return q?a.cogs/q:0},'ind','unit']]:[]),
-    ['3. Phí dịch vụ vận chuyển',a=>a.dvvc,'h','cost'],['4. Phí dịch vụ GIP',a=>a.gip,'h','cost'],['5. Phí fulfill',a=>a.ffm,'h','cost'],['Phí sàn (Shopee, TikTok)',a=>a.plat,'ind','cost'],['6. Chi phí marketing (quảng cáo)',a=>a.ads,'h','cost'],
-    ['III. Lợi nhuận gộp = I − II',a=>a.gp3,'sec','res'],['Biên lợi nhuận / doanh thu = III ÷ I',a=>a.ok?a.gp3/a.ok:NaN,'ind','pct'],['Biên lợi nhuận / doanh số = III ÷ (0)',a=>a.sent?a.gp3/a.sent:NaN,'ind','pct'],
-    ['7. Chi phí test',a=>a.test,'h','cost'],['8. Chi phí bao bì',a=>a.pack,'h','cost'],
-    ['9. Chi phí Việt Nam',a=>a.vn,'h','cost','co'],['a. Quản lý doanh nghiệp',a=>a.qldn,'ind',null,'co'],['b. Nguyên liệu',a=>a.nl,'ind',null,'co'],['c. Lương',a=>a.luong,'ind',null,'co'],
-    ['10. Chi phí vận hành kho Philippines',a=>a.kho,'h','cost','co'],
-    ['IV. NET = III − 7 − 8 − 9 − 10',a=>a.net,'sec','res','co'],
-    ['Thu nhập khác',a=>a.tnk,'h',null,'co'],['Chi phí khác',a=>a.cpk,'h','cost','co'],
-    ['V. Lợi nhuận = IV + thu nhập khác − chi phí khác',a=>a.profit,'sec','res','co'],['Biên lợi nhuận = V ÷ I',a=>a.ok?a.profit/a.ok:NaN,'ind','pct','co']];
+    ['3. Chi phí dịch vụ vận chuyển (1% doanh thu + VAT 12%)',a=>a.dvvc,'h','cost'],['4. Chi phí dịch vụ NEMI (1% doanh thu)',a=>a.nemi,'h','cost'],...(T.plat?[['Phí sàn (Shopee, TikTok)',a=>a.plat,'ind','cost']]:[]),['5. Chi phí marketing (quảng cáo)',a=>a.ads,'h','cost'],
+    ['III. Lợi nhuận gộp = I − II',a=>a.gp3,'sec','res'],['Biên lợi nhuận / doanh thu = III ÷ I − chi phí chung',a=>a.ok?a.gp3/a.ok-ovI:NaN,'ind','pct'],['Biên lợi nhuận / doanh số = III ÷ (0) − chi phí chung',a=>a.sent?a.gp3/a.sent-ovS:NaN,'ind','pct'],
+    ['6. Chi phí test',a=>a.test,'h','cost','co'],
+    ['7. Chi phí Việt Nam',a=>a.vn,'h','cost','co'],['a. Quản lý doanh nghiệp',a=>a.qldn,'ind',null,'co'],['b. Nguyên liệu',a=>a.nl,'ind',null,'co'],['c. Lương',a=>a.luong,'ind',null,'co'],
+    ['8. Chi phí vận hành kho Philippines',a=>a.kho,'h','cost','co'],
+    ['IV. NET = III − 6 − 7 − 8',a=>a.net,'sec','res','co'],
+    ['Thu nhập khác',a=>a.tnk,'h',null,'co'],[T.cpkAuto?'Chi phí khác (5% NET)':'Chi phí khác',a=>a.cpk,'h','cost','co'],
+    ['V. Lợi nhuận = IV + thu nhập khác − chi phí khác',a=>a.profit,'sec','res','co'],['Biên lợi nhuận = V ÷ doanh số gửi đi',a=>a.sent?a.profit/a.sent:NaN,'ind','pct','co']];
   const val=(v,kind)=>kind==='pct'?(isFinite(v)?`<span class="${v<0?'neg':''}">${P(v)}</span>`:'<span class="muted">–</span>'):kind==='n'||kind==='unit'?(v?N(v):'<span class="muted">0</span>'):(v?`<span class="${kind==='res'&&v<0?'neg':''}">${M(v)}</span>`:'<span class="muted">0</span>');
   // Cột "Tỷ lệ": so với doanh số gửi đi (như form gốc); khoản chi từ 10% trở lên có nhãn cảnh báo.
   const pctDT=(v,kind)=>{if(kind==='pct'||kind==='n'||kind==='unit'||!T.sent)return '';const x=v/T.sent;if(!isFinite(x)||!v)return '<span class="muted">–</span>';return kind==='cost'&&x>=.1?`<span class="pill p-warn" title="Khoản chi lớn: từ 10% doanh số gửi đi">${P(x)}</span>`:`<span class="${x<0?'neg':'muted'}">${P(x)}</span>`};
@@ -1260,6 +1273,7 @@ V.kqkd=()=>{
   const body=L.map(([lab,f,cls,kind,co])=>`<tr class="${cls==='sec'?'sec '+secOf(lab):cls==='h'?'h':''}${kind==='res'?' res':''}"><td class="${cls==='ind'?'ind':''}">${lab}</td>${cols.map((c,i)=>`<td>${i&&byProd&&co?'<span class="muted">–</span>':val(f(c[1],c),kind)}</td>${i===0?`<td>${pctDT(f(T,c),kind)}</td>`:''}`).join('')}</tr>`).join('');
   const oldSql=KP.old?`<span class="pill p-bad">Chưa tách cước theo trạng thái đơn ${tipT('Dòng 1a, 1b chưa tách được cước theo đơn thành công / hoàn: cần chạy file SQL 20261027000000_pl_detail.sql trên Supabase.')}</span>`:'';
   const missing=T.miss?`<span class="pill p-warn">${N(T.miss)} đơn chưa có giá vốn ${tipT('Đơn đã giao có sản phẩm chưa khớp giá nhập, phần đó đang tính giá vốn bằng 0. Sửa ở Quản trị → Giá vốn.')}</span>${Auth.ADMIN_TABS.giavon.includes(ME.role)?'<a class="btn ghost sm" href="admin#giavon">Mở Giá vốn</a>':''}`:'';
+  const noTest=T.sent&&!(+(KP.other||{}).test>0)?`<span class="pill p-warn">Chưa nhập chi phí test ${tipT('Dòng 6 lấy số thật của tháng, nhập ở ô “Chi phí ngoài đơn hàng” bên dưới. Chưa nhập nên đang bằng 0.')}</span>`:'';
   const noAds=T.sent&&!T.usd?`<span class="pill p-warn">Chưa có chi phí quảng cáo ${tipT('Kỳ này chưa ai nhập chi phí ads (màn Chi phí ads), nên dòng 6 đang bằng 0.')}</span>`:'';
   const o=KP.other||{};
   const otherCard=`<form class="card" id="plForm" novalidate><div class="cardhead"><div><h2>Chi phí ngoài đơn hàng · tháng ${fmtM(KP.month)}</h2><p class="hint">Số cả tháng (đồng). Báo cáo lấy theo số ngày của khoảng đang xem${ms<1?` (${P(ms,0)} tháng)`:''} và chia cho từng ${multiProj?'dự án':'team'} theo doanh thu.${CAN_KSET?'':' Chỉ admin và kế toán sửa được.'}</p></div></div>
@@ -1270,7 +1284,7 @@ V.kqkd=()=>{
   const mg=(v,b)=>b?`biên ${P(v/b)} trên doanh thu`:'chưa có doanh thu';
   const tile=(m,l,v,sub,neg)=>`<div class="kpi m-${m}"><div class="l">${l}</div><div class="v${neg?' neg':''}">${M(v)}</div><div class="n">${sub}</div></div>`;
   const tiles=`<div class="kpis kpis4">${tile('k_sent','Doanh số gửi đi',T.sent,`${N(T.n)} đơn`)}${tile('k_ok','Doanh thu (đã giao)',T.ok,T.sent?`${P(T.ok/T.sent)} doanh số gửi đi`:'')}${tile('gp','Lợi nhuận gộp (III)',T.gp3,mg(T.gp3,T.ok),T.gp3<0)}${tile('k_net','Lợi nhuận (V)',T.profit,mg(T.profit,T.ok),T.profit<0)}</div>`;
-  const CI=[['Giá vốn',T.cogs],['Quảng cáo',T.ads],['Vận chuyển',T.ship],['Phí DV vận chuyển',T.dvvc],['Phí GIP',T.gip],['Fulfill',T.ffm],['Phí sàn',T.plat],['Test',T.test],['Bao bì',T.pack],['Chi phí Việt Nam',T.vn],['Kho Philippines',T.kho],['Chi phí khác',T.cpk]].filter(x=>x[1]>0).sort((a,b)=>b[1]-a[1]);
+  const CI=[['Giá vốn',T.cogs],['Quảng cáo',T.ads],['Vận chuyển',T.ship],['Phí DV vận chuyển',T.dvvc],['Phí NEMI',T.nemi],['Phí sàn',T.plat],['Test',T.test],['Chi phí Việt Nam',T.vn],['Kho Philippines',T.kho],['Chi phí khác',T.cpk]].filter(x=>x[1]>0).sort((a,b)=>b[1]-a[1]);
   const cmax=Math.max(1,...CI.map(x=>x[1])),csum=CI.reduce((t,x)=>t+x[1],0);
   const costCard=CI.length?`<div class="card c-amber"><div class="cardhead"><div><h2>Cơ cấu chi phí ${tipT('Từng khoản chi trong khoảng đang xem, xếp từ lớn đến nhỏ. % là so với doanh số gửi đi; thanh dài nhất là khoản chi lớn nhất.')}</h2></div><div class="muted">Tổng chi ${M(csum)}${T.sent?` · ${P(csum/T.sent)} doanh số gửi đi`:''}</div></div>
     <div class="costbars">${CI.map(([l,v],i)=>`<div class="cb${i===0?' top':''}"><span class="cl">${l}</span><span class="ct"><i style="width:${(v/cmax*100).toFixed(1)}%"></i></span><span class="cv">${M(v)}</span><span class="cp">${T.sent?P(v/T.sent):'–'}</span></div>`).join('')}</div></div>`:'';
@@ -1278,7 +1292,7 @@ V.kqkd=()=>{
   return `${tiles}${costCard}<div class="card pl c-green"><div class="cardhead"><div><h2>Báo cáo kết quả kinh doanh · ${esc(rangeLabel())}</h2></div><div class="page-actions">${modeSeg}${exportBtn('tPL')}</div></div>
     ${(()=>{const fl=F.ch!=='all'||F.mkt;const nf=fl&&KP.noFlt?`<span class="pill p-warn">Chưa lọc theo kênh / thị trường ${tipT('Báo cáo đang hiện số của mọi kênh. Admin chạy file SQL 20261111000000_kqkd_filters.sql trên Supabase để lọc được.')}</span>`:'';
       const sh=fl&&!KP.noFlt&&KP.allOk?`<span class="pill p-info">Chi phí chung chia theo doanh thu: ${P(T0.ok/KP.allOk)} ${tipT('Chi phí Việt Nam, kho Philippines, thu / chi khác của cả công ty được chia theo tỷ lệ doanh thu đã giao của phần đang lọc trên toàn công ty.')}</span>`:'';
-      return oldSql||missing||noAds||nf||sh?`<div class="warnrow">${nf}${oldSql}${missing}${noAds}${sh}</div>`:''})()}
+      return oldSql||missing||noAds||noTest||nf||sh?`<div class="warnrow">${nf}${oldSql}${missing}${noAds}${noTest}${sh}</div>`:''})()}
     ${(()=>{const mw=240+130+84+(cols.length-1)*124,cg=`<colgroup><col style="width:240px"><col style="width:130px"><col style="width:84px">${cols.slice(1).map(()=>'<col style="width:124px">').join('')}</colgroup>`;
       // Hàng tiêu đề là bảng riêng, cố định dưới bộ lọc (sticky thật, không giật); kéo ngang thân bảng thì tiêu đề kéo theo.
       return `<div class="fh"><table id="tPLh" class="pltab" style="min-width:${mw}px">${cg}<thead><tr><th class="l">Chỉ tiêu (đồng)</th>${cols.map((c,i)=>`<th title="${esc(c[0])}"><span class="pn">${esc(c[0])}</span></th>${i===0?'<th>Tỷ lệ</th>':''}`).join('')}</tr></thead></table></div>
