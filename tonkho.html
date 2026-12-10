@@ -10,7 +10,7 @@
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Be+Vietnam+Pro:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap">
 <link rel="icon" type="image/png" href="img/favicon.png">
-<link rel="stylesheet" href="css/app.css?v=20261210a">
+<link rel="stylesheet" href="css/app.css?v=20261210b">
 </head>
 <body>
 <div class="app">
@@ -24,10 +24,10 @@
   </main>
 </div>
 <script defer src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
-<script src="config.js?v=20261210a"></script>
+<script src="config.js?v=20261210b"></script>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.109.0/dist/umd/supabase.js"></script>
-<script src="js/auth.js?v=20261210a"></script>
-<script src="js/shell.js?v=20261210a"></script>
+<script src="js/auth.js?v=20261210b"></script>
+<script src="js/shell.js?v=20261210b"></script>
 <script>
 (async function () {
   const ME = await Auth.requireAuth();
@@ -279,9 +279,12 @@
     const LIM = 300, body = rows.slice(0, LIM).map((r) => `<tr><td class="l"><b>${esc(r.code)}</b>${many ? `<div class="sub2">${esc(whName(r.wh))}</div>` : ""}</td><td class="l" style="white-space:normal">${esc(r.name)}</td>${pair(r.open, r.cost)}${pair(r.nin, r.cost)}${pair(r.nout, r.cost)}${pair(r.close, r.cost)}</tr>`).join("");
     const tp = (k) => `<td><b>${Q(T[k])}</b></td>${v ? `<td><b>${M(T[k + "V"])}</b></td>` : ""}`;
     const foot = `<tr><td class="l" colspan="2"><b>Tổng cộng</b> <span class="muted">${N(rows.length)} dòng</span></td>${tp("open")}${tp("nin")}${tp("nout")}${tp("close")}</tr>`;
-    return `${bar}<div class="card">${head}${notes}${noCost && v ? `<div class="msg warn" role="status">${N(noCost)} mã chưa có giá vốn nên chưa tính được giá trị (cột giá trị để “–”). Bổ sung ở Quản trị → Giá vốn.</div>` : ""}
-      <div class="tw" style="max-height:62vh;overflow:auto"><table class="rztab" id="tBc" style="width:${tw}px">${colgroup}<thead>${thead}</thead><tbody>${body || `<tr><td class="l muted" colspan="${v ? 10 : 6}">Không có mã nào khớp điều kiện lọc.</td></tr>`}</tbody><tfoot>${foot}</tfoot></table></div>
-      ${rows.length > LIM ? `<p class="hint keep">Hiện ${N(LIM)} / ${N(rows.length)} dòng (tổng cộng tính đủ mọi dòng). Tìm theo mã / tên, hoặc tải Excel để xem đủ.</p>` : ""}</div>`;
+    // Lưu ý về số liệu gom vào một dòng, bấm mới mở: không chiếm chỗ của bảng.
+    const nNote = BC.notes.length + (noCost && v ? 1 : 0);
+    const noteBox = nNote ? `<details class="rznote"><summary>${N(nNote)} lưu ý về số liệu${noCost && v ? ` · ${N(noCost)} mã chưa có giá vốn` : ""}</summary>${noCost && v ? `<div class="msg warn">${N(noCost)} mã chưa có giá vốn nên chưa tính được giá trị (cột giá trị để “–”). Bổ sung ở Quản trị → Giá vốn.</div>` : ""}${notes}</details>` : "";
+    return `${bar}<div class="card">${head}${noteBox}
+      <div class="tw rzbox"><table class="rztab" id="tBc" style="width:${tw}px">${colgroup}<thead>${thead}</thead><tbody>${body || `<tr><td class="l muted" colspan="${v ? 10 : 6}">Không có mã nào khớp điều kiện lọc.</td></tr>`}</tbody><tfoot>${foot}</tfoot></table></div>
+      ${rows.length > LIM ? `<p class="hint keep" style="margin-top:10px">Hiện ${N(LIM)} / ${N(rows.length)} dòng (tổng cộng tính đủ mọi dòng). Tìm theo mã / tên, hoặc tải Excel để xem đủ.</p>` : ""}</div>`;
   }
   function exportBc() {
     if (typeof XLSX === "undefined") { Shell.toast("Không tải được thư viện Excel. Tải lại trang rồi thử lại.", { err: 1 }); return; }
