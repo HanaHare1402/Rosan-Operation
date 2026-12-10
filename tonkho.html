@@ -10,7 +10,7 @@
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Be+Vietnam+Pro:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap">
 <link rel="icon" type="image/png" href="img/favicon.png">
-<link rel="stylesheet" href="css/app.css?v=20261211b">
+<link rel="stylesheet" href="css/app.css?v=20261211c">
 </head>
 <body>
 <div class="app">
@@ -24,10 +24,10 @@
   </main>
 </div>
 <script defer src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
-<script src="config.js?v=20261211b"></script>
+<script src="config.js?v=20261211c"></script>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.109.0/dist/umd/supabase.js"></script>
-<script src="js/auth.js?v=20261211b"></script>
-<script src="js/shell.js?v=20261211b"></script>
+<script src="js/auth.js?v=20261211c"></script>
+<script src="js/shell.js?v=20261211c"></script>
 <script>
 (async function () {
   const ME = await Auth.requireAuth();
@@ -260,13 +260,17 @@
   function vBc() {
     if (!SEE_COST) return ""; loadBc();
     const [from, to] = bcRange(), whs = activeWH();
-    const seg = `<div class="seg" role="group" aria-label="Kỳ báo cáo">${[["month", "Tháng này"], ["last", "Tháng trước"], ["quarter", "Quý này"], ["custom", "Tự chọn"]].map(([k, l]) => `<button type="button" data-bcp="${k}" class="${BC.preset === k ? "on" : ""}" aria-pressed="${BC.preset === k}">${l}</button>`).join("")}</div>`;
+    const seg = `<label class="sr-only" for="bcPreset">Kỳ báo cáo</label><select id="bcPreset">${[["month", "Tháng này"], ["last", "Tháng trước"], ["quarter", "Quý này"], ["custom", "Tự chọn ngày"]].map(([k, l]) => `<option value="${k}" ${BC.preset === k ? "selected" : ""}>${l}</option>`).join("")}</select>`;
+    // Dòng tiêu đề kiểu sổ kế toán: tên báo cáo, kho và kỳ đang chọn.
+    const [py, pm] = from.split("-").map(Number);
+    const perTxt = BC.preset === "month" || BC.preset === "last" ? `Tháng ${pm} năm ${py}` : BC.preset === "quarter" ? `Quý ${Math.floor((pm - 1) / 3) + 1} năm ${py}` : `Từ ngày ${fmtD(from)} đến ngày ${fmtD(to)}`;
+    const whTxt = BC.wh === "all" ? "Tất cả kho" : whName(BC.wh);
     const bar = `<div class="stkbar">${seg}${BC.preset === "custom" ? `<label class="sr-only" for="bcFrom">Từ ngày</label><input type="date" id="bcFrom" value="${esc(from)}" max="${today}"><label class="sr-only" for="bcTo">Đến ngày</label><input type="date" id="bcTo" value="${esc(to)}" max="${today}">` : ""}
       <label class="sr-only" for="bcWh">Kho</label><select id="bcWh"><option value="all">Tất cả kho</option>${whs.map((w) => `<option value="${esc(w.id)}" ${w.id === BC.wh ? "selected" : ""}>${esc(w.name)}</option>`).join("")}</select>
       <input type="search" id="bcq" placeholder="Tìm mã hoặc tên hàng" value="${esc(BC.q)}" aria-label="Tìm mã hoặc tên hàng"><span class="grow"></span>
       <label style="display:inline-flex;gap:6px;align-items:center"><input type="checkbox" id="bcVal" ${BC.val ? "checked" : ""}> Hiện giá trị</label>
       ${bcFiltered() ? '<button type="button" class="btn ghost sm" id="bcClear">Xoá lọc cột</button>' : ""}<button type="button" class="btn ghost sm" id="bcReset" title="Đưa độ rộng các cột về mặc định">Cột mặc định</button><button type="button" class="btn ghost sm" id="bcExport" ${BC.rows && BC.rows.length ? "" : "disabled"}>Tải Excel</button></div>`;
-    const head = `<div class="cardhead"><div><h2>Tổng hợp tồn kho · ${fmtD(from)} – ${fmtD(to)} ${tip("Đầu kỳ + Nhập kho − Xuất kho = Cuối kỳ. Nhập kho gồm phiếu nhập, chuyển đến, hàng hoàn về, điều chỉnh tăng. Xuất kho gồm hàng gửi đi, chuyển đi, điều chỉnh giảm. Giá trị = số lượng × giá vốn hiện tại của mã (ở Quản trị → Giá vốn).")}</h2><p class="hint keep">Báo cáo cho kế toán: tồn thực trong kho theo kỳ. Số “Có thể bán” cho marketing nằm ở tab Tồn kho.</p></div></div>`;
+    const head = `<div class="bctitle"><h2>Tổng hợp tồn kho ${tip("Đầu kỳ + Nhập kho − Xuất kho = Cuối kỳ. Nhập kho gồm phiếu nhập, chuyển đến, hàng hoàn về, điều chỉnh tăng. Xuất kho gồm hàng gửi đi, chuyển đi, điều chỉnh giảm. Giá trị = số lượng × giá vốn hiện tại của mã (ở Quản trị → Giá vốn).")}</h2><p>Kho: ${esc(whTxt)}, ${perTxt}</p></div>`;
     const notes = BC.notes.map((n) => `<div class="msg muted">${n}</div>`).join("");
     if (BC.err) return `${bar}<div class="card">${head}<div class="msg neg" role="status">${BC.err}</div></div>`;
     if (BC.loading || !BC.rows) return `${bar}<div class="card">${head}<p class="muted" role="status">Đang tính báo cáo… ${esc(BC.prog)}</p><div class="skel" style="height:12px"></div><div class="skel" style="height:12px"></div></div>`;
@@ -1070,7 +1074,6 @@
     }
     if (e.target.closest("#kTpl")) { readKiem(); await loadKnown(); return downloadTpl(kiem.wh); }
     if (e.target.closest("#kSave")) return saveCount();
-    const bcp = e.target.closest("[data-bcp]"); if (bcp) { if (bcp.dataset.bcp === "custom" && BC.preset !== "custom") { const [f, t] = bcRange(); BC.from = f; BC.to = t; } BC.preset = bcp.dataset.bcp; return paint(); }
     if (e.target.closest("#bcExport")) return exportBc();
     if (e.target.closest("#bcClear")) { Object.keys(BC.f).forEach((k) => { BC.f[k] = ""; }); BC.fopen = false; return paint(); }
     const fo = e.target.closest("[data-bcfo]"); if (fo) { const k = fo.dataset.bcfo, shown = BC.fopen || bcFiltered();
@@ -1140,6 +1143,7 @@
     if (e.target.id === "whSel") { S.wh = e.target.value; store.set("stk_wh", S.wh); S.page = 0; S.st = "all"; return paint(); }
     if (e.target.dataset && e.target.dataset.bcf && e.target.tagName === "SELECT") { BC.f[e.target.dataset.bcf] = e.target.value; return paint(); }
     if (e.target.id === "bcWh") { BC.wh = e.target.value; return paint(); }
+    if (e.target.id === "bcPreset") { const v = e.target.value; if (v === "custom" && BC.preset !== "custom") { const [f, t] = bcRange(); BC.from = f; BC.to = t; } BC.preset = v; return paint(); }
     if (e.target.id === "bcVal") { BC.val = e.target.checked; return paint(); }
     if (e.target.id === "bcFrom" || e.target.id === "bcTo") { BC.from = $("#bcFrom").value || BC.from; BC.to = $("#bcTo").value || BC.to; return paint(); }
     if (e.target.id === "stper") { S.per = +e.target.value; S.page = 0; store.set("per_stk", String(S.per)); return paint(); }

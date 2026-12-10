@@ -1355,3 +1355,7 @@ table.rztab th:hover>.colflt,.colflt:focus,.colflt.on{opacity:1}
 .setitem .d{font-size:12.5px;color:var(--muted)}
 .setitem .cnt{font-family:var(--mono);font-size:10.5px;font-weight:600;background:var(--bad);color:#fff;padding:0 6px;border-radius:99px;line-height:17px;min-width:18px;text-align:center}
 .setitem .cnt:empty{display:none}
+/* Tiêu đề báo cáo kiểu sổ kế toán: tên báo cáo in hoa ở giữa, dòng dưới là kho và kỳ */
+.bctitle{text-align:center;margin:4px 0 12px}
+.bctitle h2{margin:0;font-size:16px;text-transform:uppercase;letter-spacing:.03em;display:inline-flex;align-items:center;gap:6px}
+.bctitle p{margin:4px 0 0;font-size:13px;font-style:italic;color:var(--ink-2)}
