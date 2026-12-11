@@ -182,7 +182,8 @@
       ${F.preset === "custom" ? `<label class="sr-only" for="cfFrom">Từ ngày</label><input type="date" id="cfFrom" value="${f}"><label class="sr-only" for="cfTo">Đến ngày</label><input type="date" id="cfTo" value="${t}">` : ""}`;
     return `<div class="stkbar cfbar">${per}${mselect("p")}${mselect("t")}${mselect("ch")}
       <label class="cfshared"><input type="checkbox" id="cfShared" ${SC.shared ? "checked" : ""} ${scopeAll() ? "disabled" : ""}> Gồm khoản chung ${tip("Khoản chung là tiền chưa gắn dự án / team / kênh (VD lương văn phòng, tiền mặt). Bỏ tích để chỉ xem tiền của phạm vi đã chọn.")}</label>
-      ${scopeAll() ? "" : '<button type="button" class="btn ghost sm" id="cfReset">Xem toàn công ty</button>'}</div>`;
+      ${scopeAll() ? "" : '<button type="button" class="btn ghost sm" id="cfReset">Xem toàn công ty</button>'}<span class="grow"></span>
+      <button type="button" class="btn ghost sm" id="cfXlsx" ${SUM && !XB ? "" : "disabled"} aria-live="polite">${XB ? esc(XB) : "Tải Excel"}</button></div>`;
   }
   function paint() {
     $("#bar").innerHTML = dbErr ? "" : vBar();
@@ -259,6 +260,61 @@
     return head("Lưu chuyển tiền theo hạng mục", "Thu, chi theo hạng mục từng tháng. Không tính tiền chuyển giữa các quỹ của công ty.") + `<div class="card"><div class="tw"><table class="cftab"><thead><tr><th class="l">Hạng mục</th>${months.map((m) => `<th>${mh(m)}</th>`).join("")}${months.length > 1 ? "<th>Tổng cộng</th>" : ""}</tr></thead><tbody>
       ${block("thu", "TIỀN THU")}${block("chi", "TIỀN CHI")}</tbody>
       <tfoot><tr><td class="l"><b>LƯU CHUYỂN TIỀN THUẦN</b></td>${months.map((m) => `<td><b>${Mc(net[m])}</b></td>`).join("")}${months.length > 1 ? `<td><b>${Mc(sum(net))}</b></td>` : ""}</tr></tfoot></table></div></div>`;
+  }
+
+
+  // ---------- kết xuất Excel: tổng quan, tồn quỹ, theo dự án / team / kênh, theo hạng mục, sổ thu chi của kỳ + phạm vi đang xem ----------
+  let XB = "";   // chữ trên nút khi đang xuất
+  async function exportXlsx() {
+    if (!SUM || XB || typeof XLSX === "undefined") { if (typeof XLSX === "undefined") Shell.toast("Không tải được thư viện Excel. Tải lại trang rồi thử lại.", { err: 1 }); return; }
+    const [from, to] = range(), d = (x) => x ? x.split("-").reverse().join("/") : "";
+    const R0 = (v) => Math.round((+v || 0) * 100) / 100;
+    const sheet = (rows, w, dec = []) => { const ws = XLSX.utils.aoa_to_sheet(rows); ws["!cols"] = w.map((x) => ({ wch: x }));
+      Object.keys(ws).forEach((a) => { const c = ws[a]; if (a[0] !== "!" && c.t === "n") c.z = dec.includes(XLSX.utils.decode_cell(a).c) ? "#,##0.00" : "#,##0"; }); return ws; };
+    const title = (t) => [[t], [`${perLabel()} · ${scopeText()}`], [`Từ ngày ${d(from)} đến ngày ${d(to)} · xuất lúc ${new Date().toLocaleString("vi-VN")}`], []];
+    const wb = XLSX.utils.book_new();
+    // 1. Tổng quan + tồn quỹ + theo phạm vi
+    const T = totals(SUM), ft = fundTable().filter((x) => fundIn(x.f) && (x.used || x.f.active)).filter((x) => x.used).sort((a, b) => b.close - a.close);
+    const c0 = ft.reduce((s, x) => s + x.open, 0), c1 = ft.reduce((s, x) => s + x.close, 0);
+    const a1 = [...title("BÁO CÁO DÒNG TIỀN TỔNG QUAN"), ["Chỉ số", "Số tiền (VNĐ)"], ["Tổng thu", R0(T.thu)], ["Tổng chi", R0(T.chi)], ["Dòng tiền thuần", R0(T.net)], ["Tồn quỹ đầu kỳ", R0(c0)], ["Tồn quỹ cuối kỳ", R0(c1)], [],
+      ["TỒN QUỸ THEO TỪNG QUỸ / TÀI KHOẢN"], ["Quỹ / tài khoản", "Tiền tệ", "Thuộc", "Đầu kỳ", "Thu", "Chi", "Chuyển quỹ", "Cuối kỳ"]];
+    ft.forEach((x) => { const dm = fundDims(x.f); a1.push([x.f.name, x.f.currency, [dm.p && dimName("p", dm.p), dm.t && dimName("t", dm.t), dm.ch && dimName("ch", dm.ch)].filter(Boolean).join(" · ") || "Chung", R0(x.open), R0(x.thu), R0(x.chi), R0(x.cin - x.cout), R0(x.close)]); });
+    a1.push(["Tổng cộng", "", "", R0(c0), R0(ft.reduce((s, x) => s + x.thu, 0)), R0(ft.reduce((s, x) => s + x.chi, 0)), R0(ft.reduce((s, x) => s + x.cin - x.cout, 0)), R0(c1)]);
+    ["p", "t", "ch"].forEach((k) => {
+      const g = new Map(); SUM.forEach((r) => { if (r.m === "truoc" || r.k === "chuyen" || !inScope(r)) return; const key = r[k] || ""; const a = g.get(key) || { thu: 0, chi: 0 }; a[r.k] += r.v; g.set(key, a); });
+      a1.push([], [`THEO ${DIM[k][0].toUpperCase()}`], [DIM[k][0], "Thu", "Chi", "Dòng tiền thuần"]);
+      [...g.entries()].sort((a, b) => (a[0] === "") - (b[0] === "") || b[1].thu + b[1].chi - a[1].thu - a[1].chi).forEach(([key, a]) => a1.push([key ? dimName(k, key) : "Chung (chưa gắn)", R0(a.thu), R0(a.chi), R0(a.thu - a.chi)]));
+    });
+    XLSX.utils.book_append_sheet(wb, sheet(a1, [34, 16, 22, 18, 18, 18, 18, 18]), "Tong quan");
+    // 2. Theo hạng mục × tháng
+    const months = [...new Set(SUM.filter((r) => r.m !== "truoc").map((r) => r.m))].sort(), mh = (m) => `Tháng ${+m.slice(5)}/${m.slice(0, 4)}`;
+    const a2 = [...title("LƯU CHUYỂN TIỀN THEO HẠNG MỤC"), ["Hạng mục", ...months.map(mh), "Tổng cộng"]], net = {};
+    ["thu", "chi"].forEach((k) => {
+      const agg = new Map(); SUM.forEach((r) => { if (r.m === "truoc" || r.k !== k || !inScope(r)) return; const key = catKey(r.c); const a = agg.get(key) || { name: r.c || "(chưa ghi hạng mục)", m: {} }; a.m[r.m] = (a.m[r.m] || 0) + r.v; agg.set(key, a); net[r.m] = (net[r.m] || 0) + (k === "thu" ? r.v : -r.v); });
+      const base = CATS[k].map(catKey), list = [...agg.entries()].sort((a, b) => { const ia = base.indexOf(a[0]), ib = base.indexOf(b[0]); return (ia < 0 ? 99 : ia) - (ib < 0 ? 99 : ib) || a[1].name.localeCompare(b[1].name, "vi"); }).map((x) => x[1]);
+      const tot = months.map((m) => list.reduce((s, x) => s + (x.m[m] || 0), 0));
+      a2.push([k === "thu" ? "TIỀN THU" : "TIỀN CHI", ...tot.map(R0), R0(tot.reduce((s, v) => s + v, 0))]);
+      list.forEach((x) => { const v = months.map((m) => x.m[m] || 0); a2.push(["   " + x.name, ...v.map(R0), R0(v.reduce((s, y) => s + y, 0))]); });
+    });
+    a2.push(["LƯU CHUYỂN TIỀN THUẦN", ...months.map((m) => R0(net[m])), R0(months.reduce((s, m) => s + (net[m] || 0), 0))]);
+    XLSX.utils.book_append_sheet(wb, sheet(a2, [46, ...months.map(() => 18), 18]), "Theo hang muc");
+    // 3. Sổ thu chi: đọc từng trang 1000 dòng
+    const ids = scopeAll() ? null : FUNDS.filter(fundIn).map((x) => x.id), rows = [];
+    try {
+      if (!ids || ids.length) for (let pg = 0; ; pg++) {
+        XB = `Đang lấy sổ thu chi… ${N(rows.length)} dòng`; paint();
+        let q = sb.from("cash_txns").select("*").gte("day", from).lte("day", to);
+        if (ids) q = q.in("fund_id", ids);
+        const { data, error } = await q.order("day").order("id").range(pg * 1000, pg * 1000 + 999);
+        if (error) throw error; rows.push(...(data || [])); if (!data || data.length < 1000) break;
+      }
+    } catch (x) { XB = ""; paint(); return Shell.toast("Chưa lấy được sổ thu chi: " + (x.message || x), { err: 1 }); }
+    const a3 = [...title("SỔ THU CHI"), ["Ngày", "Loại", "Hạng mục", "Quỹ / TK", "Quỹ đến", "Diễn giải", "Tiền tệ", "Số tiền nguyên tệ", "Tỷ giá", "Thu (VNĐ)", "Chi (VNĐ)", "Chuyển quỹ (VNĐ)", "Dự án", "Team", "Kênh"]];
+    rows.forEach((r) => a3.push([d(r.day), KIND[r.kind] || r.kind, r.cat || "", fundName(r.fund_id), r.fund_to ? fundName(r.fund_to) : "", String(r.note || "").replace(/_x000d_/gi, "").replace(/\s*[\r\n]+\s*/g, " · "), r.currency || "VND", r.amount == null ? "" : R0(r.amount), +r.rate || 1,
+      r.kind === "thu" ? R0(r.vnd) : "", r.kind === "chi" ? R0(r.vnd) : "", r.kind === "chuyen" ? R0(r.vnd) : "", r.project_id ? dimName("p", r.project_id) : "", r.team_id ? dimName("t", r.team_id) : "", r.channel_id ? dimName("ch", r.channel_id) : ""]));
+    XLSX.utils.book_append_sheet(wb, sheet(a3, [12, 12, 34, 24, 20, 60, 8, 16, 10, 16, 16, 16, 16, 16, 14], [7]), "So thu chi");
+    XLSX.writeFile(wb, `dong-tien-${from}-den-${to}.xlsx`);
+    XB = ""; paint(); Shell.toast(`Đã tải file Excel: 3 sheet, sổ thu chi ${N(rows.length)} dòng.`);
   }
 
   // ---------- sổ thu chi ----------
@@ -577,6 +633,7 @@
     const openD = document.querySelector("details.cfsel[open]"); if (openD && !openD.contains(e.target)) openD.open = false;
     const t = e.target.closest("[data-tab]"); if (t) return setTab(t.dataset.tab);
     if (e.target.closest("#reload, #reload2")) { await loadBase(); L.key = ""; await loadSum(true); return paint(); }
+    if (e.target.closest("#cfXlsx")) return exportXlsx();
     if (e.target.closest("#cfReset")) { SC.p = SC.t = SC.ch = null; return scopeChanged(); }
     const by = e.target.closest("[data-by]"); if (by) { F.by = by.dataset.by; store.set("cf_by", F.by); return paint(); }
     if (e.target.closest("#lAdd")) { L.add = L.add ? null : { day: today, kind: "chi", cat: "", fund: "", to: "", ch: "", cur: "VND", amount: "", rate: "1", note: "" }; L.imp = null; return paint(); }
