@@ -718,7 +718,7 @@
         <div class="formrow"><button type="button" class="btn" id="kSave">${DRAFT_OK ? "Gửi phiếu kiểm kho" : "Lưu số kiểm kho"}</button><button type="button" class="btn ghost" id="kClear">Chọn file khác</button></div></div>`;
     })() : "";
     const formHtml = CAN_WRITE ? `<div class="editor stkform">
-      <ol class="steps">${AV ? `<li>Chọn kho. File cần cột <b>Mã sản phẩm</b> và cột <b>Có thể bán</b> (số âm được). Mã của kho không có trong file hoặc để trống sẽ tính tồn = 0.</li>` : `<li>Chọn kho và ngày đếm. <b>Tải file mẫu</b>: có sẵn mã, tên sản phẩm của kho đó.</li><li>Điền cột <b>Số đếm thực tế</b> (dòng để trống = 0; thêm dòng nếu có mã khác).</li>`}<li>Tải file lên, xem lại rồi bấm <b>${DRAFT_OK ? "Gửi phiếu kiểm kho" : "Lưu số kiểm kho"}</b>.${DRAFT_OK ? " Kế toán đối chiếu chênh lệch rồi duyệt; tồn trên web chỉ đổi sau khi duyệt." : ""}</li></ol>
+      <ol class="steps">${AV ? `<li>Chọn kho. <b>Tải file mẫu có thể bán</b>: có sẵn mã, tên và số có thể bán trên web của kho đó. File cần cột <b>Mã sản phẩm</b> và cột <b>Có thể bán</b> (số âm được). Mã của kho không có trong file hoặc để trống sẽ tính tồn = 0.</li>` : `<li>Chọn kho và ngày đếm. <b>Tải file mẫu</b>: có sẵn mã, tên sản phẩm của kho đó.</li><li>Điền cột <b>Số đếm thực tế</b> (dòng để trống = 0; thêm dòng nếu có mã khác).</li>`}<li>Tải file lên, xem lại rồi bấm <b>${DRAFT_OK ? "Gửi phiếu kiểm kho" : "Lưu số kiểm kho"}</b>.${DRAFT_OK ? " Kế toán đối chiếu chênh lệch rồi duyệt; tồn trên web chỉ đổi sau khi duyệt." : ""}</li></ol>
       <div class="frow">
         <label>Kho<select id="kWh">${whs.map((w) => `<option value="${esc(w.id)}" ${w.id === k.wh ? "selected" : ""}>${esc(w.name)}</option>`).join("")}</select></label>
         <fieldset class="radios"><legend>Số trong file là ${tip("Số đếm thực tế: số hàng đang nằm trong kho. Có thể bán: số còn nhận đơn được = tồn − chờ gửi (giống cột Có thể bán trên web, POS hoặc Google Sheet). Chọn “Có thể bán” thì web tự cộng hàng chờ gửi hiện tại để ra tồn, tính tại lúc tải lên.")}</legend>
@@ -733,7 +733,7 @@
         ${k.ret ? `<label>Kho sẽ bấm xong các kiện đó tới hết ngày<input type="date" id="kRetDay" value="${esc(k.retDay && k.retDay >= asof ? k.retDay : addDay(asof, 1))}" min="${esc(asof)}"></label>` : ""}
       </div>
       ${k.ret ? `<div class="msg muted">Hàng hoàn kho bấm trên POS từ ${fmtD(asof)} tới hết ngày đã chọn <b>không cộng vào tồn</b> (vì đã nằm trong số đếm). Kiện hoàn mới về trong mấy ngày đó cũng chưa được cộng, nên tồn trên web có thể thấp hơn thực tế một chút: an toàn cho marketing, không bán quá số hàng.</div>` : ""}
-      <div class="formrow">${AV ? "" : `<button type="button" class="btn ghost sm" id="kTpl">Tải file mẫu của ${esc(whName(k.wh))}</button>`}
+      <div class="formrow"><button type="button" class="btn ghost sm" id="kTpl">Tải file mẫu ${AV ? "có thể bán " : ""}của ${esc(whName(k.wh))}</button>
         <label class="btn sm filebtn">${AV ? "Chọn file có thể bán" : "Chọn file kiểm kho"} (.xlsx, .csv)<input type="file" id="kFile" accept=".xlsx,.xls,.csv" hidden></label></div>
       ${k.msg ? `<div class="msg ${k.msgCls || "neg"}" role="status">${k.msg}</div>` : ""}
       ${preview}</div>` : '<p class="muted">Tài khoản này chỉ xem. Kho, kế toán, quản lý nhập số kiểm kho.</p>';
@@ -797,9 +797,9 @@
         const keys = data.length ? Object.keys(data[0]) : [];
         const kc = findCol(keys, [(x) => x.includes("mã"), (x) => /code|sku/.test(x)]);
         const kn = findCol(keys, [(x) => x.includes("tên"), (x) => x.includes("name")]);
-        const avCol = (x) => /có thể b[áaả]n|co the ban|kha dung|khả dụng|available/.test(x);
+        const avCol = (x) => /có thể b[áaả]n|co the ban|kha dung|khả dụng|available/.test(x) && !x.includes("web");
         const kq = findCol(keys, kiem.av ? [avCol, (x) => x.includes("số lượng") || /^sl$|qty|quantity/.test(x)] : [(x) => x.includes("đếm") || x.includes("thực tế"), (x) => x.includes("số lượng") || /^sl$|qty|quantity/.test(x), (x) => x.includes("tồn") && !x.includes("web")]);
-        if (!kc || !kq) { kiem.rows = null; kiem.msg = kiem.av ? `File cần có cột <b>Mã sản phẩm</b> và cột <b>Có thể bán</b> (hoặc Số lượng). Cột đang có: ${keys.map(esc).join(", ") || "không có"}.` : `File cần có cột <b>Mã sản phẩm</b> và cột <b>Số đếm thực tế</b> (hoặc Số lượng). Cột đang có: ${keys.map(esc).join(", ") || "không có"}. Dùng “Tải file mẫu” cho đúng mẫu.`; paint(); return; }
+        if (!kc || !kq) { kiem.rows = null; kiem.msg = kiem.av ? `File cần có cột <b>Mã sản phẩm</b> và cột <b>Có thể bán</b> (hoặc Số lượng). Cột đang có: ${keys.map(esc).join(", ") || "không có"}.${keys.some((x) => /đếm|thực tế/i.test(x)) ? " Đây là file mẫu kiểm kho theo số đếm: chọn lại “Số đếm thực tế”, hoặc bấm “Tải file mẫu có thể bán”." : " Bấm “Tải file mẫu có thể bán” để có đúng mẫu."}` : `File cần có cột <b>Mã sản phẩm</b> và cột <b>Số đếm thực tế</b> (hoặc Số lượng). Cột đang có: ${keys.map(esc).join(", ") || "không có"}. Dùng “Tải file mẫu” cho đúng mẫu.`; paint(); return; }
         const m = new Map(), skipped = []; let blank = 0, merged = 0, renamed = 0, badQ = [];
         data.forEach((r, i) => {
           let code = String(r[kc]).trim(); if (ALIAS.has(pk(code))) { code = ALIAS.get(pk(code)); renamed++; } if (!code) { if (String(r[kq]).trim()) skipped.push(i + 2); return; }
@@ -840,6 +840,14 @@
     const list = mine.length ? mine.map((r) => ({ "Mã sản phẩm": r.code, "Tên sản phẩm": r.name || "", "Tồn trên web": r.on == null ? "" : r.on, "Số đếm thực tế": "" }))
       : [...KNOWN.values()].map((p) => ({ "Mã sản phẩm": p.code, "Tên sản phẩm": p.name, "Tồn trên web": "", "Số đếm thực tế": "" }));
     if (!list.length) list.push({ "Mã sản phẩm": "", "Tên sản phẩm": "", "Tồn trên web": "", "Số đếm thực tế": "" });
+    if (kiem && kiem.av) {   // mẫu theo số có thể bán: cột web để so, cột "Có thể bán" để điền
+      const av = (mine.length ? mine.map((r) => ({ "Mã sản phẩm": r.code, "Tên sản phẩm": r.name || "", "Có thể bán trên web": r.on == null ? "" : r.on - (r.pend || 0), "Có thể bán": "" }))
+        : [...KNOWN.values()].map((p) => ({ "Mã sản phẩm": p.code, "Tên sản phẩm": p.name, "Có thể bán trên web": "", "Có thể bán": "" })));
+      if (!av.length) av.push({ "Mã sản phẩm": "", "Tên sản phẩm": "", "Có thể bán trên web": "", "Có thể bán": "" });
+      const ws = XLSX.utils.json_to_sheet(av); ws["!cols"] = [{ wch: 18 }, { wch: 40 }, { wch: 18 }, { wch: 14 }];
+      const wb = XLSX.utils.book_new(); XLSX.utils.book_append_sheet(wb, ws, "Co the ban");
+      return XLSX.writeFile(wb, `co-the-ban-${wh}-${today}.xlsx`);
+    }
     const blind = IS_KHO && DRAFT_OK; if (blind) list.forEach((x) => { delete x["Tồn trên web"]; });   // người đếm không nhìn số web để chép lại
     const ws = XLSX.utils.json_to_sheet(list); ws["!cols"] = blind ? [{ wch: 18 }, { wch: 40 }, { wch: 16 }] : [{ wch: 18 }, { wch: 40 }, { wch: 14 }, { wch: 16 }];
     const wb = XLSX.utils.book_new(); XLSX.utils.book_append_sheet(wb, ws, "Kiem kho");
