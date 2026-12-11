@@ -1459,6 +1459,55 @@ const adDirty=()=>adEdit!==null&&adNorm(adEdit)!==adNorm(adRowsFor());
 function adLeave(){if(adEdit!==null)adEdit=readAdForm();if(!adDirty())return true;if(!confirm('Chi phí đang nhập chưa được lưu. Bỏ các thay đổi này?'))return false;adEdit=null;return true}
 const WD_LONG=['Chủ nhật','Thứ 2','Thứ 3','Thứ 4','Thứ 5','Thứ 6','Thứ 7'];
 let adTblAll=false;
+// ---------- Chi phí Facebook tự lấy (function fb-ads): trạng thái, nút lấy ngay, chiến dịch chưa gán ----------
+const CAN_FB=['admin','quan_ly','ke_toan'].includes(ME.role);
+const FB={key:'',st:null,acc:[],un:[],err:'',off:false,busy:'',msg:'',map:{}};
+function fbRange(){const d=new Date(adDay+'T00:00:00'),m0=monthStart(d),m1=new Date(d.getFullYear(),d.getMonth()+1,0);return [isoD(m0),isoD(m1)]}
+async function fbLoad(force){if(!CAN_FB)return;const [f,t]=fbRange(),key=f;if(!force&&FB.key===key)return;FB.key=key;
+  const [st,acc,un]=await Promise.all([sbc.from('fb_sync_state').select('*').maybeSingle(),sbc.from('fb_ad_accounts').select('*').order('name'),sbc.rpc('fb_unmatched',{p_from:f,p_to:t})]);
+  if(st.error&&/fb_sync_state|schema cache|does not exist/i.test(st.error.message)){FB.off=true;if(view==='chiphi')render();return}
+  FB.off=false;FB.st=st.data||null;FB.acc=acc.data||[];FB.un=un.error?[]:(un.data||[]);FB.err=un.error?un.error.message:'';if(view==='chiphi')render()}
+const fbAgo=t=>{if(!t)return 'chưa lấy lần nào';const d=new Date(t);return fmtDY(d)+' '+p2(d.getHours())+':'+p2(d.getMinutes())};
+function fbCard(){
+  if(!CAN_FB)return '';fbLoad();
+  if(FB.off)return ME.role==='admin'?`<div class="card"><div class="msg muted">Chưa bật lấy chi phí Facebook tự động: admin chạy file SQL <b>20261212000000_fb_ads.sql</b> trên Supabase, thêm token <b>FB_ACCESS_TOKEN</b> ở Edge Functions → Secrets rồi chạy <b>cron_fb.sql</b>.</div></div>`:'';
+  const st=FB.st||{},tz=[...new Set(FB.acc.filter(a=>a.active!==false).map(a=>a.timezone).filter(Boolean))];
+  const accErr=FB.acc.filter(a=>a.last_error);
+  const staffOpts=sel=>`<option value="">Chọn nhân sự…</option>`+CAT.staff.filter(s=>s.active!==false).map(s=>`<option value="${esc(s.id)}" ${s.id===sel?'selected':''}>${esc(s.name)}</option>`).join('');
+  const prodName=k=>{if(!k)return '';const v=VINAME&&VINAME.get(k);const p=PRODLIST&&PRODLIST.find(x=>x.product_key===k);return v||(p?p.name:k)};
+  const rows=FB.un.map(u=>{const m=FB.map[u.campaign_id]||{};const why=!u.staff_id&&!u.product_key?'Không đọc được nhân sự và sản phẩm':!u.staff_id?`Không thấy nhân sự “${esc(u.part1||'')}”`:`Không thấy sản phẩm “${esc(u.part2||'')}”`;
+    return `<tr data-fbc="${esc(u.campaign_id)}"><td class="l" style="white-space:normal"><b>${esc(u.campaign_name)}</b><div class="sub2">${why} · ${N(u.days)} ngày</div></td><td>${U(+u.spend)} ${esc(u.currency==='USD'?'$':u.currency)}</td>
+      <td class="l"><label class="sr-only" for="fbS_${esc(u.campaign_id)}">Nhân sự</label><select id="fbS_${esc(u.campaign_id)}" class="fbS">${staffOpts(m.s??u.staff_id)}</select></td>
+      <td class="l"><label class="sr-only" for="fbP_${esc(u.campaign_id)}">Sản phẩm</label><input id="fbP_${esc(u.campaign_id)}" class="fbP" list="fbProds" value="${esc(m.p??prodName(u.product_key))}" placeholder="Tên tiếng Việt hoặc tên POS" style="min-width:180px"></td>
+      <td class="actions"><button type="button" class="btn sm" data-fbsave="${esc(u.campaign_id)}">Lưu</button> <button type="button" class="lnk" data-fbskip="${esc(u.campaign_id)}">Bỏ qua</button></td></tr>`}).join('');
+  return `<div class="card"><div class="cardhead"><div><h2>Chi phí Facebook tự lấy ${tip('Web hỏi Facebook chi phí từng chiến dịch mỗi ngày (2 tiếng một lần, lấy lại 3 ngày gần nhất). Tên chiến dịch đặt “Nhân sự - Tên sản phẩm - …”, VD “HUYND - Bột Diệt Côn Trùng Vibam - 10/12 - vd2”: phần 1 là tên nhân sự (hoặc tên trên POS), phần 2 là tên tiếng Việt hoặc tên POS của sản phẩm. Chi phí kênh Facebook do web ghi, số nhập tay kênh Facebook sẽ bị thay.')}</h2>
+      <p class="hint keep">Lần lấy gần nhất: ${fbAgo(st.last_ok_at)} · ${N(FB.acc.length)} tài khoản quảng cáo${tz.length?` · ngày theo múi giờ ${tz.map(z=>esc(({'Asia/Manila':'+8 (Philippines)','Asia/Ho_Chi_Minh':'+7 (Việt Nam)','Asia/Bangkok':'+7 (Bangkok)','Asia/Singapore':'+8 (Singapore)'})[z]||z)).join(', ')}`:''}</p></div>
+      <button type="button" class="btn ghost sm" id="fbSync" ${FB.busy?'disabled':''}>${FB.busy?esc(FB.busy):'Lấy ngay'}</button></div>
+    ${FB.msg?`<div class="msg ${FB.msgCls||''}" role="status">${FB.msg}</div>`:''}
+    ${st.message?`<div class="msg warn">${esc(st.message)}</div>`:''}
+    ${accErr.length?`<div class="msg warn">${N(accErr.length)} tài khoản chưa lấy được: ${accErr.slice(0,3).map(a=>esc((a.name||a.id)+': '+a.last_error)).join('; ')}</div>`:''}
+    ${FB.un.length?`<p style="margin:8px 0 4px"><b>${N(FB.un.length)} chiến dịch chưa gán</b> trong tháng ${fmtM(fbRange()[0])}: chi phí của các chiến dịch này chưa vào ai. Chọn nhân sự, sản phẩm rồi bấm Lưu; web nhớ cho các ngày sau.</p>
+      <datalist id="fbProds">${(PRODLIST||[]).slice(0,800).map(x=>{const v=VINAME&&VINAME.get(x.product_key);return (v?`<option value="${esc(v)}">${esc(x.name)}</option>`:'')+`<option value="${esc(x.name)}">`}).join('')}</datalist>
+      <div class="tw"><table><thead><tr><th class="l">Chiến dịch</th><th>Chi tiêu</th><th class="l">Nhân sự</th><th class="l">Sản phẩm</th><th><span class="sr-only">Thao tác</span></th></tr></thead><tbody>${rows}</tbody></table></div>`
+      :(st.last_ok_at?`<p class="hint keep" style="margin-top:6px">Mọi chiến dịch có chi tiêu trong tháng ${fmtM(fbRange()[0])} đã gán đủ nhân sự và sản phẩm.</p>`:'')}</div>`;
+}
+async function fbAfter(r){FB.key='';AD.key='';await fbLoad(true);render()}
+async function fbSync(){const [f,t]=fbRange(),today=isoD(new Date());FB.busy='Đang lấy từ Facebook…';FB.msg='';render();
+  try{const r=await Auth.callFn('fb-ads',{action:'sync',from:f,to:t<today?t:today});FB.busy='';FB.msgCls=r.errors&&r.errors.length?'warn':'pos';
+    FB.msg=`Đã lấy ${N(r.rows)} dòng chiến dịch × ngày từ ${N(r.accounts)} tài khoản, ghi ${N(r.inserted)} dòng chi phí.${r.unmatched?` Còn ${N(r.unmatched)} chiến dịch chưa gán.`:''}`;await fbAfter()}
+  catch(x){FB.busy='';FB.msgCls='neg';FB.msg='Chưa lấy được: '+esc(x.message);render()}}
+async function fbSaveMap(id,skip){
+  const tr=document.querySelector(`tr[data-fbc="${CSS.escape(id)}"]`);const s=tr&&tr.querySelector('.fbS').value,pv=tr&&tr.querySelector('.fbP').value.trim();
+  FB.map[id]={s,p:pv};let pkeyV=null,pname=null;
+  if(!skip){if(!s){FB.msgCls='neg';FB.msg='Chọn nhân sự cho chiến dịch trước khi lưu.';return render()}
+    const pos=viToPos(pv)||((PRODLIST||[]).find(x=>pkey(x.name)===pkey(pv))||{}).name;
+    if(!pos){FB.msgCls='neg';FB.msg=`Không thấy sản phẩm “${esc(pv)}”. Gõ đúng tên tiếng Việt (Quản trị → Nhóm sản phẩm) hoặc tên trên POS, chọn trong danh sách gợi ý.`;return render()}
+    pkeyV=pkey(pos);pname=pos}
+  FB.busy='Đang lưu…';render();
+  const r=await sbc.from('fb_campaign_map').upsert({campaign_id:id,staff_id:skip?null:s,product_key:pkeyV,product_name:pname,skip:!!skip,updated_by_name:ME.full_name||ME.email,updated_at:new Date().toISOString()});
+  if(r.error){FB.busy='';FB.msgCls='neg';FB.msg='Chưa lưu được: '+esc(r.error.message);return render()}
+  const [f,t]=fbRange();try{await Auth.callFn('fb-ads',{action:'apply',from:f,to:t})}catch(x){FB.busy='';FB.msgCls='neg';FB.msg='Đã lưu gán nhưng chưa ghi lại chi phí: '+esc(x.message);return render()}
+  delete FB.map[id];FB.busy='';FB.msgCls='pos';FB.msg=skip?'Đã bỏ qua chiến dịch, chi phí của nó không tính vào ai.':'Đã gán. Chi phí của chiến dịch đã vào bảng chi phí ads.';await fbAfter()}
 V.chiphi=()=>{
   const list=adStaffList();
   if(!list.length)return `<div class="card">${Shell.empty('user','Chưa có nhân sự để nhập',ME.scope==='self'?'Tài khoản này chưa được liên kết với nhân sự nào. Nhờ admin liên kết ở Quản trị → Tài khoản.':'Chưa có nhân sự trong phạm vi được xem.')}</div>`;
@@ -1541,7 +1590,7 @@ V.chiphi=()=>{
   const sumT=tblRows.reduce((t,r)=>t+ +r.usd,0),sumC=tblRows.reduce((m,r)=>curAdd(m,adCur(r),adAmt(r)),new Map());
   return `${multi||CAN_IMPORT_ADS?`<div class="tools">${multi?`<label class="flabel" for="adStaff">Nhân sự</label><select id="adStaff">${list.map(s=>`<option value="${esc(s.id)}" ${s.id===adStaff?'selected':''}>${esc(s.name)}</option>`).join('')}</select>`:''}
     <span class="grow"></span>${CAN_IMPORT_ADS?`<button class="btn ghost sm" type="button" id="adImpBtn" aria-expanded="${adImpOpen}">Tải file Excel</button>`:''}</div>`:''}
-  ${adImpOpen?adImportCard():''}
+  ${adImpOpen?adImportCard():''}${fbCard()}
   <div class="grid2"><div>${form}</div><div class="adside">${calCard}${side}</div></div>
   <div class="card c-cyan"><div class="cardhead"><div><h2>Đã nhập trong tháng ${fmtM(key)}</h2><p class="hint keep">${N(tblRows.length)} dòng · ${curTxt(sumC)} ≈ ${M(sumT*AD.usd)}. </p></div>
     <div class="page-actions">${multi?`<div class="seg" role="group" aria-label="Phạm vi bảng"><button type="button" data-adtbl="0" class="${adTblAll?'':'on'}" aria-pressed="${!adTblAll}">${esc(staffName(adStaff))}</button><button type="button" data-adtbl="1" class="${adTblAll?'on':''}" aria-pressed="${adTblAll}">Cả ${list.length} người</button></div>`:''}${exportBtn('tAds')}</div></div>
@@ -1805,6 +1854,9 @@ document.addEventListener('click',e=>{
   const asm=e.target.closest('[data-adsample]');if(asm){adSample(asm.dataset.adsample==='1');return}
   if(e.target.closest('#jtSample')){dlSample('mau-doi-soat-jt.xlsx','Doi soat',[['Mã vận đơn','Tên sản phẩm','COD','Order Status'],['JT0001234567','Six Lucks Charm',1290,'Delivered'],['JT0001234568','Oxy Descaling Tabs',990,'Returned'],['JT0001234569','Oxy Stain Remover',1190,'In Transit']],[18,30,10,16]);return}
   if(e.target.id==='adImpBtn'){adImpOpen=!adImpOpen;render();return}
+  if(e.target.id==='fbSync'){fbSync();return}
+  const fbs=e.target.closest('[data-fbsave]');if(fbs){fbSaveMap(fbs.dataset.fbsave,false);return}
+  const fbk=e.target.closest('[data-fbskip]');if(fbk){fbSaveMap(fbk.dataset.fbskip,true);return}
   if(e.target.id==='adImpClose'){adImpOpen=false;adImp=null;render();return}
   if(e.target.id==='adImpGo'){e.target.disabled=true;runAdImport();return}
   // Menu lọc sản phẩm: bấm ra ngoài thì đóng.

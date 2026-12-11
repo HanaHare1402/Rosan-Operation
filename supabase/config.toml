@@ -6,3 +6,6 @@ verify_jwt = false
 
 [functions.pos]
 verify_jwt = false
+
+[functions.fb-ads]
+verify_jwt = false

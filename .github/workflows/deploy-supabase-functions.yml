@@ -30,4 +30,4 @@ jobs:
           version: 2.40.7
       - name: Deploy
         if: env.SKIP != '1'
-        run: supabase functions deploy admin-users pos --project-ref "$PROJECT_REF" --use-api
+        run: supabase functions deploy admin-users pos fb-ads --project-ref "$PROJECT_REF" --use-api
