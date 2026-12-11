@@ -541,6 +541,135 @@
     }
     return null;
   }
+  // ---------- File ví sàn (Shopee: "Transaction Details" — Date | Transaction Type | Description | Order ID | Money Direction | Amount | Status | Balance After Transactions) ----------
+  // Đọc thành các nhóm theo loại giao dịch + chiều tiền; người dùng chọn quỹ (ví shop) và hạng mục cho từng nhóm rồi lưu.
+  const wNum = (v) => { if (typeof v === "number") return v; let t = String(v == null ? "" : v).trim().replace(/\s/g, ""); if (!t) return NaN;
+    const c = t.lastIndexOf(","), d = t.lastIndexOf(".");
+    if (c >= 0 && d >= 0) t = c > d ? t.replace(/\./g, "").replace(",", ".") : t.replace(/,/g, "");
+    else if (c >= 0) t = /,\d{1,2}$/.test(t) ? t.replace(/\.|,(?=\d{3}\b)/g, "").replace(",", ".") : t.replace(/,/g, "");
+    return +t; };
+  const W_TYPES = { "order income": "Tiền đơn hàng", "seller balance payment": "Trả bằng số dư ví", "withdrawal": "Rút tiền về ngân hàng", "adjustment": "Điều chỉnh của Shopee", "refund": "Hoàn tiền" };
+  const W_DEF = { "order income|in": "Thu tiền bán hàng qua Shopee", "order income|out": "Chi tiền hoàn hàng cho khách hàng", "withdrawal|out": "Chuyển tiền nội bộ" };
+  const W_CUR = { PHP: "Peso", VND: "VND", USD: "USD", CNY: "CNY", THB: "THB" };
+  function parseWallet(wb) {
+    for (const n of wb.SheetNames) {
+      const a = XLSX.utils.sheet_to_json(wb.Sheets[n], { header: 1, raw: true, defval: null });
+      const hi = a.slice(0, 40).findIndex((r) => r && r.some((c) => normH(c) === "transaction type") && r.some((c) => normH(c) === "money direction") && r.some((c) => normH(c) === "amount"));
+      if (hi < 0) continue;
+      const H = a[hi].map(normH), ci = (t) => H.indexOf(t);
+      const C = { d: ci("date"), t: ci("transaction type"), n: ci("description"), o: ci("order id"), dir: ci("money direction"), a: ci("amount"), st: ci("status"), bal: ci("balance after transactions") };
+      const top = a.slice(0, hi), cell = (lab) => { const r = top.find((x) => x && normH(x[0]).startsWith(lab)); return r ? r[1] : null; };
+      const user = String(cell("username") || "").trim();
+      const fileCur = top.flat().map((c) => String(c || "").trim()).find((c) => W_CUR[c]) || "PHP";
+      const tx = [], skip = []; let fixed = 0;
+      a.slice(hi + 1).forEach((r) => {
+        if (!r || r[C.d] == null || r[C.d] === "") return;
+        let d = xlDate(r[C.d]); if (d && typeof d === "object") { fixed++; d = d.d; }
+        if (!d) { skip.push("ngày không đọc được"); return; }
+        const st = C.st >= 0 ? normH(r[C.st]) : "";
+        if (st && !/complet|thành công|hoàn tất/.test(st)) { skip.push(`trạng thái “${esc(r[C.st])}”`); return; }
+        const amt = wNum(r[C.a]); if (!isFinite(amt) || !amt) { skip.push("không có số tiền"); return; }
+        const dir = /in|vào/.test(normH(r[C.dir])) && !/out/.test(normH(r[C.dir])) ? "in" : amt > 0 && !/out|ra/.test(normH(r[C.dir])) ? "in" : "out";
+        const type = String(r[C.t] || "").trim(), ord = C.o >= 0 && r[C.o] && String(r[C.o]).trim() !== "-" ? String(r[C.o]).trim() : "";
+        tx.push({ d, dir, type, g: normH(type) + "|" + dir, a: Math.abs(amt), n: String(r[C.n] == null ? "" : r[C.n]).trim(), o: ord, bal: C.bal >= 0 ? wNum(r[C.bal]) : NaN });
+      });
+      if (!tx.length) return { sheet: n, wallet: true, tx, skip };
+      const gm = new Map(); tx.forEach((x) => { const g = gm.get(x.g) || gm.set(x.g, { key: x.g, type: x.type, dir: x.dir, n: 0, a: 0, ex: x.n }).get(x.g); g.n++; g.a += x.a; });
+      const days = tx.map((x) => x.d).sort(), last = tx.slice().sort((p, q) => (p.d < q.d ? 1 : p.d > q.d ? -1 : 0))[0];
+      return { sheet: n, wallet: true, src: "Shopee", user, cur: W_CUR[fileCur] || fileCur, tx, skip, fixed, groups: [...gm.values()].sort((p, q) => q.a - p.a),
+        from: days[0], to: days[days.length - 1], closeBal: isFinite(tx[0].bal) ? tx[0].bal : null, inSum: tx.filter((x) => x.dir === "in").reduce((t, x) => t + x.a, 0), outSum: tx.filter((x) => x.dir === "out").reduce((t, x) => t + x.a, 0) };
+    }
+    return null;
+  }
+  function wMem() { try { return JSON.parse(store.get("wcat", "{}")) || {}; } catch (x) { return {}; } }
+  function finishWallet(file, w) {
+    const mem = wMem(), un = normH(w.user);
+    const f = FUNDS.find((x) => normH(x.name) === un) || FUNDS.find((x) => un && normH(x.name).replace(/[^a-z0-9]/g, "") === un.replace(/[^a-z0-9]/g, "")) || null;
+    const peso = FUNDS.find((x) => x.currency === w.cur && +x.rate > 1);
+    L.imp = { wallet: true, file: file.name, w, fund: f ? f.id : (w.user ? "new" : ""), newName: w.user || "", rate: f && f.currency === w.cur ? String(f.rate) : peso ? String(peso.rate) : "",
+      byDay: true, all: false, cats: Object.fromEntries(w.groups.map((g) => [g.key, mem[g.key] != null ? mem[g.key] : W_DEF[g.key] || ""])),
+      tos: Object.fromEntries(w.groups.map((g) => [g.key, mem[g.key + "|to"] || ""])), cnt: null, busy: false, msg: "", cls: "" };
+    paint(); wCount();
+  }
+  // Số giao dịch quỹ đã có trong khoảng ngày của file: từ lần tải ví trước / từ nguồn khác (MISA, nhập tay).
+  async function wCount() {
+    const m = L.imp; if (!m || !m.wallet) return; m.cnt = null;
+    const f = byId(FUNDS, m.fund); if (!f) { m.cnt = { sp: 0, other: 0 }; return paint(); }
+    const q = () => sb.from("cash_txns").select("id", { count: "exact", head: true }).eq("fund_id", f.id).gte("day", m.w.from).lte("day", m.w.to);
+    const [all, sp] = await Promise.all([q(), q().like("batch", "Ví " + m.w.src + "%")]);
+    if (L.imp !== m) return;
+    m.cnt = all.error ? null : { sp: sp.count || 0, other: (all.count || 0) - (sp.count || 0) }; paint();
+  }
+  function wRows(m) {
+    const fname = m.fund === "new" ? m.newName.trim() : (byId(FUNDS, m.fund) || {}).name, rate = num(m.rate), w = m.w, lab = (t) => W_TYPES[normH(t)] || t;
+    const one = (x, a, note) => { const cat = (m.cats[x.g] || "").trim(), tr = /nội bộ/i.test(cat), to = (byId(FUNDS, m.tos[x.g]) || {}).name || "";
+      const k = tr ? "chuyen" : x.dir === "in" ? "thu" : "chi";
+      return { d: x.d, k, c: cat, f: tr && x.dir === "in" ? to : fname, t: tr ? (x.dir === "in" ? fname : to) : "", n: note.slice(0, 500), cur: w.cur, a: Math.round(a * 100) / 100, r: rate, v: Math.round(a * rate), ch: null }; };
+    if (!m.byDay) return w.tx.map((x) => one(x, x.a, [x.n, x.o && !x.n.includes(x.o) ? "Đơn " + x.o : ""].filter(Boolean).join(" · ")));
+    const by = new Map(); w.tx.forEach((x) => { const k = x.d + "|" + x.g, o = by.get(k) || by.set(k, { x, a: 0, n: 0 }).get(k); o.a += x.a; o.n++; });
+    return [...by.values()].map((o) => one(o.x, o.a, `Ví ${w.src} ${w.user} · ${lab(o.x.type)}${o.x.dir === "out" && normH(o.x.type) === "order income" ? " (trừ lại)" : ""} · ${N(o.n)} giao dịch`));
+  }
+  function wCheck(m) {
+    if (m.fund === "new" ? !m.newName.trim() : !byId(FUNDS, m.fund)) return "Chọn ví này là quỹ / tài khoản nào.";
+    if (!(num(m.rate) > 0)) return `Nhập tỷ giá ${esc(m.w.cur)} → VNĐ.`;
+    const miss = m.w.groups.filter((g) => !(m.cats[g.key] || "").trim()); if (miss.length) return `Chọn hạng mục cho: ${miss.map((g) => esc(W_TYPES[normH(g.type)] || g.type)).join(", ")}.`;
+    const bad = m.w.groups.filter((g) => /nội bộ/i.test(m.cats[g.key]) && (!m.tos[g.key] || m.tos[g.key] === m.fund)); if (bad.length) return `Chọn quỹ ${bad[0].dir === "in" ? "chuyển tới" : "nhận"} cho dòng chuyển tiền nội bộ (khác ví này).`;
+    return "";
+  }
+  function vWallet(m) {
+    const w = m.w, cur = esc(w.cur === "Peso" ? "PHP" : w.cur), f = byId(FUNDS, m.fund), rate = num(m.rate);
+    const fo = FUNDS.filter((x) => x.active !== false || x.id === m.fund).map((x) => `<option value="${esc(x.id)}" ${x.id === m.fund ? "selected" : ""}>${esc(x.name)}</option>`).join("");
+    const toOpts = (sel) => `<option value="">Chọn quỹ…</option>` + FUNDS.filter((x) => x.active !== false && x.id !== m.fund).map((x) => `<option value="${esc(x.id)}" ${x.id === sel ? "selected" : ""}>${esc(x.name)}</option>`).join("");
+    const rows = w.groups.map((g, i) => { const cat = m.cats[g.key] || "", tr = /nội bộ/i.test(cat);
+      return `<tr><td class="l" style="white-space:normal"><b>${esc(W_TYPES[normH(g.type)] || g.type)}</b> <span class="pill ${g.dir === "in" ? "p-good" : "p-bad"}">${g.dir === "in" ? "Tiền vào" : "Tiền ra"}</span><div class="sub2">${esc(g.type)} · VD “${esc(g.ex)}”</div></td>
+        <td>${N(g.n)}</td><td><b>${g.dir === "out" ? "−" : ""}${qf.format(Math.round(g.a * 100) / 100)}</b> ${cur}<div class="sub2 wV" data-a="${g.a}">${rate > 0 ? M(g.a * rate) : ""}</div></td>
+        <td class="l"><label class="sr-only" for="wCat${i}">Hạng mục cho ${esc(g.type)}</label><input type="text" id="wCat${i}" class="wCat" data-g="${esc(g.key)}" data-tr="${tr ? 1 : 0}" list="${g.dir === "in" ? "dlWThu" : "dlWChi"}" value="${esc(cat)}" placeholder="Chọn hoặc gõ hạng mục" style="min-width:220px">
+          ${tr ? `<label class="sr-only" for="wTo${i}">Quỹ ${g.dir === "in" ? "chuyển tới ví" : "nhận"}</label><select id="wTo${i}" class="wTo" data-g="${esc(g.key)}" style="margin-top:6px;min-width:220px">${toOpts(m.tos[g.key])}</select><div class="sub2">${g.dir === "in" ? "Quỹ chuyển tiền vào ví" : "Quỹ nhận tiền từ ví"}</div>` : ""}</td></tr>`; }).join("");
+    const err = wCheck(m), nRows = err ? 0 : wRows(m).length;
+    const cnt = m.cnt, fnm = f ? f.name : m.newName;
+    return `<div class="msg muted" style="margin-top:12px">File ví <b>${esc(w.src)}</b>${w.user ? ` của shop <b>${esc(w.user)}</b>` : ""}, từ ${fmtD(w.from)} đến ${fmtD(w.to)}: <b>${N(w.tx.length)}</b> giao dịch, tiền vào <b>${qf.format(Math.round(w.inSum * 100) / 100)} ${cur}</b>, tiền ra <b>${qf.format(Math.round(w.outSum * 100) / 100)} ${cur}</b>.
+        ${w.closeBal != null ? ` Số dư ví cuối kỳ theo ${esc(w.src)}: <b>${qf.format(w.closeBal)} ${cur}</b>.` : ""}${w.skip.length ? ` Bỏ qua <b>${N(w.skip.length)}</b> dòng: ${[...new Set(w.skip)].slice(0, 3).join("; ")}.` : ""}</div>
+      <form id="wForm" class="stkform" novalidate style="margin-top:10px"><div class="frow">
+        <label class="grow">Ví này là quỹ / tài khoản<select id="wFund"><option value="">Chọn quỹ…</option>${fo}<option value="new" ${m.fund === "new" ? "selected" : ""}>+ Tạo quỹ mới…</option></select></label>
+        ${m.fund === "new" ? `<label class="grow">Tên quỹ mới<input type="text" id="wNew" value="${esc(m.newName)}" placeholder="VD tên shop"></label>` : ""}
+        <label>Tỷ giá ${cur} → VNĐ<input type="text" id="wRate" inputmode="decimal" value="${esc(m.rate)}" placeholder="VD 403" style="width:120px"></label></div>
+        ${f && f.currency !== w.cur ? `<div class="msg warn">Quỹ <b>${esc(f.name)}</b> đang để tiền tệ ${esc(f.currency)}. Nên vào tab Quỹ / tài khoản đổi sang <b>${esc(w.cur)}</b> để số dư quỹ tính theo ${cur}.</div>` : ""}
+        <div class="tw"><table><thead><tr><th class="l">Loại giao dịch trong file</th><th>Số giao dịch</th><th>Số tiền</th><th class="l">Hạng mục thu chi ${tip("Web nhớ lựa chọn này cho lần tải sau. Chọn “Chuyển tiền nội bộ” nếu là tiền rút về / chuyển từ quỹ khác của công ty, rồi chọn quỹ bên kia.")}</th></tr></thead><tbody>${rows}</tbody></table></div>
+        <datalist id="dlWThu">${CATS.thu.concat(CATS.chuyen).map((c) => `<option value="${esc(c)}">`).join("")}</datalist><datalist id="dlWChi">${CATS.chi.concat(CATS.chuyen).map((c) => `<option value="${esc(c)}">`).join("")}</datalist>
+        <fieldset class="radios" style="margin-top:8px"><legend class="sr-only">Tuỳ chọn</legend>
+          <label><input type="checkbox" id="wDay" ${m.byDay ? "checked" : ""}> <span>Gộp mỗi ngày một dòng cho từng loại</span> ${tip("Bật: mỗi ngày, mỗi loại giao dịch thành một dòng trong sổ (gọn). Tắt: giữ từng giao dịch, kèm mã đơn.")}</label>
+          ${cnt && cnt.other ? `<label><input type="checkbox" id="wAll" ${m.all ? "checked" : ""}> <span>Thay cả <b>${N(cnt.other)}</b> giao dịch khác của quỹ ${esc(fnm)} từ ${fmtD(w.from)} đến ${fmtD(w.to)} (nhập tay, sổ MISA…)</span> ${tip("Tích nếu các giao dịch đó là cùng số tiền của ví này đã nhập theo cách khác, để không bị tính hai lần. Không tích: giữ nguyên.")}</label>` : ""}
+        </fieldset>
+        ${cnt && cnt.sp ? `<div class="msg muted">Quỹ này đã có <b>${N(cnt.sp)}</b> dòng từ lần tải file ví ${esc(w.src)} trước trong khoảng ngày này: web sẽ thay bằng số trong file mới.</div>` : ""}
+        ${cnt && cnt.other && !m.all ? `<div class="msg warn">Quỹ ${esc(fnm)} đã có ${N(cnt.other)} giao dịch khác trong khoảng ngày này. Nếu là cùng số tiền của ví, tích ô “Thay cả…” ở trên để không bị trùng.</div>` : ""}
+        <div class="msg warn" role="status" ${err ? "" : "hidden"}>${err}</div>
+        <div class="formrow"><button type="submit" class="btn sm" ${m.busy ? "disabled" : ""}>${m.busy ? "Đang lưu…" : err ? "Lưu vào sổ" : `Lưu ${N(nRows)} dòng vào sổ`}</button><button type="button" class="btn ghost sm" id="impCancel" ${m.busy ? "disabled" : ""}>Huỷ</button></div></form>`;
+  }
+  async function saveWallet() {
+    const m = L.imp; if (!m || !m.wallet || m.busy) return;
+    const err = wCheck(m); if (err) { paint(); const b = $("#wForm .msg[role=status]"); if (b) { b.classList.add("neg"); b.scrollIntoView({ block: "nearest" }); } return; }
+    const rows = wRows(m), w = m.w, isNew = m.fund === "new", fname = isNew ? m.newName.trim() : byId(FUNDS, m.fund).name;
+    const mem = wMem(); w.groups.forEach((g) => { mem[g.key] = m.cats[g.key]; if (m.tos[g.key]) mem[g.key + "|to"] = m.tos[g.key]; }); store.set("wcat", JSON.stringify(mem));
+    m.busy = true; m.msg = ""; m.cls = ""; paint();
+    const tag = `Ví ${w.src} · ${w.user || fname} · ${m.file} (${new Date().toLocaleString("vi-VN")})`;
+    try {
+      // Dòng cũ cần thay: dòng của ví này từ lần tải file ví trước (kể cả tiền chuyển vào ví) + (nếu chọn) mọi giao dịch khác của quỹ trong khoảng ngày.
+      const old = [];
+      if (!isNew) {
+        const f = byId(FUNDS, m.fund), qs = [() => sb.from("cash_txns").select("id").eq("fund_to", f.id).like("batch", "Ví " + w.src + "%"), () => m.all ? sb.from("cash_txns").select("id").eq("fund_id", f.id) : sb.from("cash_txns").select("id").eq("fund_id", f.id).like("batch", "Ví " + w.src + "%")];
+        for (const q of qs) for (let pg = 0; ; pg++) { const { data, error } = await q().gte("day", w.from).lte("day", w.to).order("id").range(pg * 1000, pg * 1000 + 999); if (error) throw error; old.push(...(data || []).map((x) => x.id)); if (!data || data.length < 1000) break; }
+      }
+      m.prog = `Đang lưu ${N(rows.length)} dòng…`; paint();
+      let done = 0;
+      for (let i = 0; i < rows.length; i += 2000) { const r = await sb.rpc("cash_import", { p_batch: tag, p_rows: rows.slice(i, i + 2000), p_by: WHO }); if (r.error) throw r.error; done += r.data || 0; }
+      if (done < rows.length) { await sb.from("cash_txns").delete().eq("batch", tag); throw new Error(`chỉ lưu được ${N(done)} / ${N(rows.length)} dòng, đã huỷ, số cũ giữ nguyên`); }
+      if (isNew) await sb.from("cash_funds").update({ currency: w.cur, rate: num(m.rate) }).eq("name", fname);
+      const ids = [...new Set(old)];
+      for (let i = 0; i < ids.length; i += 300) { m.prog = `Đang xoá số cũ ${N(Math.min(i + 300, ids.length))} / ${N(ids.length)}…`; paint(); const d = await sb.from("cash_txns").delete().in("id", ids.slice(i, i + 300)); if (d.error) throw d.error; }
+      Shell.toast(`Đã lưu ${N(done)} dòng từ file ví ${w.src}${ids.length ? `, thay ${N(ids.length)} dòng cũ` : ""}. Báo cáo đã tính lại.`);
+      L.imp = null; L.key = ""; await loadBase(); await loadSum(true); paint();
+    } catch (x) { m.busy = false; m.prog = ""; m.msg = "Chưa lưu xong: " + esc(x.message || String(x)) + "."; m.cls = "neg"; paint(); }
+  }
   // Sổ thu chi do chính web xuất ra (sheet "So thu chi"), có thể đã sửa: Ngày | Loại | Hạng mục | Quỹ / TK | Quỹ đến | Diễn giải | Tiền tệ | Tỷ giá |
   // Thu (Số tiền, Quy đổi) | Chi (…) | Chuyển quỹ (…) | [Quỹ đến nhận | Tiền tệ nhận] | Dự án | Team | Kênh.
   // Dùng để điều chỉnh: thay toàn bộ giao dịch của các quỹ nguồn có trong file, trong khoảng ngày của file.
@@ -584,6 +713,11 @@
     rd.onload = (e) => {
       try {
         const wb = XLSX.read(new Uint8Array(e.target.result), { type: "array" });
+        const wal = parseWallet(wb);
+        if (wal) {
+          if (!wal.tx.length) { L.imp = { msg: "File ví sàn (sheet " + esc(wal.sheet) + ") không có giao dịch nào đọc được.", cls: "neg" }; return paint(); }
+          return finishWallet(file, wal);
+        }
         const wbk = parseWebBook(wb);
         if (wbk) {
           if (!wbk.out.length) { L.imp = { msg: "Sheet " + esc(wbk.sheet) + " (sổ thu chi tải từ web) không có dòng thu chi nào đọc được.", cls: "neg" }; return paint(); }
@@ -704,9 +838,10 @@
   function vImport() {
     const m = L.imp;
     const pick = `<div class="formrow"><label class="btn ghost sm" for="impFile" style="cursor:pointer">Chọn file Excel sổ thu chi</label><input type="file" id="impFile" accept=".xlsx,.xls" class="sr-only">
-      <span class="muted">Nhận 3 mẫu: sổ tiền gửi ngân hàng / sổ quỹ xuất từ MISA; sheet “Nhập liệu Thu - Chi” (Ngày, Loại, Hạng mục, Quỹ / TK, Quỹ đến, Số tiền VND…); hoặc sổ thu chi tải từ web đã sửa (để điều chỉnh số của một quỹ).</span></div>`;
+      <span class="muted">Nhận các mẫu: file giao dịch ví Shopee (tải ở Kênh người bán → Số dư → Giao dịch); sổ tiền gửi ngân hàng / sổ quỹ xuất từ MISA; sheet “Nhập liệu Thu - Chi” (Ngày, Loại, Hạng mục, Quỹ / TK, Quỹ đến, Số tiền VND…); hoặc sổ thu chi tải từ web đã sửa (để điều chỉnh số của một quỹ).</span></div>`;
     let body = "";
-    if (m.rows && m.adj) body = vAdj(m);
+    if (m.wallet) body = vWallet(m);
+    else if (m.rows && m.adj) body = vAdj(m);
     else if (m.rows) {
       const months = Object.keys(m.by).sort();
       body = `<div class="tw" style="margin-top:12px"><table><thead><tr><th class="l">Tháng</th><th>Số dòng</th><th>Thu</th><th>Chi</th><th>Chuyển quỹ</th></tr></thead><tbody>
@@ -856,18 +991,30 @@
     if (id === "lD1" || id === "lD2") { L.f[id === "lD1" ? "d1" : "d2"] = e.target.value; L.page = 0; return loadLedger(); }
     if (id === "lKind") { L.kind = e.target.value; L.page = 0; return loadLedger(); }
     if (id === "lFund") { L.fund = e.target.value; L.page = 0; return loadLedger(); }
-    if (id === "impFile" && e.target.files[0]) return parseBook(e.target.files[0]);
+    if (id === "impFile" && e.target.files[0]) { const fl = e.target.files[0]; e.target.value = ""; return parseBook(fl); }
+    if (L.imp && L.imp.wallet) {
+      const m = L.imp;
+      if (id === "wFund") { m.fund = e.target.value; m.all = false; const f = byId(FUNDS, m.fund); if (f && f.currency === m.w.cur && +f.rate > 0) m.rate = String(f.rate); paint(); return wCount(); }
+      if (id === "wDay") { m.byDay = e.target.checked; return paint(); }
+      if (id === "wAll") { m.all = e.target.checked; return paint(); }
+      if (e.target.classList.contains("wTo")) { m.tos[e.target.dataset.g] = e.target.value; return paint(); }
+      if (e.target.classList.contains("wCat")) { if (+e.target.dataset.tr !== (/nội bộ/i.test(e.target.value) ? 1 : 0)) paint(); return; }
+    }
     if (["aKind", "aFund", "aCur", "aTo"].includes(id)) { readAdd(); return paint(); }
     if (["feCur", "feProj", "feTeam"].includes(id)) { readFund(); return paint(); }
   });
   let qT = null;
   document.addEventListener("input", (e) => {
+    if (L.imp && L.imp.wallet) { const m = L.imp, t = e.target;
+      if (t.classList.contains("wCat")) { m.cats[t.dataset.g] = t.value; return; }
+      if (t.id === "wRate") { m.rate = t.value; const r = num(t.value); document.querySelectorAll(".wV").forEach((el) => { el.textContent = r > 0 ? M(+el.dataset.a * r) : ""; }); return; }
+      if (t.id === "wNew") { m.newName = t.value; return; } }
     if (e.target.id === "aAmt" || e.target.id === "aRate") { readAdd(); const o = $("#aVnd"); if (o) o.textContent = M((num(L.add.amount) || 0) * (num(L.add.rate) || 0)); return; }
     const lfk = { lCat: "cat", lNote: "note", lMin: "min", lMax: "max" }[e.target.id];
     if (lfk) { clearTimeout(qT); const v = e.target.value; qT = setTimeout(() => { L.f[lfk] = v; L.page = 0; loadLedger(); }, 400); return; }
     if (e.target.id === "lq") { clearTimeout(qT); const v = e.target.value; qT = setTimeout(() => { L.q = v; L.page = 0; loadLedger(); }, 350); }
   });
-  document.addEventListener("submit", (e) => { e.preventDefault(); if (e.target.id === "addForm") saveAdd(); if (e.target.id === "bulkForm") saveBulk(); if (e.target.id === "fundForm") saveFund(); });
+  document.addEventListener("submit", (e) => { e.preventDefault(); if (e.target.id === "addForm") saveAdd(); if (e.target.id === "bulkForm") saveBulk(); if (e.target.id === "fundForm") saveFund(); if (e.target.id === "wForm") saveWallet(); });
   document.addEventListener("keydown", (e) => { if (e.key === "Escape") { const d = document.querySelector("details.cfsel[open]"); if (d) { d.open = false; d.querySelector("summary").focus(); } } });
   window.addEventListener("hashchange", () => { const t = location.hash.slice(1); if (TABS.some(([k]) => k === t) && t !== tab) setTab(t); });
 
