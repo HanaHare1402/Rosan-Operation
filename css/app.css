@@ -145,6 +145,7 @@ tbody tr.click:hover td{background:var(--accent-soft)}
 tbody tr.click td:first-child{color:var(--accent-ink);font-weight:600}
 tfoot td{font-weight:650;border-top:1px solid var(--line-2);border-bottom:0;background:var(--panel-2)}
 tr.editing td{background:var(--accent-soft)!important}
+tr.mbad td{background:var(--bad-soft)!important}
 td.actions{white-space:nowrap;text-align:right}
 td input[type=text],td select{padding:5px 8px;font-size:12.5px}
 
