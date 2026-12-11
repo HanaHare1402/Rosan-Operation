@@ -1,0 +1,570 @@
+<!doctype html>
+<html lang="vi" class="auth-pending">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'unsafe-inline' https://cdnjs.cloudflare.com https://cdn.jsdelivr.net https://challenges.cloudflare.com; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' data: https://fonts.gstatic.com; img-src 'self' data: blob: https:; connect-src 'self' https://*.supabase.co wss://*.supabase.co; frame-src https://challenges.cloudflare.com">
+<meta name="referrer" content="strict-origin-when-cross-origin">
+<title>Dòng tiền - Rosan</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Be+Vietnam+Pro:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap">
+<link rel="icon" type="image/png" href="img/favicon.png">
+<link rel="stylesheet" href="css/app.css?v=20261211f">
+</head>
+<body>
+<div class="app">
+  <aside></aside>
+  <main>
+    <div class="stickhead"><header class="page-h"><div><h1 id="title">Dòng tiền</h1><p class="sub" id="subtitle">Tiền thu, tiền chi và số dư từng quỹ / tài khoản</p></div>
+      <div class="page-actions"><div class="fresh" id="fresh" role="status"></div></div></header></div>
+    <div id="bar"></div>
+    <div class="tabs" id="tabs" role="tablist" aria-label="Phần của trang Dòng tiền"></div>
+    <div id="view"><div class="card"><div class="skel" style="height:14px"></div><div class="skel" style="height:220px;margin-top:12px"></div></div></div>
+    <datalist id="dlCat"></datalist>
+  </main>
+</div>
+<script defer src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
+<script src="config.js?v=20261211f"></script>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.109.0/dist/umd/supabase.js"></script>
+<script src="js/auth.js?v=20261211f"></script>
+<script src="js/shell.js?v=20261211f"></script>
+<script>
+(async function () {
+  const ME = await Auth.requireAuth();
+  if (!ME.role) { location.replace("login"); return; }
+  const sb = Auth.sb;
+  document.documentElement.classList.remove("auth-pending");
+  Shell.render(ME, "dongtien");
+  const $ = (s) => document.querySelector(s);
+  if (!(Auth.VIEWS[ME.role] || []).includes("dongtien")) {
+    $("#view").innerHTML = `<div class="card">${Shell.empty("lock", "Không có quyền", "Màn Dòng tiền dành cho admin, ban lãnh đạo và kế toán.", '<a class="btn ghost sm" href="./">Về bảng điều hành</a>')}</div>`;
+    return;
+  }
+  const CAN_WRITE = ["admin", "ke_toan"].includes(ME.role), WHO = ME.full_name || ME.email || "";
+
+  // ---------- tiện ích ----------
+  const esc = (s) => String(s == null ? "" : s).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
+  const nf = new Intl.NumberFormat("vi-VN"), qf = new Intl.NumberFormat("vi-VN", { maximumFractionDigits: 2 });
+  const N = (v) => nf.format(Math.round(v || 0));
+  const M = (v) => (Math.round(v || 0) < 0 ? "−" : "") + N(Math.abs(v || 0));      // tiền: đủ số đồng
+  const Mc = (v) => `<span class="${Math.round(v || 0) < 0 ? "neg" : ""}">${M(v)}</span>`;
+  const P = (v) => (v * 100).toFixed(1).replace(".", ",") + "%";
+  const pad = (n) => String(n).padStart(2, "0");
+  const isoD = (d) => d.getFullYear() + "-" + pad(d.getMonth() + 1) + "-" + pad(d.getDate());
+  const fmtD = (s) => { if (!s) return "–"; const [y, m, d] = String(s).slice(0, 10).split("-"); return `${d}/${m}/${y}`; };
+  const tip = (t) => `<span class="tip" tabindex="0" role="note" aria-label="${esc(t)}" data-tip="${esc(t)}">?</span>`;
+  const store = { get(k, d) { try { const v = localStorage.getItem("tv_" + k); return v == null ? d : v; } catch (e) { return d; } }, set(k, v) { try { localStorage.setItem("tv_" + k, v); } catch (e) {} } };
+  const now = new Date(), today = isoD(now);
+  const monthEnd = (y, m) => isoD(new Date(y, m + 1, 0));      // m: 0–11
+  const KIND = { thu: "Thu", chi: "Chi", chuyen: "Chuyển quỹ" };
+  // Hạng mục theo mẫu sổ thu chi của kế toán; vẫn gõ được hạng mục khác.
+  const CATS = {
+    thu: ["Thu tiền bán hàng qua Shopee", "Thu tiền bán hàng qua TikTok Shop", "Thu tiền bán hàng qua các sàn khác", "Thu tiền COD từ J&T", "Thu tiền từ GIP", "Thu tiền dịch vụ", "Thu tiền khác"],
+    chi: ["Chi Tiền lương, thưởng", "Chi tiền nhập mua hàng", "Chi tiền vận chuyển hàng mua", "Chi Tiền mua nguyên vật liệu", "Chi Tiền chi văn phòng (điện, nước, internet....)", "Chi Tiền thuê văn phòng, kho bãi",
+      "Chi Tiền đầu tư mua CCDC, TSCĐ, trang thiết bị", "Chi tiền quảng cáo, MKT", "Chi tiền affiliate/KOL/KOC", "Chi tiền test R&D", "Chi thanh toán Phí sàn TMĐT", "Chi tiền Phí ngân hàng chuyển tiền",
+      "Chi tiền phí vận chuyển hàng bán", "Chi tiền hoàn hàng cho khách hàng", "Chi tiền Tuyển dụng, đào tạo", "Chi tiềnThuế và các khoản phải nộp", "Chi Trả tiền vay", "Chi tiền phí dịch vụ"],
+    chuyen: ["Chuyển tiền nội bộ"],
+  };
+  const catKey = (s) => String(s || "").trim().toLowerCase().replace(/\s+/g, " ");
+  const CURS = ["VND", "Peso", "USD", "CNY", "THB"];
+
+  // ---------- trạng thái ----------
+  const TABS = [["tq", "Tổng quan"], ["hm", "Theo hạng mục"], ["so", "Sổ thu chi"], ["quy", "Quỹ / tài khoản"]];
+  let tab = (location.hash.slice(1) || "tq"); if (!TABS.some(([k]) => k === tab)) tab = "tq";
+  let CAT = { projects: [], teams: [], channels: [] }, FUNDS = [], dbErr = "";
+  const F = { preset: store.get("cf_preset", "month"), from: "", to: "", by: store.get("cf_by", "t") };
+  // Phạm vi: null = tất cả; Set = các mục đã tích. shared: gồm khoản chưa gắn dự án / team / kênh.
+  const SC = { p: null, t: null, ch: null, shared: store.get("cf_shared", "1") === "1" };
+  try { const s = JSON.parse(store.get("cf_scope", "{}")); ["p", "t", "ch"].forEach((k) => { if (Array.isArray(s[k])) SC[k] = new Set(s[k]); }); } catch (e) {}
+  const saveScope = () => store.set("cf_scope", JSON.stringify({ p: SC.p ? [...SC.p] : null, t: SC.t ? [...SC.t] : null, ch: SC.ch ? [...SC.ch] : null }));
+  let SUM = null, PREV = null, sumKey = "", loading = false, loadedAt = null;
+
+  // ---------- kỳ báo cáo ----------
+  function range() {
+    const y = now.getFullYear(), m = now.getMonth();
+    if (F.preset === "month") return [isoD(new Date(y, m, 1)), today];
+    if (F.preset === "last") return [isoD(new Date(y, m - 1, 1)), monthEnd(y, m - 1)];
+    if (F.preset === "quarter") return [isoD(new Date(y, m - m % 3, 1)), today];
+    if (F.preset === "year") return [isoD(new Date(y, 0, 1)), today];
+    return [F.from || isoD(new Date(y, m, 1)), F.to || today];
+  }
+  // Kỳ trước để so sánh: cùng số tháng lùi lại (kỳ theo tháng), hoặc cùng số ngày ngay trước (tự chọn).
+  function prevRange(from, to) {
+    const [fy, fm, fd] = from.split("-").map(Number), [ty, tm, td] = to.split("-").map(Number);
+    if (fd === 1) {
+      const n = (ty - fy) * 12 + (tm - fm) + 1, pf = new Date(fy, fm - 1 - n, 1);
+      const last = new Date(ty, tm - 1 - n + 1, 0).getDate();
+      return [isoD(pf), isoD(new Date(ty, tm - 1 - n, Math.min(td, last)))];
+    }
+    const days = Math.round((new Date(ty, tm - 1, td) - new Date(fy, fm - 1, fd)) / 864e5) + 1;
+    return [isoD(new Date(fy, fm - 1, fd - days)), isoD(new Date(fy, fm - 1, fd - 1))];
+  }
+  const perLabel = () => { const [f, t] = range(), [y, m] = f.split("-").map(Number);
+    if (F.preset === "month" || F.preset === "last") return `Tháng ${m} năm ${y}`;
+    if (F.preset === "quarter") return `Quý ${Math.floor((m - 1) / 3) + 1} năm ${y}`;
+    if (F.preset === "year") return `Năm ${y}`;
+    return `Từ ${fmtD(f)} đến ${fmtD(t)}`; };
+  const cmpLabel = () => F.preset !== "last" ? cmpL0() : (() => { const [a] = prevRange(...range()); return "tháng " + +a.slice(5, 7) + "/" + a.slice(0, 4); })();
+  const cmpL0 = () => ({ month: "cùng kỳ tháng trước", quarter: "cùng kỳ quý trước", year: "cùng kỳ năm trước" }[F.preset] || "kỳ liền trước");
+
+  // ---------- phạm vi ----------
+  const byId = (list, id) => list.find((x) => x.id === id);
+  const teamProj = (tid) => (byId(CAT.teams, tid) || {}).project_id || null;
+  const fundDims = (f) => ({ p: f.project_id || teamProj(f.team_id), t: f.team_id || null, ch: f.channel_id || null });
+  const scopeAll = () => !SC.p && !SC.t && !SC.ch;
+  function inScope(r) {
+    for (const k of ["p", "t", "ch"]) { const s = SC[k]; if (!s) continue; const v = r[k]; if (v == null || v === "") { if (!SC.shared) return false; } else if (!s.has(v)) return false; }
+    return true;
+  }
+  const fundIn = (f) => inScope(fundDims(f));
+  const DIM = { p: ["Dự án", () => CAT.projects], t: ["Team", () => CAT.teams], ch: ["Kênh", () => CAT.channels] };
+  const dimName = (k, id) => { const x = byId(DIM[k][1](), id); return x ? x.name : id; };
+  const scopeText = () => scopeAll() ? "Toàn công ty" : ["p", "t", "ch"].filter((k) => SC[k]).map((k) => `${DIM[k][0]}: ${[...SC[k]].map((id) => dimName(k, id)).join(", ") || "chưa chọn"}`).join(" · ") + (SC.shared ? " · gồm khoản chung" : "");
+
+  // ---------- tải dữ liệu ----------
+  const sqlMissing = (e) => /cash_|does not exist|schema cache|Could not find/i.test((e && e.message) || "");
+  async function loadBase() {
+    const [cat, fr] = await Promise.all([Auth.loadCatalog().catch(() => null), sb.from("cash_funds").select("*").order("sort").order("name")]);
+    if (cat) CAT = cat;
+    if (fr.error) { dbErr = sqlMissing(fr.error) ? "sql" : fr.error.message; FUNDS = []; } else { dbErr = ""; FUNDS = fr.data || []; }
+  }
+  async function loadSum(force) {
+    if (dbErr) return;
+    const [f, t] = range(), [pf, pt] = prevRange(f, t), key = [f, t].join("|");
+    if (!force && key === sumKey && SUM) return;
+    sumKey = key; loading = true; paint();
+    const [a, b] = await Promise.all([sb.rpc("cash_summary", { p_from: f, p_to: t }), sb.rpc("cash_summary", { p_from: pf, p_to: pt })]);
+    if (key !== sumKey) return;
+    loading = false;
+    if (a.error) { dbErr = sqlMissing(a.error) ? "sql" : a.error.message; SUM = null; return paint(); }
+    SUM = (a.data || []).map((r) => ({ ...r, v: +r.v || 0, n: +r.n || 0 })); PREV = b.error ? null : (b.data || []).map((r) => ({ ...r, v: +r.v || 0 }));
+    loadedAt = new Date(); paint();
+  }
+
+  // ---------- tính toán ----------
+  const openVnd = (f) => (f.open_amount == null ? 0 : +f.open_amount * (+f.rate || 1));
+  function totals(rows) {
+    const t = { thu: 0, chi: 0 };
+    (rows || []).forEach((r) => { if (r.m === "truoc" || r.k === "chuyen" || !inScope(r)) return; t[r.k] += r.v; });
+    t.net = t.thu - t.chi; return t;
+  }
+  // Số dư từng quỹ: đầu kỳ = số dư đầu + phát sinh trước kỳ; cả dòng chuyển quỹ (đi và đến).
+  function fundTable() {
+    const m = new Map(FUNDS.map((f) => [f.id, { f, open: openVnd(f), thu: 0, chi: 0, cin: 0, cout: 0 }]));
+    (SUM || []).forEach((r) => {
+      const a = m.get(r.f), b = r.ft ? m.get(r.ft) : null, pre = r.m === "truoc";
+      if (a) { if (r.k === "thu") pre ? (a.open += r.v) : (a.thu += r.v); else if (r.k === "chi") pre ? (a.open -= r.v) : (a.chi += r.v); else pre ? (a.open -= r.v) : (a.cout += r.v); }
+      if (b && r.k === "chuyen") pre ? (b.open += r.v) : (b.cin += r.v);
+    });
+    return [...m.values()].map((x) => ({ ...x, close: x.open + x.thu - x.chi + x.cin - x.cout, used: x.open || x.thu || x.chi || x.cin || x.cout }));
+  }
+
+  // ---------- vẽ ----------
+  function delta(cur, prev, lowerBetter) {
+    if (prev == null || !isFinite(prev)) return "";
+    if (!prev) return cur ? `<span class="delta flat">chưa có số ${cmpLabel()} để so</span>` : "";
+    const d = (cur - prev) / Math.abs(prev); if (Math.abs(d) < .0005) return `<span class="delta flat">= ${cmpLabel()}</span>`;
+    const up = d > 0, good = lowerBetter ? !up : up;
+    return `<span class="delta ${good ? "good" : "bad"}"><span>${up ? "▲" : "▼"} ${P(Math.abs(d))}</span> <span class="muted">so với ${cmpLabel()}</span></span>`;
+  }
+  function mselect(k) {
+    const [label, list] = DIM[k], sel = SC[k], items = list();
+    const txt = !sel ? "Tất cả" : sel.size === 0 ? "Chưa chọn" : sel.size === 1 ? esc(dimName(k, [...sel][0])) : `${sel.size} mục`;
+    return `<details class="cfsel" data-msel="${k}"><summary aria-label="Chọn ${label.toLowerCase()}"><span class="muted">${label}:</span> <b>${txt}</b></summary><div class="msel-pop" role="group" aria-label="${label}">
+      <label class="all"><input type="checkbox" data-scall="${k}" ${!sel ? "checked" : ""}> Tất cả ${label.toLowerCase()}</label>
+      ${items.map((x) => `<label><input type="checkbox" data-sc="${k}" value="${esc(x.id)}" ${!sel || sel.has(x.id) ? "checked" : ""}> ${esc(x.name)}${k === "t" && x.project_id ? ` <span class="muted">· ${esc(dimName("p", x.project_id))}</span>` : ""}</label>`).join("") || '<p class="muted">Chưa có trong danh mục</p>'}
+    </div></details>`;
+  }
+  function vBar() {
+    const [f, t] = range();
+    const per = `<label class="sr-only" for="cfPreset">Kỳ báo cáo</label><select id="cfPreset">${[["month", "Tháng này"], ["last", "Tháng trước"], ["quarter", "Quý này"], ["year", "Năm nay"], ["custom", "Tự chọn ngày"]].map(([k, l]) => `<option value="${k}" ${F.preset === k ? "selected" : ""}>${l}</option>`).join("")}</select>
+      ${F.preset === "custom" ? `<label class="sr-only" for="cfFrom">Từ ngày</label><input type="date" id="cfFrom" value="${f}"><label class="sr-only" for="cfTo">Đến ngày</label><input type="date" id="cfTo" value="${t}">` : ""}`;
+    return `<div class="stkbar cfbar">${per}${mselect("p")}${mselect("t")}${mselect("ch")}
+      <label class="cfshared"><input type="checkbox" id="cfShared" ${SC.shared ? "checked" : ""} ${scopeAll() ? "disabled" : ""}> Gồm khoản chung ${tip("Khoản chung là tiền chưa gắn dự án / team / kênh (VD lương văn phòng, tiền mặt). Bỏ tích để chỉ xem tiền của phạm vi đã chọn.")}</label>
+      ${scopeAll() ? "" : '<button type="button" class="btn ghost sm" id="cfReset">Xem toàn công ty</button>'}</div>`;
+  }
+  function paint() {
+    $("#bar").innerHTML = dbErr ? "" : vBar();
+    $("#tabs").innerHTML = TABS.map(([k, l]) => `<button type="button" role="tab" data-tab="${k}" class="${tab === k ? "on" : ""}" aria-selected="${tab === k}">${l}</button>`).join("");
+    $("#fresh").innerHTML = loading ? '<span class="muted">Đang tải…</span>' : loadedAt ? `<span class="muted">Cập nhật ${pad(loadedAt.getHours())}:${pad(loadedAt.getMinutes())}</span><button type="button" class="ibtn sm" id="reload" aria-label="Tải lại" title="Tải lại">${Shell.icon("refresh")}</button>` : "";
+    document.querySelectorAll("#nav a").forEach((a) => a.classList.toggle("on", a.dataset.nav === "dongtien"));
+    const open = document.querySelector("details.cfsel[open]"), openK = open && open.dataset.msel;
+    const keep = document.activeElement && document.activeElement.id;
+    $("#view").innerHTML = view();
+    if (openK) { const d = document.querySelector(`details.cfsel[data-msel="${openK}"]`); if (d) d.open = true; }
+    if (keep) { const e = document.getElementById(keep); if (e && e.tagName === "INPUT" && e.type !== "checkbox") { e.focus(); try { e.setSelectionRange(e.value.length, e.value.length); } catch (x) {} } }
+  }
+  function view() {
+    if (dbErr === "sql") return `<div class="card">${Shell.empty("alert", "Chưa bật phần Dòng tiền trên database", "Admin chạy file SQL <b>20261211000000_cash_flow.sql</b> trong Supabase → SQL Editor, rồi tải lại trang.", '<button type="button" class="btn ghost sm" id="reload2">Tải lại</button>')}</div>`;
+    if (dbErr) return `<div class="card">${Shell.empty("alert", "Chưa tải được dòng tiền", esc(dbErr), '<button type="button" class="btn ghost sm" id="reload2">Thử lại</button>')}</div>`;
+    if (tab === "quy") return vFunds();
+    if (tab === "so") return vLedger();
+    if (!SUM) return `<div class="kpis kpis4">${'<div class="kpi"><div class="skel" style="height:12px;width:55%"></div><div class="skel" style="height:26px;width:70%;margin-top:10px"></div></div>'.repeat(4)}</div><div class="card"><p class="muted" role="status">Đang tính dòng tiền…</p><div class="skel" style="height:160px"></div></div>`;
+    if (!FUNDS.length) return `<div class="card">${Shell.empty("inbox", "Chưa có số liệu dòng tiền", "Tải file sổ thu chi (Excel) hoặc thêm quỹ / tài khoản để bắt đầu.", CAN_WRITE ? '<button type="button" class="btn sm" data-tab="so">Tải sổ thu chi</button>' : "")}</div>`;
+    return tab === "hm" ? vCats() : vOverview();
+  }
+  const head = (title, h) => `<div class="bctitle"><h2>${title}${h ? " " + tip(h) : ""}</h2><p>${esc(perLabel())} · ${esc(scopeText())}</p></div>`;
+
+  let SHOW_IDLE = false;
+  function vOverview() {
+    const T = totals(SUM), Pv = PREV ? totals(PREV) : null;
+    const ft = fundTable().filter((x) => fundIn(x.f) && (x.used || x.f.active));
+    const cash0 = ft.reduce((s, x) => s + x.open, 0), cash1 = ft.reduce((s, x) => s + x.close, 0);
+    const tile = (cls, l, v, sub, h) => `<div class="kpi ${cls}"><div class="l">${l} ${tip(h)}</div><div class="v">${v}</div><div class="n">${sub || ""}</div></div>`;
+    const tiles = `<div class="kpis kpis4 cfk">
+      ${tile("primary", "Dòng tiền thuần", Mc(T.net), delta(T.net, Pv && Pv.net), "Tổng thu − tổng chi trong kỳ. Không tính tiền chuyển giữa các quỹ của công ty.")}
+      ${tile("", "Tổng thu", M(T.thu), delta(T.thu, Pv && Pv.thu), "Tiền thực nhận vào các quỹ trong kỳ: COD J&T, ví sàn, thu khác…")}
+      ${tile("", "Tổng chi", M(T.chi), delta(T.chi, Pv && Pv.chi, true), "Tiền thực chi ra trong kỳ: quảng cáo, nhập hàng, lương, phí…")}
+      ${tile("", "Tồn quỹ cuối kỳ", Mc(cash1), `đầu kỳ ${M(cash0)}`, "Tổng số dư các quỹ / tài khoản trong phạm vi đang xem, tại cuối kỳ.")}</div>`;
+    // Việc cần chú ý: quỹ âm, quỹ chưa có số dư đầu.
+    const neg = ft.filter((x) => Math.round(x.close) < 0), noOpen = ft.filter((x) => x.f.open_amount == null && x.used);
+    const attn = (neg.length ? `<div class="msg neg" role="status"><b>${N(neg.length)} quỹ đang âm</b> cuối kỳ: ${neg.map((x) => `${esc(x.f.name)} (${M(x.close)})`).join(", ")}. Quỹ không thể âm: kiểm tra số dư đầu hoặc giao dịch còn thiếu.</div>` : "")
+      + (noOpen.length ? `<div class="msg warn"><b>${N(noOpen.length)} quỹ chưa có số dư đầu:</b> ${noOpen.map((x) => esc(x.f.name)).join(", ")}. ${CAN_WRITE ? '<button type="button" class="lnk" data-tab="quy">Nhập số dư đầu</button>' : ""}</div>` : "");
+    const idle = ft.filter((x) => !x.used), rows = ft.filter((x) => x.used || SHOW_IDLE).sort((a, b) => b.close - a.close);
+    const tr = rows.map((x) => { const tf = x.cin - x.cout, d = fundDims(x.f);
+      return `<tr><td class="l"><b>${esc(x.f.name)}</b><div class="sub2">${[x.f.currency !== "VND" ? x.f.currency : "", d.t ? dimName("t", d.t) : d.p ? dimName("p", d.p) : "Chung", d.ch ? dimName("ch", d.ch) : ""].filter(Boolean).map(esc).join(" · ")}</div></td>
+        <td>${x.f.open_amount == null && x.open === 0 ? '<span class="pill p-warn">chưa có</span>' : Mc(x.open)}</td><td>${x.thu ? M(x.thu) : '<span class="muted">–</span>'}</td><td>${x.chi ? M(x.chi) : '<span class="muted">–</span>'}</td>
+        <td>${tf ? Mc(tf) : '<span class="muted">–</span>'}</td><td><b>${Mc(x.close)}</b>${Math.round(x.close) < 0 ? ' <span class="pill p-bad">âm</span>' : ""}</td></tr>`; }).join("");
+    const S = rows.reduce((s, x) => { s.open += x.open; s.thu += x.thu; s.chi += x.chi; s.tf += x.cin - x.cout; s.close += x.close; return s; }, { open: 0, thu: 0, chi: 0, tf: 0, close: 0 });
+    const fundCard = `<div class="card"><div class="cardhead"><div><h2>Tồn quỹ theo từng quỹ / tài khoản ${tip("Đầu kỳ + Thu − Chi ± Chuyển quỹ = Cuối kỳ. Chuyển quỹ: tiền chuyển giữa các quỹ của công ty (+ nhận vào, − chuyển đi).")}</h2></div></div>
+      <div class="tw"><table><thead><tr><th class="l">Quỹ / tài khoản</th><th>Đầu kỳ</th><th>Thu</th><th>Chi</th><th>Chuyển quỹ</th><th>Cuối kỳ</th></tr></thead><tbody>${tr || `<tr><td class="l muted" colspan="6">Không có quỹ nào trong phạm vi đang chọn.</td></tr>`}</tbody>
+      <tfoot><tr><td class="l"><b>Tổng cộng</b> <span class="muted">${N(rows.length)} quỹ</span></td><td><b>${Mc(S.open)}</b></td><td><b>${M(S.thu)}</b></td><td><b>${M(S.chi)}</b></td><td><b>${Mc(S.tf)}</b></td><td><b>${Mc(S.close)}</b></td></tr></tfoot></table></div>
+      ${idle.length ? `<p class="hint keep" style="margin-top:8px">${SHOW_IDLE ? "" : `Đang ẩn ${N(idle.length)} quỹ không có số dư và không phát sinh trong kỳ. `}<button type="button" class="lnk" id="cfIdle" aria-pressed="${SHOW_IDLE}">${SHOW_IDLE ? "Ẩn quỹ không phát sinh" : "Hiện tất cả"}</button></p>` : ""}
+      ${Math.abs(S.tf) >= 1 ? `<p class="hint keep" style="margin-top:8px">Chuyển quỹ cộng lại khác 0 vì có tiền chuyển sang quỹ ngoài phạm vi đang xem.</p>` : ""}</div>`;
+    // Theo phạm vi: dự án / team / kênh, mỗi dòng thu – chi – thuần.
+    const g = new Map(); (SUM || []).forEach((r) => { if (r.m === "truoc" || r.k === "chuyen" || !inScope(r)) return; const k = r[F.by] || ""; const a = g.get(k) || { thu: 0, chi: 0 }; a[r.k] += r.v; g.set(k, a); });
+    const gl = [...g.entries()].map(([k, a]) => ({ k, ...a, net: a.thu - a.chi })).sort((a, b) => (a.k === "") - (b.k === "") || b.thu + b.chi - a.thu - a.chi);
+    const seg = `<div class="seg" role="group" aria-label="Xem theo">${[["p", "Dự án"], ["t", "Team"], ["ch", "Kênh"]].map(([k, l]) => `<button type="button" data-by="${k}" class="${F.by === k ? "on" : ""}" aria-pressed="${F.by === k}">${l}</button>`).join("")}</div>`;
+    const grpCard = `<div class="card"><div class="cardhead"><div><h2>Theo ${DIM[F.by][0].toLowerCase()} ${tip("Tiền của mỗi giao dịch thuộc dự án / team / kênh của dòng đó; dòng không ghi thì lấy theo quỹ. “Chung” là tiền chưa gắn.")}</h2></div>${seg}</div>
+      <div class="tw"><table><thead><tr><th class="l">${DIM[F.by][0]}</th><th>Thu</th><th>Chi</th><th>Dòng tiền thuần</th><th>Tỷ trọng chi</th></tr></thead><tbody>
+      ${gl.map((x) => `<tr><td class="l">${x.k ? `<b>${esc(dimName(F.by, x.k))}</b>` : '<span class="muted">Chung (chưa gắn)</span>'}</td><td>${x.thu ? M(x.thu) : '<span class="muted">–</span>'}</td><td>${x.chi ? M(x.chi) : '<span class="muted">–</span>'}</td><td><b>${Mc(x.net)}</b></td><td>${T.chi ? P(x.chi / T.chi) : "–"}</td></tr>`).join("") || `<tr><td class="l muted" colspan="5">Kỳ này chưa có thu chi trong phạm vi đang chọn.</td></tr>`}
+      </tbody></table></div></div>`;
+    return head("Báo cáo dòng tiền tổng quan", "") + tiles + attn + fundCard + grpCard;
+  }
+
+  function vCats() {
+    const months = [...new Set((SUM || []).filter((r) => r.m !== "truoc").map((r) => r.m))].sort();
+    const agg = { thu: new Map(), chi: new Map() };
+    (SUM || []).forEach((r) => { if (r.m === "truoc" || r.k === "chuyen" || !inScope(r)) return; const key = catKey(r.c); const a = agg[r.k].get(key) || { name: r.c || "(chưa ghi hạng mục)", m: {} }; a.m[r.m] = (a.m[r.m] || 0) + r.v; agg[r.k].set(key, a); });
+    const order = (k) => { const base = CATS[k].map(catKey); return [...agg[k].entries()].sort((a, b) => { const ia = base.indexOf(a[0]), ib = base.indexOf(b[0]); return (ia < 0 ? 99 : ia) - (ib < 0 ? 99 : ib) || a[1].name.localeCompare(b[1].name, "vi"); }).map((x) => x[1]); };
+    const sum = (o) => Object.values(o).reduce((s, v) => s + v, 0);
+    const cell = (v) => v ? M(v) : '<span class="muted">–</span>';
+    const block = (k, label) => { const list = order(k), tot = {}; list.forEach((x) => months.forEach((m) => { tot[m] = (tot[m] || 0) + (x.m[m] || 0); }));
+      return `<tr class="grp"><td class="l"><b>${label}</b></td>${months.map((m) => `<td><b>${cell(tot[m])}</b></td>`).join("")}${months.length > 1 ? `<td><b>${cell(sum(tot))}</b></td>` : ""}</tr>`
+        + (list.map((x) => `<tr><td class="l" style="padding-left:22px;white-space:normal">${esc(x.name)}</td>${months.map((m) => `<td>${cell(x.m[m])}</td>`).join("")}${months.length > 1 ? `<td>${cell(sum(x.m))}</td>` : ""}</tr>`).join("") || `<tr><td class="l muted" style="padding-left:22px" colspan="${months.length + 2}">Không có</td></tr>`); };
+    if (!months.length) return head("Lưu chuyển tiền theo hạng mục") + `<div class="card">${Shell.empty("inbox", "Kỳ này chưa có thu chi", "Chọn kỳ khác hoặc tải sổ thu chi của kỳ này.", CAN_WRITE ? '<button type="button" class="btn sm" data-tab="so">Tải sổ thu chi</button>' : "")}</div>`;
+    const net = {}; months.forEach((m) => { net[m] = 0; }); (SUM || []).forEach((r) => { if (r.m === "truoc" || r.k === "chuyen" || !inScope(r)) return; net[r.m] += r.k === "thu" ? r.v : -r.v; });
+    const mh = (m) => { const [y, mo] = m.split("-"); return `Tháng ${+mo}/${y}`; };
+    return head("Lưu chuyển tiền theo hạng mục", "Thu, chi theo hạng mục từng tháng. Không tính tiền chuyển giữa các quỹ của công ty.") + `<div class="card"><div class="tw"><table class="cftab"><thead><tr><th class="l">Hạng mục</th>${months.map((m) => `<th>${mh(m)}</th>`).join("")}${months.length > 1 ? "<th>Tổng cộng</th>" : ""}</tr></thead><tbody>
+      ${block("thu", "TIỀN THU")}${block("chi", "TIỀN CHI")}</tbody>
+      <tfoot><tr><td class="l"><b>LƯU CHUYỂN TIỀN THUẦN</b></td>${months.map((m) => `<td><b>${Mc(net[m])}</b></td>`).join("")}${months.length > 1 ? `<td><b>${Mc(sum(net))}</b></td>` : ""}</tr></tfoot></table></div></div>`;
+  }
+
+  // ---------- sổ thu chi ----------
+  const L = { q: "", kind: "", fund: "", page: 0, rows: null, total: 0, key: "", err: "", add: null, imp: null, arm: null };
+  const LIM = 100;
+  async function loadLedger(force) {
+    if (dbErr) return;
+    const [f, t] = range(), key = [f, t, L.q, L.kind, L.fund, L.page, scopeAll() ? "" : JSON.stringify([...(SC.p || []), "|", ...(SC.t || []), "|", ...(SC.ch || []), SC.shared])].join("§");
+    if (!force && key === L.key) return; L.key = key; L.rows = null; L.err = ""; paint();
+    let q = sb.from("cash_txns").select("*", { count: "exact" }).gte("day", f).lte("day", t);
+    if (L.kind) q = q.eq("kind", L.kind);
+    if (L.fund) q = q.or(`fund_id.eq.${L.fund},fund_to.eq.${L.fund}`);
+    else if (!scopeAll()) { const ids = FUNDS.filter(fundIn).map((x) => x.id); if (!ids.length) { L.rows = []; L.total = 0; return paint(); } q = q.in("fund_id", ids); }
+    if (L.q) { const s = L.q.replace(/[%,()]/g, " ").trim(); if (s) q = q.or(`note.ilike.%${s}%,cat.ilike.%${s}%`); }
+    const { data, error, count } = await q.order("day", { ascending: false }).order("id", { ascending: false }).range(L.page * LIM, L.page * LIM + LIM - 1);
+    if (key !== L.key) return;
+    if (error) { L.err = error.message; L.rows = []; } else { L.rows = data || []; L.total = count || 0; }
+    paint();
+  }
+  const fundName = (id) => (byId(FUNDS, id) || { name: "?" }).name;
+  function vLedger() {
+    loadLedger();
+    const fopts = FUNDS.map((x) => `<option value="${esc(x.id)}" ${L.fund === x.id ? "selected" : ""}>${esc(x.name)}</option>`).join("");
+    const tools = `<div class="stkbar"><label class="sr-only" for="lKind">Loại</label><select id="lKind"><option value="">Mọi loại</option>${Object.entries(KIND).map(([k, l]) => `<option value="${k}" ${L.kind === k ? "selected" : ""}>${l}</option>`).join("")}</select>
+      <label class="sr-only" for="lFund">Quỹ</label><select id="lFund"><option value="">Mọi quỹ</option>${fopts}</select>
+      <input type="search" id="lq" placeholder="Tìm diễn giải hoặc hạng mục" value="${esc(L.q)}" aria-label="Tìm diễn giải hoặc hạng mục" style="width:260px;max-width:100%">
+      <span class="grow"></span>${CAN_WRITE ? `<button type="button" class="btn ghost sm" id="lImp" aria-expanded="${!!L.imp}">Tải sổ thu chi (Excel)</button><button type="button" class="btn sm" id="lAdd" aria-expanded="${!!L.add}">+ Thêm giao dịch</button>` : ""}</div>`;
+    const body = L.rows == null ? `<p class="muted" role="status">Đang tải sổ…</p><div class="skel" style="height:120px"></div>`
+      : L.err ? `<div class="msg neg">Chưa tải được sổ: ${esc(L.err)}</div>`
+      : !L.rows.length ? Shell.empty("inbox", "Không có giao dịch", "Kỳ / bộ lọc đang chọn chưa có giao dịch nào.", "")
+      : `<div class="tw"><table><thead><tr><th class="l">Ngày</th><th class="l">Loại · hạng mục</th><th class="l">Quỹ</th><th class="l">Diễn giải</th><th>Số tiền (VNĐ)</th>${CAN_WRITE ? '<th><span class="sr-only">Thao tác</span></th>' : ""}</tr></thead><tbody>
+        ${L.rows.map((r) => `<tr><td class="l">${fmtD(r.day)}</td><td class="l" style="white-space:normal"><span class="pill ${r.kind === "thu" ? "p-good" : r.kind === "chi" ? "p-bad" : "p-info"}">${KIND[r.kind]}</span> ${esc(r.cat)}</td>
+          <td class="l">${esc(fundName(r.fund_id))}${r.fund_to ? ` <span aria-label="sang">→</span> ${esc(fundName(r.fund_to))}` : ""}</td><td class="l" style="white-space:normal;max-width:320px">${esc(r.note)}${r.batch ? `<div class="sub2">từ file ${esc(r.batch)}</div>` : ""}</td>
+          <td><b>${r.kind === "chi" ? "−" : ""}${N(r.vnd)}</b>${r.currency && r.currency !== "VND" && r.amount != null ? `<div class="sub2">${qf.format(r.amount)} ${esc(r.currency)} × ${qf.format(r.rate)}</div>` : ""}</td>
+          ${CAN_WRITE ? `<td><button type="button" class="btn ghost sm" data-ldel="${r.id}">${L.arm === r.id ? "Bấm lần nữa để xoá" : "Xoá"}</button></td>` : ""}</tr>`).join("")}</tbody></table></div>
+        <div class="formrow" style="justify-content:space-between"><span class="muted">${N(L.page * LIM + 1)}–${N(L.page * LIM + L.rows.length)} / ${N(L.total)} giao dịch</span><span><button type="button" class="btn ghost sm" id="lPrev" ${L.page ? "" : "disabled"}>Trang trước</button> <button type="button" class="btn ghost sm" id="lNext" ${(L.page + 1) * LIM < L.total ? "" : "disabled"}>Trang sau</button></span></div>`;
+    return head("Sổ thu chi", "Mỗi giao dịch một dòng. Khi lọc theo phạm vi, sổ hiện giao dịch của các quỹ thuộc phạm vi đó.") + tools + (L.imp ? vImport() : "") + (L.add ? vAdd() : "") + `<div class="card">${body}</div>`;
+  }
+  function vAdd() {
+    const a = L.add, f = byId(FUNDS, a.fund) || {};
+    const cats = CATS[a.kind] || [];
+    $("#dlCat").innerHTML = cats.map((c) => `<option value="${esc(c)}">`).join("");
+    const fo = (sel) => FUNDS.map((x) => `<option value="${esc(x.id)}" ${sel === x.id ? "selected" : ""}>${esc(x.name)}</option>`).join("");
+    const vnd = (num(a.amount) || 0) * (num(a.rate) || 0);
+    return `<div class="card"><form id="addForm" class="stkform" novalidate><h2 style="margin:0 0 10px">Thêm giao dịch</h2>
+      <div class="frow"><label>Ngày<input type="date" id="aDay" value="${esc(a.day)}" required></label>
+        <label>Loại<select id="aKind">${Object.entries(KIND).map(([k, l]) => `<option value="${k}" ${a.kind === k ? "selected" : ""}>${l}</option>`).join("")}</select></label>
+        <label class="grow">Hạng mục<input type="text" id="aCat" list="dlCat" value="${esc(a.cat)}" placeholder="Chọn hoặc gõ hạng mục"></label></div>
+      <div class="frow"><label>${a.kind === "chuyen" ? "Từ quỹ" : "Quỹ / tài khoản"}<select id="aFund" required><option value="">Chọn quỹ…</option>${fo(a.fund)}</select></label>
+        ${a.kind === "chuyen" ? `<label>Sang quỹ<select id="aTo" required><option value="">Chọn quỹ…</option>${fo(a.to)}</select></label>` : ""}
+        <label>Kênh (nếu có)<select id="aCh"><option value="">Theo quỹ</option>${CAT.channels.map((c) => `<option value="${esc(c.id)}" ${a.ch === c.id ? "selected" : ""}>${esc(c.name)}</option>`).join("")}</select></label></div>
+      <div class="frow"><label>Tiền tệ<select id="aCur">${[...new Set([...CURS, a.cur])].map((c) => `<option ${a.cur === c ? "selected" : ""}>${esc(c)}</option>`).join("")}</select></label>
+        <label>Số tiền<input type="text" inputmode="decimal" id="aAmt" value="${esc(a.amount)}" required placeholder="VD 1.250.000"></label>
+        <label>Tỷ giá<input type="text" inputmode="decimal" id="aRate" value="${esc(a.rate)}" ${a.cur === "VND" ? "readonly" : ""}></label>
+        <div><span class="muted">Quy ra VNĐ</span><div><b id="aVnd" aria-live="polite">${M(vnd)}</b></div></div></div>
+      <div class="frow"><label class="grow">Diễn giải<input type="text" id="aNote" value="${esc(a.note)}" maxlength="300" placeholder="VD: J&T đối soát 05/11"></label></div>
+      <div class="msg ${a.msgCls || ""}" role="status">${a.msg || ""}</div>
+      <div class="formrow"><button type="submit" class="btn sm" id="aSave">Lưu giao dịch</button><button type="button" class="btn ghost sm" id="aCancel">Huỷ</button></div></form></div>`;
+  }
+  const num = (s) => { const t = String(s == null ? "" : s).trim().replace(/\s/g, ""); if (!t) return NaN; const c = t.replace(/\.(?=\d{3}(\D|$))/g, "").replace(",", "."); return +c; };
+  function readAdd() {
+    const a = L.add; if (!a) return;
+    const g = (id) => { const e = document.getElementById(id); return e ? e.value : undefined; };
+    const k = g("aKind"), kc = k && k !== a.kind;
+    a.day = g("aDay") ?? a.day; a.cat = g("aCat") ?? a.cat;
+    if (kc) { a.kind = k; a.cat = k === "chuyen" ? CATS.chuyen[0] : ""; } a.note = g("aNote") ?? a.note; a.ch = g("aCh") ?? a.ch; a.amount = g("aAmt") ?? a.amount;
+    const fu = g("aFund"); if (fu !== undefined && fu !== a.fund) { a.fund = fu; const f = byId(FUNDS, fu); if (f) { a.cur = f.currency || "VND"; a.rate = String(f.rate || 1); } }
+    else { a.cur = g("aCur") ?? a.cur; a.rate = g("aRate") ?? a.rate; }
+    if (a.cur === "VND") a.rate = "1";
+    a.to = g("aTo") ?? a.to;
+  }
+  async function saveAdd() {
+    readAdd(); const a = L.add, amt = num(a.amount), rate = num(a.rate);
+    const bad = !a.day ? "Chọn ngày giao dịch." : !a.fund ? "Chọn quỹ / tài khoản." : a.kind === "chuyen" && !a.to ? "Chọn quỹ nhận tiền." : a.kind === "chuyen" && a.to === a.fund ? "Quỹ nhận phải khác quỹ chuyển đi."
+      : !(amt > 0) ? "Số tiền phải là số lớn hơn 0 (VD 1.250.000)." : !(rate > 0) ? "Tỷ giá phải là số lớn hơn 0." : "";
+    if (bad) { a.msg = bad; a.msgCls = "neg"; return paint(); }
+    a.msg = "Đang lưu…"; a.msgCls = ""; paint();
+    const row = { day: a.day, kind: a.kind, cat: a.cat.trim(), fund_id: a.fund, fund_to: a.kind === "chuyen" ? a.to : null, note: a.note.trim(), currency: a.cur, amount: amt, rate, vnd: Math.round(amt * rate * 100) / 100, channel_id: a.ch || null, created_by_name: WHO };
+    const { error } = await sb.from("cash_txns").insert(row);
+    if (error) { a.msg = "Chưa lưu được: " + esc(error.message); a.msgCls = "neg"; return paint(); }
+    Shell.toast("Đã lưu giao dịch. Báo cáo đã tính lại.");
+    L.add = { ...a, amount: "", note: "", msg: "", msgCls: "" }; L.key = ""; await loadSum(true); paint();
+  }
+
+  // ---------- tải file sổ thu chi ----------
+  const normH = (s) => String(s == null ? "" : s).trim().toLowerCase().replace(/\s+/g, " ");
+  function xlDate(v) {
+    if (typeof v === "number" && v > 20000 && v < 80000) { const d = new Date(Math.round((v - 25569) * 864e5)); return `${d.getUTCFullYear()}-${pad(d.getUTCMonth() + 1)}-${pad(d.getUTCDate())}`; }
+    const s = String(v == null ? "" : v).trim();
+    let m = s.match(/^(\d{1,2})[\/.-](\d{1,2})[\/.-](\d{4})/); if (m) return { fixed: true, d: `${m[3]}-${pad(+m[2])}-${pad(+m[1])}` };
+    m = s.match(/^(\d{4})-(\d{2})-(\d{2})/); if (m) return `${m[1]}-${m[2]}-${m[3]}`;
+    return null;
+  }
+  function chanId(s) {
+    const t = normH(s); if (!t || t.startsWith("#")) return null;
+    const c = CAT.channels.find((x) => normH(x.name) === t || normH(x.id) === t || (x.keywords || []).some((k) => normH(k) === t));
+    return c ? c.id : t.includes("face") ? (byId(CAT.channels, "fb") || {}).id || null : null;
+  }
+  function parseBook(file) {
+    if (typeof XLSX === "undefined") { L.imp = { msg: "Không tải được thư viện đọc Excel. Tải lại trang rồi thử lại.", cls: "neg" }; return paint(); }
+    L.imp = { busy: true, msg: "Đang đọc file…" }; paint();
+    const rd = new FileReader();
+    rd.onload = (e) => {
+      try {
+        const wb = XLSX.read(new Uint8Array(e.target.result), { type: "array" });
+        let rows = null, H = null, sheet = "";
+        for (const n of wb.SheetNames) {
+          const a = XLSX.utils.sheet_to_json(wb.Sheets[n], { header: 1, raw: true, defval: null });
+          const hi = a.slice(0, 15).findIndex((r) => r && r.some((c) => normH(c) === "loại") && r.some((c) => normH(c) === "ngày") && r.some((c) => normH(c).startsWith("hạng mục")));
+          if (hi >= 0) { H = a[hi].map(normH); rows = a.slice(hi + 1); sheet = n; break; }
+        }
+        if (!rows) { L.imp = { msg: "Không thấy sheet sổ thu chi. File cần có hàng tiêu đề gồm các cột <b>Ngày</b>, <b>Loại</b>, <b>Hạng mục Thu - Chi</b>, <b>Quỹ / TK (nguồn)</b>, <b>Số tiền VND</b>.", cls: "neg" }; return paint(); }
+        const col = (t) => H.findIndex((h) => h === t || h.startsWith(t));
+        const C = { d: col("ngày"), k: col("loại"), c: col("hạng mục"), f: col("quỹ / tk"), t: col("quỹ đến"), n: col("diễn giải"), cur: col("loại tiền tệ gốc"), a: col("số tiền nguyên tệ"), r: col("tỷ giá"), v: col("số tiền vnd"), ch: col("kênh bán") };
+        if (C.f < 0 || C.v < 0) { L.imp = { msg: "Sheet " + esc(sheet) + " thiếu cột <b>Quỹ / TK (nguồn)</b> hoặc <b>Số tiền VND</b>.", cls: "neg" }; return paint(); }
+        const out = [], skip = []; let fixed = 0;
+        rows.forEach((r, i) => {
+          if (!r) return; const kt = normH(r[C.k]); if (!kt) return;
+          const line = i + 1 + (rows.length ? 0 : 0);
+          const k = kt === "thu" ? "thu" : kt === "chi" ? "chi" : kt.startsWith("chuyển") ? "chuyen" : null;
+          let d = xlDate(r[C.d]); if (d && typeof d === "object") { fixed++; d = d.d; }
+          const v = typeof r[C.v] === "number" ? r[C.v] : num(r[C.v]);
+          const fnm = String(r[C.f] == null ? "" : r[C.f]).trim(), tnm = C.t >= 0 ? String(r[C.t] == null ? "" : r[C.t]).trim() : "";
+          const why = !k ? `loại “${esc(r[C.k])}”` : !d ? "ngày không đọc được" : !fnm ? "thiếu quỹ" : !isFinite(v) || !v ? "thiếu số tiền VNĐ" : k === "chuyen" && !tnm ? "chuyển quỹ thiếu quỹ đến" : "";
+          if (why) { skip.push(`${why}`); return; }
+          const a = C.a >= 0 && r[C.a] != null && r[C.a] !== "" ? (typeof r[C.a] === "number" ? r[C.a] : num(r[C.a])) : null;
+          const rt = C.r >= 0 && r[C.r] != null && r[C.r] !== "" ? (typeof r[C.r] === "number" ? r[C.r] : num(r[C.r])) : null;
+          const cur = C.cur >= 0 && r[C.cur] ? String(r[C.cur]).trim() : "VND";
+          out.push({ d, k, c: C.c >= 0 && r[C.c] ? String(r[C.c]).trim() : "", f: fnm, t: k === "chuyen" ? tnm : "", n: C.n >= 0 && r[C.n] != null ? String(r[C.n]).trim().slice(0, 500) : "",
+            cur, a: isFinite(a) ? a : null, r: isFinite(rt) && rt > 0 ? rt : 1, v: Math.abs(v), ch: C.ch >= 0 ? chanId(r[C.ch]) : null });
+        });
+        // Sheet số dư đầu (Tồn đầu): Tên quỹ / tài khoản | Số dư đầu kỳ | Loại tiền tệ | Tỷ giá
+        let opens = null;
+        for (const n of wb.SheetNames) {
+          const a = XLSX.utils.sheet_to_json(wb.Sheets[n], { header: 1, raw: true, defval: null });
+          const hi = a.slice(0, 15).findIndex((r) => r && r.some((c) => normH(c).startsWith("tên quỹ")) && r.some((c) => normH(c).startsWith("số dư đầu")));
+          if (hi < 0) continue;
+          const h = a[hi].map(normH), ci = (t) => h.findIndex((x) => x.startsWith(t));
+          const cn = ci("tên quỹ"), ca = ci("số dư đầu"), cc = ci("loại tiền"), cr = ci("tỷ giá");
+          opens = a.slice(hi + 1).map((r) => r && { name: String(r[cn] == null ? "" : r[cn]).trim(), a: typeof r[ca] === "number" ? r[ca] : null, cur: cc >= 0 && r[cc] ? String(r[cc]).trim() : "VND", r: cr >= 0 && typeof r[cr] === "number" && r[cr] > 0 ? r[cr] : 1 })
+            .filter((x) => x && x.name && normH(x.name) !== "số dư");
+          break;
+        }
+        if (!out.length) { L.imp = { msg: "Sheet " + esc(sheet) + " không có dòng thu chi nào đọc được.", cls: "neg" }; return paint(); }
+        const days = out.map((x) => x.d).sort();
+        const used = new Set(out.flatMap((x) => [x.f, x.t].filter(Boolean)));
+        const known = new Set(FUNDS.map((x) => x.name));
+        const by = {}; out.forEach((x) => { const m = x.d.slice(0, 7); by[m] = by[m] || { thu: 0, chi: 0, chuyen: 0, n: 0 }; by[m][x.k] += x.v; by[m].n++; });
+        const m0 = days[0].slice(0, 7) + "-01";
+        L.imp = { file: file.name, sheet, rows: out, skip, fixed, from: days[0], to: days[days.length - 1], by, newFunds: [...used].filter((x) => !known.has(x)), opens, openDay: m0, useOpen: !!opens, replace: true, busy: false, msg: "", cls: "" };
+        paint();
+      } catch (x) { L.imp = { msg: "Không đọc được file: " + esc(x.message) + ". Kiểm tra file là .xlsx.", cls: "neg" }; paint(); }
+    };
+    rd.readAsArrayBuffer(file);
+  }
+  function vImport() {
+    const m = L.imp;
+    const pick = `<div class="formrow"><label class="btn ghost sm" for="impFile" style="cursor:pointer">Chọn file Excel sổ thu chi</label><input type="file" id="impFile" accept=".xlsx,.xls" class="sr-only">
+      <span class="muted">Đúng mẫu “Nhập liệu Thu - Chi” đang dùng: Ngày, Loại, Hạng mục, Quỹ / TK (nguồn), Quỹ đến, Diễn giải, Loại tiền tệ gốc, Số tiền nguyên tệ gốc, Tỷ giá, Số tiền VND, Kênh bán.</span></div>`;
+    let body = "";
+    if (m.rows) {
+      const months = Object.keys(m.by).sort();
+      body = `<div class="tw" style="margin-top:12px"><table><thead><tr><th class="l">Tháng</th><th>Số dòng</th><th>Thu</th><th>Chi</th><th>Chuyển quỹ</th></tr></thead><tbody>
+        ${months.map((k) => { const x = m.by[k], [y, mo] = k.split("-"); return `<tr><td class="l">Tháng ${+mo}/${y}</td><td>${N(x.n)}</td><td>${M(x.thu)}</td><td>${M(x.chi)}</td><td>${M(x.chuyen)}</td></tr>`; }).join("")}</tbody></table></div>
+        <div class="msg muted">Đọc được <b>${N(m.rows.length)}</b> dòng từ sheet “${esc(m.sheet)}”, ngày ${fmtD(m.from)} – ${fmtD(m.to)}.
+          ${m.fixed ? ` Đã sửa <b>${N(m.fixed)}</b> dòng ghi ngày dạng chữ (VD “09/11/2026”).` : ""}
+          ${m.skip.length ? ` Bỏ qua <b>${N(m.skip.length)}</b> dòng: ${[...new Set(m.skip)].slice(0, 4).join("; ")}.` : ""}
+          ${m.newFunds.length ? ` Sẽ tạo thêm <b>${N(m.newFunds.length)}</b> quỹ mới: ${m.newFunds.slice(0, 12).map(esc).join(", ")}${m.newFunds.length > 12 ? "…" : ""}.` : ""}</div>
+        <fieldset class="radios" style="margin-top:8px"><legend class="sr-only">Tuỳ chọn</legend>
+          <label><input type="checkbox" id="impRep" ${m.replace ? "checked" : ""}> Thay các dòng đã tải từ file trước đây trong khoảng ${fmtD(m.from)} – ${fmtD(m.to)} ${tip("Dùng khi tải lại file đã sửa: web xoá các dòng cũ cũng lấy từ file trong khoảng ngày này rồi thêm lại. Giao dịch nhập tay trên web giữ nguyên.")}</label>
+          ${m.opens ? `<label><input type="checkbox" id="impOpen" ${m.useOpen ? "checked" : ""}> Lấy số dư đầu ${N(m.opens.length)} quỹ từ sheet “Tồn đầu”, là số tại đầu ngày <input type="date" id="impDay" value="${esc(m.openDay)}" aria-label="Ngày của số dư đầu"> ${tip("Quỹ để trống số dư (VD J&T - Phi) vẫn để trống, cậu tự nhập ở tab Quỹ / tài khoản.")}</label>` : ""}
+        </fieldset>
+        <div class="formrow"><button type="button" class="btn sm" id="impSave" ${m.busy ? "disabled" : ""}>${m.busy ? "Đang lưu…" : `Lưu ${N(m.rows.length)} dòng`}</button><button type="button" class="btn ghost sm" id="impCancel" ${m.busy ? "disabled" : ""}>Huỷ</button></div>`;
+    }
+    return `<div class="card"><h2 style="margin:0 0 4px">Tải sổ thu chi từ Excel</h2>${pick}${m.prog ? `<div class="msg muted" role="status">${m.prog}</div>` : ""}<div class="msg ${m.cls || ""}" role="status">${m.msg || ""}</div>${body}</div>`;
+  }
+  async function saveImport() {
+    const m = L.imp; if (!m || !m.rows || m.busy) return;
+    m.replace = !!($("#impRep") && $("#impRep").checked); m.useOpen = !!($("#impOpen") && $("#impOpen").checked); if ($("#impDay")) m.openDay = $("#impDay").value || m.openDay;
+    m.busy = true; m.msg = ""; m.cls = ""; paint();
+    try {
+      if (m.opens && m.useOpen) { m.prog = "Đang lưu số dư đầu các quỹ…"; paint(); const r = await sb.rpc("cash_funds_open", { p_rows: m.opens, p_day: m.openDay }); if (r.error) throw r.error; }
+      if (m.replace) { m.prog = "Đang xoá các dòng cũ của file trước…"; paint(); const r = await sb.rpc("cash_delete_imported", { p_from: m.from, p_to: m.to }); if (r.error) throw r.error; }
+      let done = 0;
+      for (let i = 0; i < m.rows.length; i += 2000) {
+        m.prog = `Đang lưu ${N(Math.min(i + 2000, m.rows.length))} / ${N(m.rows.length)} dòng…`; paint();
+        const r = await sb.rpc("cash_import", { p_batch: m.file, p_rows: m.rows.slice(i, i + 2000), p_by: WHO }); if (r.error) throw r.error; done += r.data || 0;
+      }
+      Shell.toast(`Đã lưu ${N(done)} giao dịch từ file. Báo cáo đã tính lại.`);
+      L.imp = null; L.key = ""; await loadBase(); await loadSum(true); paint();
+    } catch (x) { m.busy = false; m.prog = ""; m.msg = "Chưa lưu xong: " + esc(x.message || String(x)) + ". Phần đã lưu vẫn giữ; bấm lưu lại (giữ tích “Thay các dòng…”) để tải lại cả file."; m.cls = "neg"; paint(); }
+  }
+
+  // ---------- quỹ / tài khoản ----------
+  let FE = null;   // quỹ đang sửa
+  function vFunds() {
+    const ft = SUM ? fundTable() : FUNDS.map((f) => ({ f, close: null }));
+    const cl = new Map(ft.map((x) => [x.f.id, x.close]));
+    const rows = FUNDS.filter((f) => fundIn(f)).map((f) => { const d = fundDims(f);
+      return `<tr><td class="l"><b>${esc(f.name)}</b>${f.active ? "" : ' <span class="pill p-mute">ngừng dùng</span>'}</td><td class="l">${esc(f.currency)}${f.currency !== "VND" ? ` <span class="muted">× ${qf.format(f.rate)}</span>` : ""}</td>
+        <td>${f.open_amount == null ? '<span class="pill p-warn">chưa có</span>' : `${qf.format(f.open_amount)} ${f.currency !== "VND" ? esc(f.currency) : "đ"}<div class="sub2">tại ${fmtD(f.open_day)}</div>`}</td>
+        <td class="l" style="white-space:normal">${[d.p && dimName("p", d.p), d.t && dimName("t", d.t), d.ch && dimName("ch", d.ch)].filter(Boolean).map(esc).join(" · ") || '<span class="muted">Chung</span>'}</td>
+        <td>${cl.get(f.id) == null ? '<span class="muted">–</span>' : Mc(cl.get(f.id))}</td>
+        ${CAN_WRITE ? `<td><button type="button" class="btn ghost sm" data-fedit="${esc(f.id)}" aria-label="Sửa quỹ ${esc(f.name)}">Sửa</button></td>` : ""}</tr>`; }).join("");
+    const tools = CAN_WRITE ? `<div class="stkbar"><span class="grow"></span><button type="button" class="btn sm" id="fNew">+ Thêm quỹ / tài khoản</button></div>` : "";
+    return head("Quỹ / tài khoản", "Mỗi ví shop, ví J&T, tài khoản ngân hàng, tiền mặt, agency là một quỹ. Gắn quỹ với dự án / team / kênh để báo cáo theo phạm vi.") + tools + (FE ? vFundForm() : "")
+      + `<div class="card"><div class="tw"><table><thead><tr><th class="l">Quỹ / tài khoản</th><th class="l">Tiền tệ</th><th>Số dư đầu</th><th class="l">Thuộc</th><th>Số dư cuối kỳ</th>${CAN_WRITE ? '<th><span class="sr-only">Thao tác</span></th>' : ""}</tr></thead>
+        <tbody>${rows || `<tr><td class="l muted" colspan="6">${FUNDS.length ? "Không có quỹ nào trong phạm vi đang chọn." : "Chưa có quỹ nào. Tải sổ thu chi ở tab Sổ thu chi, web tự tạo quỹ theo tên."}</td></tr>`}</tbody></table></div></div>`;
+  }
+  function vFundForm() {
+    const e = FE, teams = CAT.teams.filter((t) => !e.project_id || t.project_id === e.project_id);
+    const opt = (list, sel, none) => `<option value="">${none}</option>` + list.map((x) => `<option value="${esc(x.id)}" ${sel === x.id ? "selected" : ""}>${esc(x.name)}</option>`).join("");
+    return `<div class="card"><form id="fundForm" class="stkform" novalidate><h2 style="margin:0 0 10px">${e.id ? "Sửa quỹ" : "Thêm quỹ / tài khoản"}</h2>
+      <div class="frow"><label class="grow">Tên quỹ<input type="text" id="feName" value="${esc(e.name)}" required maxlength="120" placeholder="VD: J&T - Phi"></label>
+        <label>Tiền tệ<select id="feCur">${[...new Set([...CURS, e.currency])].map((c) => `<option ${e.currency === c ? "selected" : ""}>${esc(c)}</option>`).join("")}</select></label>
+        <label>Tỷ giá ${tip("Tỷ giá để quy số dư đầu ra VNĐ. Mỗi giao dịch có tỷ giá riêng.")}<input type="text" inputmode="decimal" id="feRate" value="${esc(e.rate)}" ${e.currency === "VND" ? "readonly" : ""}></label></div>
+      <div class="frow"><label>Số dư đầu (${esc(e.currency)})<input type="text" inputmode="decimal" id="feOpen" value="${esc(e.open)}" placeholder="Để trống nếu chưa có"></label>
+        <label>Tại đầu ngày<input type="date" id="feDay" value="${esc(e.open_day)}" required></label>
+        <label><input type="checkbox" id="feAct" ${e.active ? "checked" : ""}> Đang dùng</label></div>
+      <div class="frow"><label>Dự án<select id="feProj">${opt(CAT.projects, e.project_id, "Không gắn")}</select></label>
+        <label>Team<select id="feTeam">${opt(teams, e.team_id, "Không gắn")}</select></label>
+        <label>Kênh<select id="feCh">${opt(CAT.channels, e.channel_id, "Không gắn")}</select></label></div>
+      <div class="msg ${e.cls || ""}" role="status">${e.msg || ""}</div>
+      <div class="formrow"><button type="submit" class="btn sm">Lưu quỹ</button><button type="button" class="btn ghost sm" id="feCancel">Huỷ</button>
+        ${e.id ? `<span class="grow"></span><button type="button" class="btn ghost sm" id="feDel">${e.arm ? "Bấm lần nữa để xoá quỹ" : "Xoá quỹ"}</button>` : ""}</div></form></div>`;
+  }
+  function readFund() {
+    if (!FE) return; const g = (id) => { const x = document.getElementById(id); return x ? (x.type === "checkbox" ? x.checked : x.value) : undefined; };
+    FE.name = g("feName") ?? FE.name; FE.open = g("feOpen") ?? FE.open; FE.open_day = g("feDay") ?? FE.open_day; FE.active = g("feAct") ?? FE.active;
+    const cur = g("feCur"); if (cur !== undefined) FE.currency = cur; FE.rate = FE.currency === "VND" ? "1" : (g("feRate") ?? FE.rate);
+    const p = g("feProj"); if (p !== undefined && p !== FE.project_id) { FE.project_id = p; const t = byId(CAT.teams, FE.team_id); if (t && p && t.project_id !== p) FE.team_id = ""; }
+    FE.team_id = g("feTeam") ?? FE.team_id; FE.channel_id = g("feCh") ?? FE.channel_id;
+    if (FE.team_id && !FE.project_id) FE.project_id = teamProj(FE.team_id) || "";
+  }
+  async function saveFund() {
+    readFund(); const e = FE, open = e.open === "" || e.open == null ? null : num(e.open), rate = num(e.rate);
+    const bad = !e.name.trim() ? "Nhập tên quỹ." : FUNDS.some((f) => f.id !== e.id && f.name.trim().toLowerCase() === e.name.trim().toLowerCase()) ? "Đã có quỹ cùng tên." : !(rate > 0) ? "Tỷ giá phải lớn hơn 0." : open !== null && !isFinite(open) ? "Số dư đầu phải là số (có thể âm), hoặc để trống." : !e.open_day ? "Chọn ngày của số dư đầu." : "";
+    if (bad) { e.msg = bad; e.cls = "neg"; return paint(); }
+    const row = { name: e.name.trim(), currency: e.currency, rate, open_amount: open, open_day: e.open_day, active: !!e.active, project_id: e.project_id || null, team_id: e.team_id || null, channel_id: e.channel_id || null };
+    const r = e.id ? await sb.from("cash_funds").update(row).eq("id", e.id) : await sb.from("cash_funds").insert(row);
+    if (r.error) { e.msg = "Chưa lưu được: " + esc(r.error.message); e.cls = "neg"; return paint(); }
+    Shell.toast("Đã lưu quỹ."); FE = null; await loadBase(); await loadSum(true); paint();
+  }
+  async function delFund() {
+    if (!FE.arm) { FE.arm = true; paint(); setTimeout(() => { if (FE) { FE.arm = false; paint(); } }, 5000); return; }
+    const r = await sb.from("cash_funds").delete().eq("id", FE.id);
+    if (r.error) { FE.msg = /foreign key|violates/i.test(r.error.message) ? "Quỹ đã có giao dịch nên không xoá được. Bỏ tích “Đang dùng” để ẩn quỹ." : "Chưa xoá được: " + esc(r.error.message); FE.cls = "neg"; FE.arm = false; return paint(); }
+    Shell.toast("Đã xoá quỹ."); FE = null; await loadBase(); await loadSum(true); paint();
+  }
+
+  // ---------- sự kiện ----------
+  function setTab(t) { tab = t; try { history.replaceState(null, "", "#" + t); } catch (e) {} paint(); if (t === "so") loadLedger(); window.scrollTo(0, 0); }
+  function scopeChanged() { saveScope(); store.set("cf_shared", SC.shared ? "1" : "0"); L.page = 0; paint(); if (tab === "so") loadLedger(); }
+  document.addEventListener("click", async (e) => {
+    const openD = document.querySelector("details.cfsel[open]"); if (openD && !openD.contains(e.target)) openD.open = false;
+    const t = e.target.closest("[data-tab]"); if (t) return setTab(t.dataset.tab);
+    if (e.target.closest("#reload, #reload2")) { await loadBase(); L.key = ""; await loadSum(true); return paint(); }
+    if (e.target.closest("#cfReset")) { SC.p = SC.t = SC.ch = null; return scopeChanged(); }
+    const by = e.target.closest("[data-by]"); if (by) { F.by = by.dataset.by; store.set("cf_by", F.by); return paint(); }
+    if (e.target.closest("#lAdd")) { L.add = L.add ? null : { day: today, kind: "chi", cat: "", fund: "", to: "", ch: "", cur: "VND", amount: "", rate: "1", note: "" }; L.imp = null; return paint(); }
+    if (e.target.closest("#aCancel")) { L.add = null; return paint(); }
+    if (e.target.closest("#lImp")) { L.imp = L.imp ? null : { msg: "" }; L.add = null; return paint(); }
+    if (e.target.closest("#impCancel")) { L.imp = null; return paint(); }
+    if (e.target.closest("#impSave")) return saveImport();
+    if (e.target.closest("#lPrev")) { L.page = Math.max(0, L.page - 1); return loadLedger(); }
+    if (e.target.closest("#lNext")) { L.page++; return loadLedger(); }
+    const ld = e.target.closest("[data-ldel]"); if (ld) {
+      const id = +ld.dataset.ldel;
+      if (L.arm !== id) { L.arm = id; paint(); setTimeout(() => { if (L.arm === id) { L.arm = null; paint(); } }, 5000); return; }
+      L.arm = null; const r = await sb.from("cash_txns").delete().eq("id", id);
+      if (r.error) Shell.toast("Chưa xoá được: " + r.error.message, { err: 1 }); else { Shell.toast("Đã xoá giao dịch. Số dư quỹ đã tính lại."); L.key = ""; await loadSum(true); }
+      return paint();
+    }
+    if (e.target.closest("#fNew")) { FE = { id: "", name: "", currency: "VND", rate: "1", open: "", open_day: today.slice(0, 8) + "01", active: true, project_id: "", team_id: "", channel_id: "" }; return paint(); }
+    const fe = e.target.closest("[data-fedit]"); if (fe) { const f = byId(FUNDS, fe.dataset.fedit); FE = { id: f.id, name: f.name, currency: f.currency, rate: String(f.rate), open: f.open_amount == null ? "" : String(f.open_amount), open_day: f.open_day, active: f.active, project_id: f.project_id || "", team_id: f.team_id || "", channel_id: f.channel_id || "" }; paint(); const x = $("#feName"); if (x) x.focus(); return; }
+    if (e.target.closest("#feCancel")) { FE = null; return paint(); }
+    if (e.target.closest("#feDel")) return delFund();
+    if (e.target.closest("#cfIdle")) { SHOW_IDLE = !SHOW_IDLE; return paint(); }
+  });
+  document.addEventListener("change", (e) => {
+    const id = e.target.id;
+    if (id === "cfPreset") { const v = e.target.value; if (v === "custom" && F.preset !== "custom") { const [f, t] = range(); F.from = f; F.to = t; } F.preset = v; store.set("cf_preset", v); L.page = 0; paint(); loadSum(); if (tab === "so") loadLedger(); return; }
+    if (id === "cfFrom" || id === "cfTo") { const f = $("#cfFrom").value, t = $("#cfTo").value; if (f && t && f <= t) { F.from = f; F.to = t; L.page = 0; loadSum(); if (tab === "so") loadLedger(); } else Shell.toast("Ngày bắt đầu phải trước hoặc bằng ngày kết thúc.", { err: 1 }); return; }
+    if (e.target.dataset.scall) { const k = e.target.dataset.scall; SC[k] = e.target.checked ? null : new Set(); return scopeChanged(); }
+    if (e.target.dataset.sc) { const k = e.target.dataset.sc, all = DIM[k][1]().map((x) => x.id); const s = SC[k] ? new Set(SC[k]) : new Set(all); e.target.checked ? s.add(e.target.value) : s.delete(e.target.value); SC[k] = s.size === all.length ? null : s; return scopeChanged(); }
+    if (id === "cfShared") { SC.shared = e.target.checked; return scopeChanged(); }
+    if (id === "lKind") { L.kind = e.target.value; L.page = 0; return loadLedger(); }
+    if (id === "lFund") { L.fund = e.target.value; L.page = 0; return loadLedger(); }
+    if (id === "impFile" && e.target.files[0]) return parseBook(e.target.files[0]);
+    if (["aKind", "aFund", "aCur"].includes(id)) { readAdd(); return paint(); }
+    if (["feCur", "feProj", "feTeam"].includes(id)) { readFund(); return paint(); }
+  });
+  let qT = null;
+  document.addEventListener("input", (e) => {
+    if (e.target.id === "aAmt" || e.target.id === "aRate") { readAdd(); const o = $("#aVnd"); if (o) o.textContent = M((num(L.add.amount) || 0) * (num(L.add.rate) || 0)); return; }
+    if (e.target.id === "lq") { clearTimeout(qT); const v = e.target.value; qT = setTimeout(() => { L.q = v; L.page = 0; loadLedger(); }, 350); }
+  });
+  document.addEventListener("submit", (e) => { e.preventDefault(); if (e.target.id === "addForm") saveAdd(); if (e.target.id === "fundForm") saveFund(); });
+  document.addEventListener("keydown", (e) => { if (e.key === "Escape") { const d = document.querySelector("details.cfsel[open]"); if (d) { d.open = false; d.querySelector("summary").focus(); } } });
+  window.addEventListener("hashchange", () => { const t = location.hash.slice(1); if (TABS.some(([k]) => k === t) && t !== tab) setTab(t); });
+
+  paint();
+  await loadBase(); paint();
+  await loadSum();
+  if (tab === "so") loadLedger();
+})();
+</script>
+</body>
+</html>

@@ -51,7 +51,7 @@
     ["", [["tongquan", "Tổng quan", "home"]]],
     ["Vận hành", [["team", "Team", "users"], ["nhansu", "Nhân viên", "user"], ["sanpham", "Sản phẩm", "box"], ["donhang", "Đơn hàng", "receipt"], ["chiphi", "Chi phí ads", "pen"],
       ["kpi", "KPI", "target"], ["canhbao", "Cảnh báo", "bell", "alertCnt"], ["tonkho", "Kho hàng", "warehouse"]]],
-    ["Báo cáo", [["kqkd", "Kết quả kinh doanh", "chart"], ["bc", "Nhập xuất tồn", "list"]]],
+    ["Báo cáo", [["kqkd", "Kết quả kinh doanh", "chart"], ["bc", "Nhập xuất tồn", "list"], ["dongtien", "Dòng tiền", "coins"]]],
   ];
   const BC_ROLES = ["admin", "lanh_dao", "quan_ly", "ke_toan"], WHCFG_ROLES = ["admin", "quan_ly"];
   // Các mục của trang Cài đặt, chia nhóm: [khoá, nhãn, mô tả, đường dẫn, id số đỏ].
@@ -79,6 +79,8 @@
     const sets = settings(me).flatMap((g) => g.items), on = ' class="on" aria-current="page"';
     const link = (k, label, ic, cnt) => {
       // Kho hàng và Báo cáo nhập xuất tồn nằm ở trang riêng (tonkho.html).
+      // Dòng tiền là trang riêng (dongtien.html).
+      if (k === "dongtien") return `<a href="dongtien" data-nav="dongtien" title="${esc(label)}"${page === "dongtien" ? on : ""}>${icon(ic)}<span class="lbl">${esc(label)}</span></a>`;
       if (k === "tonkho" || k === "bc") return `<a href="${page === "tonkho" ? "" : "tonkho"}#${k === "bc" ? "bc" : "ton"}" data-nav="${k}" title="${esc(label)}">${icon(ic)}<span class="lbl">${esc(label)}</span></a>`;
       const here = page === "index";
       return `<a href="${here ? "" : "./"}#${k}"${here ? ` data-v="${k}"` : ""} title="${esc(label)}">${icon(ic)}<span class="lbl">${esc(label)}</span>${cnt ? `<span class="cnt" id="${cnt}"></span>` : ""}</a>`;

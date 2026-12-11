@@ -10,7 +10,7 @@
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Be+Vietnam+Pro:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap">
 <link rel="icon" type="image/png" href="img/favicon.png">
-<link rel="stylesheet" href="css/app.css?v=20261211c">
+<link rel="stylesheet" href="css/app.css?v=20261211f">
 </head>
 <body>
 
@@ -31,18 +31,18 @@
 </div>
 
 <script defer src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
-<script src="config.js?v=20261211c"></script>
+<script src="config.js?v=20261211f"></script>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.109.0/dist/umd/supabase.js"></script>
-<script src="js/auth.js?v=20261211c"></script>
-<script src="js/settings-db.js?v=20261211c"></script>
-<script src="js/shell.js?v=20261211c"></script>
+<script src="js/auth.js?v=20261211f"></script>
+<script src="js/settings-db.js?v=20261211f"></script>
+<script src="js/shell.js?v=20261211f"></script>
 <script>
 (async function(){
 // ---------- đăng nhập và quyền ----------
 const ME=await Auth.requireAuth();
 if(!ME.role){location.replace('login');return}
 // Tồn kho là trang riêng (tonkho.html), không phải một màn của trang này.
-const ALLOWED=(Auth.VIEWS[ME.role]||[]).filter(v=>v!=='tonkho');
+const ALLOWED=(Auth.VIEWS[ME.role]||[]).filter(v=>v!=='tonkho'&&v!=='dongtien');
 const SEE_STOCK=(Auth.VIEWS[ME.role]||[]).includes('tonkho');
 // Vai trò kho: mở thẳng trang Tồn kho khi vào bảng điều hành không kèm màn cụ thể.
 if(ME.role==='kho'&&!(location.hash||'').slice(1)){location.replace('tonkho');return}
