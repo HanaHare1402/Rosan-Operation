@@ -696,30 +696,36 @@
     const whs = activeWH(), k = kiem || (kiem = { wh: S.gowh || (S.wh !== "all" ? S.wh : (whs[0] || {}).id) || "", day: today, end: true, rows: null, file: "", msg: "", open: !!S.gowh || !COUNTS.length });
     const asof = k.end ? addDay(k.day, 1) : k.day;
     const batches = countBatches(), exists = batches.find((b) => b.wh === k.wh && b.as_of === asof);
-    const prev = k.rows;
-    const preview = prev ? (() => {
+    const prev = k.rows, AV = !!k.av;
+    const preview = prev && k.conv ? `<p class="muted" role="status" style="margin-top:12px">Đang lấy hàng chờ gửi để đổi số có thể bán sang tồn…</p><div class="skel" style="height:12px"></div>`
+      : prev ? (() => {
       const ok = prev.items, kitLike = ok.filter((x) => isKitCode(x.code)), unknown = ok.filter((x) => !KNOWN.has(pk(x.code)) && !isKitCode(x.code));
       return `<div class="kprev">
-        <div class="statstrip" style="margin:12px 0"><div><span class="l">Số mã</span><b>${N(ok.length)}</b><span class="muted">${esc(k.file)}</span></div><div><span class="l">Tổng số lượng</span><b>${Q(ok.reduce((t, x) => t + x.qty, 0))}</b><span class="muted">${esc(whName(k.wh))}</span></div>
-          <div><span class="l">Tính từ</span><b>đầu ngày ${fmtD(asof)}</b><span class="muted">${k.end ? "đếm cuối ngày " + fmtD(k.day) : "đếm đầu ngày"}</span></div><div><span class="l">Bỏ qua</span><b>${N(prev.skipped.length)}</b><span class="muted">dòng không có mã</span></div></div>
-        ${prev.blank ? `<div class="msg muted">${N(prev.blank)} dòng để trống số đếm: coi như 0 (không có trong kho).</div>` : ""}
+        <div class="statstrip" style="margin:12px 0"><div><span class="l">Số mã</span><b>${N(ok.length)}</b><span class="muted">${esc(k.file)}</span></div>${AV ? `<div><span class="l">Tổng có thể bán</span><b>${Q(ok.reduce((t, x) => t + (x.av || 0), 0))}</b><span class="muted">theo file</span></div><div><span class="l">Tổng tồn sẽ lưu</span><b>${Q(ok.reduce((t, x) => t + x.qty, 0))}</b><span class="muted">có thể bán + chờ gửi</span></div>`
+            : `<div><span class="l">Tổng số lượng</span><b>${Q(ok.reduce((t, x) => t + x.qty, 0))}</b><span class="muted">${esc(whName(k.wh))}</span></div>
+          <div><span class="l">Tính từ</span><b>đầu ngày ${fmtD(asof)}</b><span class="muted">${k.end ? "đếm cuối ngày " + fmtD(k.day) : "đếm đầu ngày"}</span></div>`}<div><span class="l">Bỏ qua</span><b>${N(prev.skipped.length)}</b><span class="muted">dòng không có mã</span></div></div>
+        ${AV ? `<div class="msg muted">Web lưu <b>tồn = có thể bán + chờ gửi</b> (cộng cả hàng đã gửi đi từ đầu hôm nay), mốc đầu ngày ${fmtD(asof)}. Sau khi lưu, cột Có thể bán trên web sẽ bằng số trong file.</div>` : ""}
+        ${prev.cut ? `<div class="msg warn">${N(prev.cut)} mã có số có thể bán âm vượt quá hàng chờ gửi: ${prev.items.filter((x) => x.cut).slice(0, 6).map((x) => "<b>" + esc(x.code) + "</b>").join(", ")}${prev.cut > 6 ? "…" : ""}. Tồn không thể âm nên web lưu 0; có thể bán trên web sẽ là −chờ gửi.</div>` : ""}
+        ${prev.blank ? `<div class="msg muted">${N(prev.blank)} dòng để trống số: coi như 0 (không có trong kho).</div>` : ""}
         ${prev.renamed ? `<div class="msg muted">${N(prev.renamed)} dòng dùng mã cũ của sản phẩm: đã đổi sang mã hiện tại trên POS.</div>` : ""}
         ${prev.merged ? `<div class="msg muted">${N(prev.merged)} mã xuất hiện nhiều dòng: đã cộng dồn.</div>` : ""}
         ${kitLike.length ? `<div class="msg warn">${N(kitLike.length)} dòng trông như mã combo: ${kitLike.slice(0, 6).map((x) => "<b>" + esc(x.code) + "</b>").join(", ")}${kitLike.length > 6 ? "…" : ""}. Kiểm kho nên đếm <b>từng món lẻ</b> (VD “ACSE + CER” đếm vào ACSE và CER). Sửa file rồi tải lại, hoặc khai báo mã này ở phần Combo nếu nó là một món riêng.</div>` : ""}
         ${unknown.length ? `<div class="msg warn">${N(unknown.length)} mã chưa thấy trong đơn 45 ngày qua: ${unknown.slice(0, 8).map((x) => "<b>" + esc(x.code) + "</b>").join(", ")}${unknown.length > 8 ? "…" : ""}. Kiểm tra lại có đúng mã sản phẩm trên POS không (vẫn lưu được).</div>` : ""}
         ${exists ? `<div class="msg warn">${esc(whName(k.wh))} đã có số kiểm kho tính từ ${fmtD(asof)} (${N(exists.n)} mã). Lưu sẽ <b>thay thế</b> số cũ.</div>` : ""}
-        <div class="tw" style="max-height:320px;overflow:auto"><table><thead><tr><th class="l">Mã</th><th class="l">Tên</th><th>Số đếm</th>${IS_KHO && DRAFT_OK ? "" : "<th>Tồn trên web hiện tại</th>"}</tr></thead><tbody>
-          ${ok.slice(0, 300).map((x) => { const cur = onHand(k.wh, pk(x.code)); return `<tr><td class="l mono">${esc(x.code)}</td><td class="l">${esc(x.name || (KNOWN.get(pk(x.code)) || {}).name || "")}</td><td><b>${Q(x.qty)}</b></td>${IS_KHO && DRAFT_OK ? "" : `<td>${cur == null ? "–" : Q(cur)}</td>`}</tr>`; }).join("")}
+        <div class="tw" style="max-height:320px;overflow:auto"><table><thead><tr><th class="l">Mã</th><th class="l">Tên</th>${AV ? "<th>Có thể bán (file)</th><th>Chờ gửi</th><th>Tồn sẽ lưu</th>" : "<th>Số đếm</th>"}${IS_KHO && DRAFT_OK ? "" : "<th>Tồn trên web hiện tại</th>"}</tr></thead><tbody>
+          ${ok.slice(0, 300).map((x) => { const cur = onHand(k.wh, pk(x.code)); return `<tr><td class="l mono">${esc(x.code)}</td><td class="l">${esc(x.name || (KNOWN.get(pk(x.code)) || {}).name || "")}</td>${AV ? `<td><span class="${x.av < 0 ? "neg" : ""}">${x.av < 0 ? "−" : ""}${Q(Math.abs(x.av))}</span></td><td>${x.pend ? Q(x.pend) : '<span class="muted">0</span>'}</td>` : ""}<td><b>${Q(x.qty)}</b>${x.cut ? ' <span class="pill p-warn">đã đưa về 0</span>' : ""}</td>${IS_KHO && DRAFT_OK ? "" : `<td>${cur == null ? "–" : Q(cur)}</td>`}</tr>`; }).join("")}
         </tbody></table></div>${ok.length > 300 ? `<p class="hint keep">Hiện 300 / ${N(ok.length)} dòng.</p>` : ""}
         <div class="formrow"><button type="button" class="btn" id="kSave">${DRAFT_OK ? "Gửi phiếu kiểm kho" : "Lưu số kiểm kho"}</button><button type="button" class="btn ghost" id="kClear">Chọn file khác</button></div></div>`;
     })() : "";
     const formHtml = CAN_WRITE ? `<div class="editor stkform">
-      <ol class="steps"><li>Chọn kho và ngày đếm. <b>Tải file mẫu</b>: có sẵn mã, tên sản phẩm của kho đó.</li><li>Điền cột <b>Số đếm thực tế</b> (dòng để trống = 0; thêm dòng nếu có mã khác).</li><li>Tải file lên, xem lại rồi bấm <b>${DRAFT_OK ? "Gửi phiếu kiểm kho" : "Lưu số kiểm kho"}</b>.${DRAFT_OK ? " Kế toán đối chiếu chênh lệch rồi duyệt; tồn trên web chỉ đổi sau khi duyệt." : ""}</li></ol>
+      <ol class="steps">${AV ? `<li>Chọn kho. File cần cột <b>Mã sản phẩm</b> và cột <b>Có thể bán</b> (số âm được). Mã của kho không có trong file hoặc để trống sẽ tính tồn = 0.</li>` : `<li>Chọn kho và ngày đếm. <b>Tải file mẫu</b>: có sẵn mã, tên sản phẩm của kho đó.</li><li>Điền cột <b>Số đếm thực tế</b> (dòng để trống = 0; thêm dòng nếu có mã khác).</li>`}<li>Tải file lên, xem lại rồi bấm <b>${DRAFT_OK ? "Gửi phiếu kiểm kho" : "Lưu số kiểm kho"}</b>.${DRAFT_OK ? " Kế toán đối chiếu chênh lệch rồi duyệt; tồn trên web chỉ đổi sau khi duyệt." : ""}</li></ol>
       <div class="frow">
         <label>Kho<select id="kWh">${whs.map((w) => `<option value="${esc(w.id)}" ${w.id === k.wh ? "selected" : ""}>${esc(w.name)}</option>`).join("")}</select></label>
-        <label>Ngày đếm<input type="date" id="kDay" value="${esc(k.day)}" max="${today}"></label>
+        <fieldset class="radios"><legend>Số trong file là ${tip("Số đếm thực tế: số hàng đang nằm trong kho. Có thể bán: số còn nhận đơn được = tồn − chờ gửi (giống cột Có thể bán trên web, POS hoặc Google Sheet). Chọn “Có thể bán” thì web tự cộng hàng chờ gửi hiện tại để ra tồn, tính tại lúc tải lên.")}</legend>
+          <label><input type="radio" name="kMode" value="on" ${AV ? "" : "checked"}> Số đếm thực tế</label><label><input type="radio" name="kMode" value="av" ${AV ? "checked" : ""}> Có thể bán</label></fieldset>
+        ${AV ? "" : `<label>Ngày đếm<input type="date" id="kDay" value="${esc(k.day)}" max="${today}"></label>
         <fieldset class="radios"><legend>Số đếm là tồn ${tip("Đếm sau khi đã gửi hết hàng trong ngày: chọn “Cuối ngày”, đơn gửi đi từ hôm sau mới trừ. Đếm buổi sáng trước khi gửi hàng: chọn “Đầu ngày”, đơn gửi trong ngày đó cũng trừ.")}</legend>
-          <label><input type="radio" name="kEnd" value="1" ${k.end ? "checked" : ""}> Cuối ngày</label><label><input type="radio" name="kEnd" value="0" ${k.end ? "" : "checked"}> Đầu ngày</label></fieldset>
+          <label><input type="radio" name="kEnd" value="1" ${k.end ? "checked" : ""}> Cuối ngày</label><label><input type="radio" name="kEnd" value="0" ${k.end ? "" : "checked"}> Đầu ngày</label></fieldset>`}
       </div>
       <div class="frow">
         <fieldset class="radios"><legend>Hàng hoàn đang nằm trong kho lúc đếm ${tip("Web cộng hàng hoàn vào tồn theo ngày kho bấm “đã hoàn” trên POS. Kiện hoàn đã về kho, đã đếm chung vào số kiểm kho nhưng mấy hôm sau mới bấm trên POS sẽ bị cộng thêm lần nữa, làm tồn trên web cao hơn thực tế.")}</legend>
@@ -727,8 +733,8 @@
         ${k.ret ? `<label>Kho sẽ bấm xong các kiện đó tới hết ngày<input type="date" id="kRetDay" value="${esc(k.retDay && k.retDay >= asof ? k.retDay : addDay(asof, 1))}" min="${esc(asof)}"></label>` : ""}
       </div>
       ${k.ret ? `<div class="msg muted">Hàng hoàn kho bấm trên POS từ ${fmtD(asof)} tới hết ngày đã chọn <b>không cộng vào tồn</b> (vì đã nằm trong số đếm). Kiện hoàn mới về trong mấy ngày đó cũng chưa được cộng, nên tồn trên web có thể thấp hơn thực tế một chút: an toàn cho marketing, không bán quá số hàng.</div>` : ""}
-      <div class="formrow"><button type="button" class="btn ghost sm" id="kTpl">Tải file mẫu của ${esc(whName(k.wh))}</button>
-        <label class="btn sm filebtn">Chọn file kiểm kho (.xlsx, .csv)<input type="file" id="kFile" accept=".xlsx,.xls,.csv" hidden></label></div>
+      <div class="formrow">${AV ? "" : `<button type="button" class="btn ghost sm" id="kTpl">Tải file mẫu của ${esc(whName(k.wh))}</button>`}
+        <label class="btn sm filebtn">${AV ? "Chọn file có thể bán" : "Chọn file kiểm kho"} (.xlsx, .csv)<input type="file" id="kFile" accept=".xlsx,.xls,.csv" hidden></label></div>
       ${k.msg ? `<div class="msg ${k.msgCls || "neg"}" role="status">${k.msg}</div>` : ""}
       ${preview}</div>` : '<p class="muted">Tài khoản này chỉ xem. Kho, kế toán, quản lý nhập số kiểm kho.</p>';
     // Danh sách phiếu kiểm kiểu POS: kiểm cả kho (tải file) và kiểm lẻ vài mã nằm chung một bảng, lọc theo loại;
@@ -775,7 +781,9 @@
     return `${bar}${fullCard}${singleCard}${retCard}${vRev()}<div class="card">${table}</div>`;
   }
   function readKiem() { if (!kiem) return; const w = $("#kWh"), d = $("#kDay"), e = document.querySelector('input[name="kEnd"]:checked'); if (w) kiem.wh = w.value; if (d) kiem.day = d.value || today; if (e) kiem.end = e.value === "1";
-    const rt = document.querySelector('input[name="kRet"]:checked'), rdy = $("#kRetDay"); if (rt) kiem.ret = rt.value === "1"; if (rdy) kiem.retDay = rdy.value; }
+    const rt = document.querySelector('input[name="kRet"]:checked'), rdy = $("#kRetDay"); if (rt) kiem.ret = rt.value === "1"; if (rdy) kiem.retDay = rdy.value;
+    const md = document.querySelector('input[name="kMode"]:checked'); if (md) kiem.av = md.value === "av";
+    if (kiem.av) { kiem.day = today; kiem.end = false; } }
   const findCol = (keys, tests) => { for (const t of tests) { const k = keys.find((x) => t(x.toLowerCase())); if (k) return k; } return null; };
   function parseCount(file) {
     readKiem();
@@ -789,24 +797,42 @@
         const keys = data.length ? Object.keys(data[0]) : [];
         const kc = findCol(keys, [(x) => x.includes("mã"), (x) => /code|sku/.test(x)]);
         const kn = findCol(keys, [(x) => x.includes("tên"), (x) => x.includes("name")]);
-        const kq = findCol(keys, [(x) => x.includes("đếm") || x.includes("thực tế"), (x) => x.includes("số lượng") || /^sl$|qty|quantity/.test(x), (x) => x.includes("tồn") && !x.includes("web")]);
-        if (!kc || !kq) { kiem.rows = null; kiem.msg = `File cần có cột <b>Mã sản phẩm</b> và cột <b>Số đếm thực tế</b> (hoặc Số lượng). Cột đang có: ${keys.map(esc).join(", ") || "không có"}. Dùng “Tải file mẫu” cho đúng mẫu.`; paint(); return; }
+        const avCol = (x) => /có thể b[áaả]n|co the ban|kha dung|khả dụng|available/.test(x);
+        const kq = findCol(keys, kiem.av ? [avCol, (x) => x.includes("số lượng") || /^sl$|qty|quantity/.test(x)] : [(x) => x.includes("đếm") || x.includes("thực tế"), (x) => x.includes("số lượng") || /^sl$|qty|quantity/.test(x), (x) => x.includes("tồn") && !x.includes("web")]);
+        if (!kc || !kq) { kiem.rows = null; kiem.msg = kiem.av ? `File cần có cột <b>Mã sản phẩm</b> và cột <b>Có thể bán</b> (hoặc Số lượng). Cột đang có: ${keys.map(esc).join(", ") || "không có"}.` : `File cần có cột <b>Mã sản phẩm</b> và cột <b>Số đếm thực tế</b> (hoặc Số lượng). Cột đang có: ${keys.map(esc).join(", ") || "không có"}. Dùng “Tải file mẫu” cho đúng mẫu.`; paint(); return; }
         const m = new Map(), skipped = []; let blank = 0, merged = 0, renamed = 0, badQ = [];
         data.forEach((r, i) => {
           let code = String(r[kc]).trim(); if (ALIAS.has(pk(code))) { code = ALIAS.get(pk(code)); renamed++; } if (!code) { if (String(r[kq]).trim()) skipped.push(i + 2); return; }
           const raw = String(r[kq]).trim().replace(/\s/g, "");
           if (raw === "") { blank++; return; }
           const qn = +raw.replace(/\.(?=\d{3}(\D|$))/g, "").replace(",", ".");
-          if (!isFinite(qn) || qn < 0) { badQ.push(`dòng ${i + 2} (${code}): “${r[kq]}”`); return; }
+          if (!isFinite(qn) || (qn < 0 && !kiem.av)) { badQ.push(`dòng ${i + 2} (${code}): “${r[kq]}”`); return; }
           const key = pk(code), o = m.get(key);
           if (o) { o.qty += qn; merged++; } else m.set(key, { code, name: kn ? String(r[kn]).trim() : "", qty: qn });
         });
         if (badQ.length) { kiem.rows = null; kiem.msg = `Số đếm không hợp lệ ở ${badQ.length} dòng: ${badQ.slice(0, 5).map(esc).join("; ")}${badQ.length > 5 ? "…" : ""}. Sửa trong file rồi tải lại.`; paint(); return; }
         if (!m.size) { kiem.rows = null; kiem.msg = "File không có dòng nào có số đếm."; paint(); return; }
-        kiem.rows = { items: [...m.values()], skipped, blank, merged, renamed }; kiem.file = file.name; kiem.msg = ""; paint();
+        kiem.rows = { items: [...m.values()], skipped, blank, merged, renamed }; kiem.file = file.name; kiem.msg = "";
+        if (kiem.av) return avToCount();
+        paint();
       } catch (x) { kiem.rows = null; kiem.msg = "Không đọc được file: " + esc(x.message) + ". Kiểm tra file là .xlsx hoặc .csv."; paint(); }
     };
     rd.readAsArrayBuffer(file);
+  }
+  // File “có thể bán”: tồn cần lưu = có thể bán + chờ gửi hiện tại + phần đã trừ từ đầu hôm nay (đơn gửi đi, phiếu kho),
+  // để sau khi lưu (mốc đầu ngày hôm nay) web hiện đúng số có thể bán trong file.
+  async function avToCount() {
+    const k = kiem, rows = k.rows; k.conv = true; paint();
+    const { data, error } = await sb.rpc("stock_since", { p_wh: k.wh, p_from: today });
+    if (kiem !== k || k.rows !== rows) return;
+    k.conv = false;
+    if (error) { k.rows = null; k.msg = /stock_since|schema cache|function/i.test(error.message || "") ? "Chưa đổi được số có thể bán sang tồn: database chưa có hàm, nhờ admin chạy file SQL 20261209020000_stock_since.sql trên Supabase." : "Chưa lấy được hàng chờ gửi để tính tồn: " + esc(error.message) + ". Thử tải lại file."; return paint(); }
+    const back = new Map((data || []).map((x) => [x.product_key, (+x.ban || 0) - (+x.hoan || 0) - (+x.moves || 0)]));
+    let cut = 0;
+    rows.items.forEach((x) => { const key = pk(x.code), r = R.find((y) => y.wh === k.wh && y.pk === key);
+      x.av = x.qty; x.pend = r ? r.pend || 0 : 0; x.back = back.get(key) || 0;
+      const q = x.av + x.pend + x.back; x.cut = q < 0; if (x.cut) cut++; x.qty = Math.max(0, q); });
+    rows.cut = cut; paint();
   }
   function downloadTpl(wh) {
     if (typeof XLSX === "undefined") { Shell.toast("Không tải được thư viện Excel. Tải lại trang rồi thử lại.", { err: 1 }); return; }
@@ -824,19 +850,19 @@
     const btn = $("#kSave"); if (btn) { btn.disabled = true; btn.textContent = "Đang lưu…"; }
     if (DRAFT_OK) {
       const rd0 = k.ret ? (k.retDay && k.retDay >= asof ? k.retDay : addDay(asof, 1)) : null;
-      const sres = await sb.rpc("stock_count_submit", { p_wh: k.wh, p_as_of: asof, p_rows: k.rows.items, p_ret_from: rd0 ? addDay(rd0, 1) : null, p_note: null, p_by: WHO });
+      const sres = await sb.rpc("stock_count_submit", { p_wh: k.wh, p_as_of: asof, p_rows: k.rows.items.map((x) => ({ code: x.code, name: x.name, qty: x.qty })), p_ret_from: rd0 ? addDay(rd0, 1) : null, p_note: null, p_by: WHO });
       if (sres.error) { k.msg = "Chưa gửi được: " + esc(sres.error.message); paint(); return; }
-      kiem = { wh: k.wh, day: k.day, end: k.end, rows: null, file: "", open: false, msg: `Đã gửi phiếu kiểm ${N(k.rows.items.length)} mã của ${esc(whName(k.wh))}. Tồn trên web <b>chưa đổi</b> cho tới khi kế toán hoặc quản lý duyệt.`, msgCls: "pos" };
+      kiem = { wh: k.wh, day: k.day, end: k.end, av: k.av, rows: null, file: "", open: false, msg: `Đã gửi phiếu kiểm ${N(k.rows.items.length)} mã của ${esc(whName(k.wh))}. Tồn trên web <b>chưa đổi</b> cho tới khi kế toán hoặc quản lý duyệt.`, msgCls: "pos" };
       Shell.toast("Đã gửi phiếu kiểm kho, chờ duyệt."); await loadAll();
       if (ME.role === "admin" && sres.data) openRev(sres.data);
       return;
     }
-    const { data, error } = await sb.rpc("stock_count_save", { p_wh: k.wh, p_as_of: asof, p_rows: k.rows.items, p_by: WHO });
+    const { data, error } = await sb.rpc("stock_count_save", { p_wh: k.wh, p_as_of: asof, p_rows: k.rows.items.map((x) => ({ code: x.code, name: x.name, qty: x.qty })), p_by: WHO });
     if (error) { k.msg = "Chưa lưu được: " + esc(error.message); paint(); return; }
     // Mốc hàng hoàn đi theo lần kiểm kho này: đặt khi người kiểm khai còn kiện chưa bấm, bỏ mốc cũ nếu không.
     const rday = k.ret ? (k.retDay && k.retDay >= asof ? k.retDay : addDay(asof, 1)) : null, hadRet = (WH.find((w) => w.id === k.wh) || {}).ret_from;
     const rerr = rday || hadRet ? await setRetFrom(k.wh, rday ? addDay(rday, 1) : null) : "";
-    kiem = { wh: k.wh, day: k.day, end: k.end, rows: null, file: "", open: false, msg: `Đã lưu ${N(data)} mã cho ${esc(whName(k.wh))}. Tồn tính từ đầu ngày ${fmtD(asof)}.${rday && !rerr ? ` Hàng hoàn bấm trên POS tới hết ${fmtD(rday)} không cộng lại.` : ""}${rerr ? " " + rerr : ""}`, msgCls: rerr ? "warn" : "pos" };
+    kiem = { wh: k.wh, day: k.day, end: k.end, av: k.av, rows: null, file: "", open: false, msg: `Đã lưu ${N(data)} mã cho ${esc(whName(k.wh))}. Tồn tính từ đầu ngày ${fmtD(asof)}.${rday && !rerr ? ` Hàng hoàn bấm trên POS tới hết ${fmtD(rday)} không cộng lại.` : ""}${rerr ? " " + rerr : ""}`, msgCls: rerr ? "warn" : "pos" };
     Shell.toast("Đã lưu số kiểm kho."); await loadAll();
   }
 
@@ -1193,7 +1219,7 @@
     if (e.target.id === "bcFrom" || e.target.id === "bcTo") { BC.from = $("#bcFrom").value || BC.from; BC.to = $("#bcTo").value || BC.to; return paint(); }
     if (e.target.id === "stper") { S.per = +e.target.value; S.page = 0; store.set("per_stk", String(S.per)); return paint(); }
     if (form && (e.target.id === "fWh" || e.target.id === "fTo" || (form.at === "kiem" && (e.target.id === "fDay" || e.target.name === "fEnd")))) { readForm(); paint(); if (form.at === "kiem") loadSince(); return; }
-    if (e.target.id === "kWh" || e.target.id === "kDay" || e.target.name === "kEnd" || e.target.name === "kRet") { readKiem(); if (e.target.id === "kWh") kiem.rows = null; return paint(); }
+    if (e.target.id === "kWh" || e.target.id === "kDay" || e.target.name === "kEnd" || e.target.name === "kRet" || e.target.name === "kMode") { readKiem(); if (e.target.id === "kWh" || e.target.name === "kMode") { kiem.rows = null; kiem.msg = ""; } return paint(); }
     if (e.target.id === "kFile" && e.target.files[0]) { loadKnown().then(() => parseCount(e.target.files[0])); return; }
     const mp = e.target.closest("[data-mappos]"); if (mp) return mapPos(mp.dataset.mappos, mp.value);
   });
