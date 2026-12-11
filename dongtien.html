@@ -515,6 +515,42 @@
     }
     return null;
   }
+  // Sổ thu chi do chính web xuất ra (sheet "So thu chi"), có thể đã sửa: Ngày | Loại | Hạng mục | Quỹ / TK | Quỹ đến | Diễn giải | Tiền tệ | Tỷ giá |
+  // Thu (Số tiền, Quy đổi) | Chi (…) | Chuyển quỹ (…) | [Quỹ đến nhận | Tiền tệ nhận] | Dự án | Team | Kênh.
+  // Dùng để điều chỉnh: thay toàn bộ giao dịch của các quỹ nguồn có trong file, trong khoảng ngày của file.
+  function parseWebBook(wb) {
+    for (const n of wb.SheetNames) {
+      const a = XLSX.utils.sheet_to_json(wb.Sheets[n], { header: 1, raw: true, defval: null });
+      const hi = a.slice(0, 12).findIndex((r) => r && r.some((c) => normH(c) === "quỹ / tk") && r.some((c) => normH(c) === "quy đổi") && r.some((c) => normH(c) === "tiền tệ"));
+      if (hi < 0) continue;
+      const H = a[hi].map(normH), H0 = (a[hi - 1] || []).map(normH), col = (t) => H.indexOf(t);
+      const grp = (t) => { const j = H0.indexOf(t); return j < 0 ? [-1, -1] : [j, j + 1]; };
+      const C = { d: col("ngày"), k: col("loại"), c: col("hạng mục"), f: col("quỹ / tk"), t: col("quỹ đến"), n: col("diễn giải"), cur: col("tiền tệ"), r: col("tỷ giá"),
+        thu: grp("thu"), chi: grp("chi"), ch: grp("chuyển quỹ"), at: col("quỹ đến nhận"), p: col("dự án"), tm: col("team"), kn: col("kênh") };
+      if (C.thu[0] < 0 || C.chi[0] < 0 || C.ch[0] < 0) continue;
+      // Khoảng ngày ở dòng tiêu đề: "Từ ngày 01/11/2026 đến ngày 11/12/2026 …"
+      let from = null, to = null;
+      for (const r of a.slice(0, hi)) { const m = String((r || [])[0] || "").match(/từ ngày (\d{1,2})\/(\d{1,2})\/(\d{4}) đến ngày (\d{1,2})\/(\d{1,2})\/(\d{4})/i); if (m) { from = `${m[3]}-${pad(+m[2])}-${pad(+m[1])}`; to = `${m[6]}-${pad(+m[5])}-${pad(+m[4])}`; break; } }
+      const val = (r, j) => j < 0 || r[j] == null || r[j] === "" ? null : typeof r[j] === "number" ? r[j] : num(r[j]);
+      const out = [], skip = []; let fixed = 0;
+      a.slice(hi + 1).forEach((r) => {
+        if (!r) return; const kt = normH(r[C.k]); if (!kt) return;
+        const k = kt === "thu" ? "thu" : kt === "chi" ? "chi" : kt.startsWith("chuyển") ? "chuyen" : null;
+        let d = xlDate(r[C.d]); if (d && typeof d === "object") { fixed++; d = d.d; }
+        const g = k ? C[k === "chuyen" ? "ch" : k] : [-1, -1], amt = val(r, g[0]), v = val(r, g[1]);
+        const fnm = String(r[C.f] == null ? "" : r[C.f]).trim(), tnm = C.t >= 0 ? String(r[C.t] == null ? "" : r[C.t]).trim() : "";
+        const why = !k ? `loại “${esc(r[C.k])}”` : !d ? "ngày không đọc được" : !fnm ? "thiếu quỹ" : !isFinite(v) || !v ? "thiếu số quy đổi VNĐ" : k === "chuyen" && !tnm ? "chuyển quỹ thiếu quỹ đến" : "";
+        if (why) { skip.push(why); return; }
+        const cur = String(r[C.cur] || "VND").trim() || "VND", rt = val(r, C.r), at = k === "chuyen" ? val(r, C.at) : null;
+        const chName = C.kn >= 0 && r[C.kn] ? String(r[C.kn]).trim() : "", chx = chName ? (CAT.channels.find((x) => normH(x.name) === normH(chName)) || {}).id || chanId(chName) : null;
+        out.push({ d, k, c: String(r[C.c] || "").trim(), f: fnm, t: k === "chuyen" ? tnm : "", n: String(r[C.n] == null ? "" : r[C.n]).trim().slice(0, 500),
+          cur, a: isFinite(amt) && amt != null ? Math.abs(amt) : null, r: isFinite(rt) && rt > 0 ? rt : 1, v: Math.abs(v), at: isFinite(at) && at != null ? Math.abs(at) : null, ch: chx });
+      });
+      const days = out.map((x) => x.d).sort();
+      return { sheet: n, out, skip, fixed, from: from || days[0], to: to || days[days.length - 1] };
+    }
+    return null;
+  }
   function parseBook(file) {
     if (typeof XLSX === "undefined") { L.imp = { msg: "Không tải được thư viện đọc Excel. Tải lại trang rồi thử lại.", cls: "neg" }; return paint(); }
     L.imp = { busy: true, msg: "Đang đọc file…" }; paint();
@@ -522,6 +558,11 @@
     rd.onload = (e) => {
       try {
         const wb = XLSX.read(new Uint8Array(e.target.result), { type: "array" });
+        const wbk = parseWebBook(wb);
+        if (wbk) {
+          if (!wbk.out.length) { L.imp = { msg: "Sheet " + esc(wbk.sheet) + " (sổ thu chi tải từ web) không có dòng thu chi nào đọc được.", cls: "neg" }; return paint(); }
+          return finishAdj(file, wbk);
+        }
         const ms = parseMisa(wb);
         if (ms) {
           if (!ms.out.length) { L.imp = { msg: "Sheet " + esc(ms.sheet) + " (sổ MISA) không có dòng thu chi nào đọc được.", cls: "neg" }; return paint(); }
@@ -585,12 +626,62 @@
         L.imp = { file: file.name, sheet, rows: out, skip, fixed, from: days[0], to: days[days.length - 1], by, newFunds: [...used].filter((x) => !known.has(x)), opens, openDay: openDay || m0, useOpen: !!opens, replace: true, misa, retire, doRetire: retire.length > 0, busy: false, msg: "", cls: "" };
         paint();
   }
+  // Điều chỉnh theo sổ tải từ web: so số hiện có của các quỹ nguồn trong khoảng ngày với số trong file.
+  async function finishAdj(file, w) {
+    const names = [...new Set(w.out.map((x) => x.f))], funds = names.map((nm) => FUNDS.find((f) => f.name === nm)), miss = names.filter((nm, i) => !funds[i]);
+    L.imp = { busy: true, msg: "Đang lấy số hiện có trên web để so…" }; paint();
+    const ids = funds.filter(Boolean).map((f) => f.id), old = [];
+    try {
+      if (ids.length) for (let pg = 0; ; pg++) {
+        const { data, error } = await sb.from("cash_txns").select("*").in("fund_id", ids).gte("day", w.from).lte("day", w.to).order("id").range(pg * 1000, pg * 1000 + 999);
+        if (error) throw error; old.push(...(data || [])); if (!data || data.length < 1000) break;
+      }
+    } catch (x) { L.imp = { msg: "Chưa lấy được số hiện có: " + esc(x.message || x), cls: "neg" }; return paint(); }
+    // Giữ "số tiền quỹ nhận" đã nhập trên web nếu file không có cột này (khớp theo ngày + quỹ đến + diễn giải).
+    const keep = new Map(); old.forEach((r) => { if (r.kind === "chuyen" && r.amount_to != null) keep.set([r.day, (byId(FUNDS, r.fund_to) || {}).name, r.note].join("|"), +r.amount_to); });
+    let kept = 0; w.out.forEach((x) => { if (x.k === "chuyen" && x.at == null) { const v = keep.get([x.d, x.t, x.n].join("|")); if (v != null) { x.at = v; kept++; } } });
+    const sum = (rows, g) => { const o = { n: 0, thu: 0, chi: 0, chuyen: 0 }; rows.forEach((r) => { const [k, v] = g(r); o.n++; o[k] += v; }); return o; };
+    const known = new Set(FUNDS.map((x) => x.name));
+    L.imp = { file: file.name, sheet: w.sheet, adj: true, rows: w.out, skip: w.skip, fixed: w.fixed, from: w.from, to: w.to, funds: names, miss, oldIds: old.map((r) => r.id), kept,
+      cmp: { old: sum(old, (r) => [r.kind, +r.vnd]), neu: sum(w.out, (x) => [x.k, x.v]) }, newFunds: [...new Set(w.out.map((x) => x.t).filter(Boolean))].filter((x) => !known.has(x)), busy: false, msg: "", cls: "" };
+    paint();
+  }
+  function vAdj(m) {
+    const o = m.cmp.old, n = m.cmp.neu, row = (l, a, b, money) => { const d = b - a; return `<tr><td class="l">${l}</td><td>${money ? M(a) : N(a)}</td><td>${money ? M(b) : N(b)}</td><td>${Math.abs(d) < 1 ? '<span class="muted">không đổi</span>' : `<b>${d > 0 ? "+" : "−"}${money ? M(Math.abs(d)) : N(Math.abs(d))}</b>`}</td></tr>`; };
+    return `<div class="msg muted" style="margin-top:12px">File <b>${esc(m.file)}</b> là sổ thu chi tải từ web. Web sẽ <b>thay toàn bộ giao dịch</b> của ${m.funds.map((x) => `<b>${esc(x)}</b>`).join(", ")} (quỹ nguồn) từ <b>${fmtD(m.from)}</b> đến <b>${fmtD(m.to)}</b> bằng số trong file: thu, chi, chuyển quỹ, quỹ đến, số tiền, tỷ giá đúng như file.
+        Tiền chuyển <b>vào</b> các quỹ này từ quỹ khác không đổi.${m.kept ? ` Giữ <b>${N(m.kept)}</b> số tiền “quỹ nhận được” đã nhập trên web.` : ""}
+        ${m.skip.length ? ` Bỏ qua <b>${N(m.skip.length)}</b> dòng: ${[...new Set(m.skip)].slice(0, 4).join("; ")}.` : ""}
+        ${m.newFunds.length ? ` Sẽ tạo thêm quỹ mới: ${m.newFunds.map(esc).join(", ")}.` : ""}</div>
+      ${m.miss.length ? `<div class="msg warn">Chưa có quỹ ${m.miss.map((x) => `<b>${esc(x)}</b>`).join(", ")} trên web: web sẽ tạo quỹ mới. Nếu là tên gõ khác (VD thiếu dấu), sửa tên trong file cho giống tab Quỹ / tài khoản rồi tải lại.</div>` : ""}
+      <div class="tw" style="margin-top:8px"><table><thead><tr><th class="l">So sánh (VNĐ)</th><th>Đang có trên web</th><th>Theo file</th><th>Chênh lệch</th></tr></thead><tbody>
+        ${row("Số giao dịch", o.n, n.n)}${row("Thu", o.thu, n.thu, 1)}${row("Chi", o.chi, n.chi, 1)}${row("Chuyển quỹ đi", o.chuyen, n.chuyen, 1)}</tbody></table></div>
+      <div class="formrow"><button type="button" class="btn sm" id="impSave" ${m.busy ? "disabled" : ""}>${m.busy ? "Đang lưu…" : `Thay ${N(o.n)} giao dịch bằng ${N(n.n)} dòng trong file`}</button><button type="button" class="btn ghost sm" id="impCancel" ${m.busy ? "disabled" : ""}>Huỷ</button></div>`;
+  }
+  async function saveAdj() {
+    const m = L.imp; m.busy = true; m.msg = ""; m.cls = ""; paint();
+    const tag = `${m.file} (điều chỉnh ${new Date().toLocaleString("vi-VN")})`;
+    try {
+      // Thêm dòng mới trước, xoá dòng cũ sau: lỗi giữa chừng thì số cũ vẫn còn.
+      m.prog = `Đang lưu ${N(m.rows.length)} dòng theo file…`; paint();
+      const hasAt = m.rows.some((x) => x.at != null);
+      let r = await sb.rpc("cash_import", { p_batch: tag, p_rows: m.rows, p_by: WHO }); if (r.error) throw r.error;
+      if ((r.data || 0) < m.rows.length) { await sb.from("cash_txns").delete().eq("batch", tag); throw new Error(`chỉ lưu được ${N(r.data || 0)} / ${N(m.rows.length)} dòng (thiếu quỹ đến?), đã huỷ, số cũ giữ nguyên`); }
+      if (hasAt) { const c = await sb.from("cash_txns").select("id,amount_to").eq("batch", tag).limit(1); if (c.data && c.data[0] && !("amount_to" in c.data[0])) Shell.toast("Chưa lưu được số tiền quỹ nhận: admin chạy file SQL 20261212020000_cash_transfer_to.sql.", { err: 1 }); }
+      for (let i = 0; i < m.oldIds.length; i += 300) {
+        m.prog = `Đang xoá số cũ ${N(Math.min(i + 300, m.oldIds.length))} / ${N(m.oldIds.length)}…`; paint();
+        const d = await sb.from("cash_txns").delete().in("id", m.oldIds.slice(i, i + 300)); if (d.error) throw d.error;
+      }
+      Shell.toast(`Đã điều chỉnh theo file: ${N(m.rows.length)} giao dịch. Báo cáo đã tính lại.`);
+      L.imp = null; L.key = ""; await loadBase(); await loadSum(true); paint();
+    } catch (x) { m.busy = false; m.prog = ""; m.msg = "Chưa điều chỉnh xong: " + esc(x.message || String(x)) + "."; m.cls = "neg"; paint(); }
+  }
   function vImport() {
     const m = L.imp;
     const pick = `<div class="formrow"><label class="btn ghost sm" for="impFile" style="cursor:pointer">Chọn file Excel sổ thu chi</label><input type="file" id="impFile" accept=".xlsx,.xls" class="sr-only">
-      <span class="muted">Nhận 2 mẫu: sổ tiền gửi ngân hàng / sổ quỹ xuất từ MISA, hoặc sheet “Nhập liệu Thu - Chi” (Ngày, Loại, Hạng mục, Quỹ / TK, Quỹ đến, Số tiền VND…).</span></div>`;
+      <span class="muted">Nhận 3 mẫu: sổ tiền gửi ngân hàng / sổ quỹ xuất từ MISA; sheet “Nhập liệu Thu - Chi” (Ngày, Loại, Hạng mục, Quỹ / TK, Quỹ đến, Số tiền VND…); hoặc sổ thu chi tải từ web đã sửa (để điều chỉnh số của một quỹ).</span></div>`;
     let body = "";
-    if (m.rows) {
+    if (m.rows && m.adj) body = vAdj(m);
+    else if (m.rows) {
       const months = Object.keys(m.by).sort();
       body = `<div class="tw" style="margin-top:12px"><table><thead><tr><th class="l">Tháng</th><th>Số dòng</th><th>Thu</th><th>Chi</th><th>Chuyển quỹ</th></tr></thead><tbody>
         ${months.map((k) => { const x = m.by[k], [y, mo] = k.split("-"); return `<tr><td class="l">Tháng ${+mo}/${y}</td><td>${N(x.n)}</td><td>${M(x.thu)}</td><td>${M(x.chi)}</td><td>${M(x.chuyen)}</td></tr>`; }).join("")}</tbody></table></div>
@@ -610,6 +701,7 @@
   }
   async function saveImport() {
     const m = L.imp; if (!m || !m.rows || m.busy) return;
+    if (m.adj) return saveAdj();
     m.replace = !!($("#impRep") && $("#impRep").checked); m.useOpen = !!($("#impOpen") && $("#impOpen").checked); m.doRetire = !!($("#impRetire") && $("#impRetire").checked); if ($("#impDay")) m.openDay = $("#impDay").value || m.openDay;
     m.busy = true; m.msg = ""; m.cls = ""; paint();
     try {
