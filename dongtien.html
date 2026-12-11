@@ -378,7 +378,7 @@
         ${L.rows.map((r) => `<tr><td class="l">${fmtD(r.day)}</td><td class="l" style="white-space:normal"><span class="pill ${r.kind === "thu" ? "p-good" : r.kind === "chi" ? "p-bad" : "p-info"}">${KIND[r.kind]}</span> ${esc(r.cat)}</td>
           <td class="l">${esc(fundName(r.fund_id))}${r.fund_to ? ` <span aria-label="sang">→</span> ${esc(fundName(r.fund_to))}` : ""}</td><td class="l" style="white-space:normal;max-width:320px">${esc(r.note)}${r.batch ? `<div class="sub2">từ file ${esc(r.batch)}</div>` : ""}</td>
           <td><b>${r.kind === "chi" ? "−" : ""}${N(r.vnd)}</b>${r.currency && r.currency !== "VND" && r.amount != null ? `<div class="sub2">${qf.format(r.amount)} ${esc(r.currency)} × ${qf.format(r.rate)}</div>` : ""}</td>
-          ${CAN_WRITE ? `<td><button type="button" class="btn ghost sm" data-ldel="${r.id}">${L.arm === r.id ? "Bấm lần nữa để xoá" : "Xoá"}</button></td>` : ""}</tr>`).join("") || `<tr><td class="l muted" colspan="${cols}">Không có giao dịch khớp bộ lọc. <button type="button" class="lnk" id="lClear2">Xoá lọc</button></td></tr>`}</tbody></table></div>
+          ${CAN_WRITE ? `<td style="white-space:nowrap"><button type="button" class="btn ghost sm" data-ledit="${r.id}" aria-label="Sửa giao dịch ngày ${fmtD(r.day)}">Sửa</button> <button type="button" class="btn ghost sm" data-ldel="${r.id}">${L.arm === r.id ? "Bấm lần nữa để xoá" : "Xoá"}</button></td>` : ""}</tr>`).join("") || `<tr><td class="l muted" colspan="${cols}">Không có giao dịch khớp bộ lọc. <button type="button" class="lnk" id="lClear2">Xoá lọc</button></td></tr>`}</tbody></table></div>
         <div class="formrow" style="justify-content:space-between"><span class="muted">${L.rows.length ? `${N(L.page * LIM + 1)}–${N(L.page * LIM + L.rows.length)} / ` : ""}${N(L.total)} giao dịch</span><span><button type="button" class="btn ghost sm" id="lPrev" ${L.page ? "" : "disabled"}>Trang trước</button> <button type="button" class="btn ghost sm" id="lNext" ${(L.page + 1) * LIM < L.total ? "" : "disabled"}>Trang sau</button></span></div>`;
     return head("Sổ thu chi", "Mỗi giao dịch một dòng. Khi lọc theo phạm vi, sổ hiện giao dịch của các quỹ thuộc phạm vi đó.") + tools + (L.imp ? vImport() : "") + (L.add ? vAdd() : "") + `<div class="card">${body}</div>`;
   }
@@ -388,7 +388,8 @@
     $("#dlCat").innerHTML = cats.map((c) => `<option value="${esc(c)}">`).join("");
     const fo = (sel) => FUNDS.map((x) => `<option value="${esc(x.id)}" ${sel === x.id ? "selected" : ""}>${esc(x.name)}</option>`).join("");
     const vnd = (num(a.amount) || 0) * (num(a.rate) || 0);
-    return `<div class="card"><form id="addForm" class="stkform" novalidate><h2 style="margin:0 0 10px">Thêm giao dịch</h2>
+    return `<div class="card"><form id="addForm" class="stkform" novalidate><h2 style="margin:0 0 10px">${a.id ? "Sửa giao dịch" : "Thêm giao dịch"}</h2>
+      ${a.id && a.batch ? `<div class="msg warn">Dòng này lấy từ file <b>${esc(a.batch)}</b>. Nếu sau này tải lại file và chọn thay các dòng cũ của kỳ này, phần sửa ở đây sẽ bị thay bằng số trong file — nên sửa luôn trong file gốc.</div>` : ""}
       <div class="frow"><label>Ngày<input type="date" id="aDay" value="${esc(a.day)}" required></label>
         <label>Loại<select id="aKind">${Object.entries(KIND).map(([k, l]) => `<option value="${k}" ${a.kind === k ? "selected" : ""}>${l}</option>`).join("")}</select></label>
         <label class="grow">Hạng mục<input type="text" id="aCat" list="dlCat" value="${esc(a.cat)}" placeholder="Chọn hoặc gõ hạng mục"></label></div>
@@ -401,7 +402,7 @@
         <div><span class="muted">Quy ra VNĐ</span><div><b id="aVnd" aria-live="polite">${M(vnd)}</b></div></div></div>
       <div class="frow"><label class="grow">Diễn giải<input type="text" id="aNote" value="${esc(a.note)}" maxlength="300" placeholder="VD: J&T đối soát 05/11"></label></div>
       <div class="msg ${a.msgCls || ""}" role="status">${a.msg || ""}</div>
-      <div class="formrow"><button type="submit" class="btn sm" id="aSave">Lưu giao dịch</button><button type="button" class="btn ghost sm" id="aCancel">Huỷ</button></div></form></div>`;
+      <div class="formrow"><button type="submit" class="btn sm" id="aSave">${a.id ? "Lưu thay đổi" : "Lưu giao dịch"}</button><button type="button" class="btn ghost sm" id="aCancel">Huỷ</button></div></form></div>`;
   }
   const num = (s) => { const t = String(s == null ? "" : s).trim().replace(/\s/g, ""); if (!t) return NaN; const c = t.replace(/\.(?=\d{3}(\D|$))/g, "").replace(",", "."); return +c; };
   function readAdd() {
@@ -422,6 +423,9 @@
     if (bad) { a.msg = bad; a.msgCls = "neg"; return paint(); }
     a.msg = "Đang lưu…"; a.msgCls = ""; paint();
     const row = { day: a.day, kind: a.kind, cat: a.cat.trim(), fund_id: a.fund, fund_to: a.kind === "chuyen" ? a.to : null, note: a.note.trim(), currency: a.cur, amount: amt, rate, vnd: Math.round(amt * rate * 100) / 100, channel_id: a.ch || null, created_by_name: WHO };
+    if (a.id) { delete row.created_by_name; if (a.o && a.o.amount === a.amount && a.o.rate === a.rate && a.o.cur === a.cur) row.vnd = a.o.vnd; const { data, error } = await sb.from("cash_txns").update(row).eq("id", a.id).select("id");
+      if (error || !(data || []).length) { a.msg = "Chưa lưu được: " + esc(error ? error.message : "không tìm thấy giao dịch (có thể đã bị xoá) hoặc cậu chưa có quyền sửa."); a.msgCls = "neg"; return paint(); }
+      Shell.toast("Đã sửa giao dịch. Báo cáo đã tính lại."); L.add = null; L.key = ""; await loadSum(true); return paint(); }
     const { error } = await sb.from("cash_txns").insert(row);
     if (error) { a.msg = "Chưa lưu được: " + esc(error.message); a.msgCls = "neg"; return paint(); }
     Shell.toast("Đã lưu giao dịch. Báo cáo đã tính lại.");
@@ -683,8 +687,16 @@
       L.fopen = true; L.fcol = k; paint(); const c = document.getElementById({ day: "lD1", cat: "lKind", fund: "lFund", note: "lNote", amt: "lMin" }[k]); if (c) c.focus(); return; }
     if (e.target.closest("#cfReset")) { SC.p = SC.t = SC.ch = null; return scopeChanged(); }
     const by = e.target.closest("[data-by]"); if (by) { F.by = by.dataset.by; store.set("cf_by", F.by); return paint(); }
-    if (e.target.closest("#lAdd")) { L.add = L.add ? null : { day: today, kind: "chi", cat: "", fund: "", to: "", ch: "", cur: "VND", amount: "", rate: "1", note: "" }; L.imp = null; return paint(); }
+    if (e.target.closest("#lAdd")) { L.add = L.add && !L.add.id ? null : { day: today, kind: "chi", cat: "", fund: "", to: "", ch: "", cur: "VND", amount: "", rate: "1", note: "" }; L.imp = null; return paint(); }
     if (e.target.closest("#aCancel")) { L.add = null; return paint(); }
+    const le = e.target.closest("[data-ledit]"); if (le) {
+      const r = (L.rows || []).find((x) => x.id === +le.dataset.ledit); if (!r) return;
+      const cur = r.currency || "VND", amt = r.amount != null ? r.amount : cur === "VND" ? r.vnd : r.vnd / (r.rate || 1);
+      const f6 = new Intl.NumberFormat("vi-VN", { maximumFractionDigits: 6 });
+      L.add = { id: r.id, batch: r.batch || "", day: r.day, kind: r.kind, cat: r.cat || "", fund: r.fund_id, to: r.fund_to || "", ch: r.channel_id || "", cur, amount: f6.format(amt), rate: cur === "VND" ? "1" : f6.format(r.rate || 1), note: r.note || "" };
+      L.add.o = { amount: L.add.amount, rate: L.add.rate, cur, vnd: +r.vnd };  // giữ số VNĐ gốc nếu không đổi số tiền / tỷ giá
+      L.imp = null; paint(); const f = $("#addForm"); if (f) { f.scrollIntoView({ block: "nearest" }); $("#aDay").focus(); } return;
+    }
     if (e.target.closest("#lImp")) { L.imp = L.imp ? null : { msg: "" }; L.add = null; return paint(); }
     if (e.target.closest("#impCancel")) { L.imp = null; return paint(); }
     if (e.target.closest("#impSave")) return saveImport();
