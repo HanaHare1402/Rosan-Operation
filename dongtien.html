@@ -465,6 +465,9 @@
         const by = {}; out.forEach((x) => { const m = x.d.slice(0, 7); by[m] = by[m] || { thu: 0, chi: 0, chuyen: 0, n: 0 }; by[m][x.k] += x.v; by[m].n++; });
         const m0 = days[0].slice(0, 7) + "-01";
         // Quỹ cũ không có trong file nhưng đang có số dư đầu: nếu giữ, tồn quỹ bị cộng hai lần (VD “Readora Books” cũ và “readora.book” trong MISA).
+        // Sổ MISA ghi số dư đầu của tài khoản ngoại tệ bằng nguyên tệ (VD 14.904 USD), còn lại là VNĐ. Quỹ đã đặt ngoại tệ
+        // với đúng số nguyên tệ đó thì giữ tiền tệ, tỷ giá; các quỹ khác lấy VNĐ.
+        if (misa && opens) opens = opens.map((o) => { const f = FUNDS.find((x) => x.name === o.name); return f && f.currency && f.currency !== "VND" && f.open_amount != null && Math.abs(+f.open_amount - o.a) <= 1 ? { ...o, cur: f.currency, r: +f.rate || 1 } : o; });
         const retire = misa ? FUNDS.filter((f) => f.active && !used.has(f.name) && f.open_amount != null && +f.open_amount !== 0).map((f) => ({ id: f.id, name: f.name })) : [];
         L.imp = { file: file.name, sheet, rows: out, skip, fixed, from: days[0], to: days[days.length - 1], by, newFunds: [...used].filter((x) => !known.has(x)), opens, openDay: openDay || m0, useOpen: !!opens, replace: true, misa, retire, doRetire: retire.length > 0, busy: false, msg: "", cls: "" };
         paint();
