@@ -10,7 +10,7 @@
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Be+Vietnam+Pro:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap">
 <link rel="icon" type="image/png" href="img/favicon.png">
-<link rel="stylesheet" href="css/app.css?v=20261211f">
+<link rel="stylesheet" href="css/app.css?v=20261212a">
 </head>
 <body>
 <div class="app">
@@ -25,10 +25,10 @@
   </main>
 </div>
 <script defer src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
-<script src="config.js?v=20261211f"></script>
+<script src="config.js?v=20261212a"></script>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.109.0/dist/umd/supabase.js"></script>
-<script src="js/auth.js?v=20261211f"></script>
-<script src="js/shell.js?v=20261211f"></script>
+<script src="js/auth.js?v=20261212a"></script>
+<script src="js/shell.js?v=20261212a"></script>
 <script>
 (async function () {
   const ME = await Auth.requireAuth();
@@ -331,39 +331,55 @@
   }
 
   // ---------- sổ thu chi ----------
-  const L = { q: "", kind: "", fund: "", page: 0, rows: null, total: 0, key: "", err: "", add: null, imp: null, arm: null };
+  const L = { q: "", kind: "", fund: "", f: { d1: "", d2: "", cat: "", note: "", min: "", max: "" }, fopen: false, page: 0, rows: null, total: 0, key: "", err: "", add: null, imp: null, arm: null };
   const LIM = 100;
   async function loadLedger(force) {
     if (dbErr) return;
-    const [f, t] = range(), key = [f, t, L.q, L.kind, L.fund, L.page, scopeAll() ? "" : JSON.stringify([...(SC.p || []), "|", ...(SC.t || []), "|", ...(SC.ch || []), SC.shared])].join("§");
-    if (!force && key === L.key) return; L.key = key; L.rows = null; L.err = ""; paint();
+    const [f, t] = range(), key = [f, t, L.q, L.kind, L.fund, JSON.stringify(L.f), L.page, scopeAll() ? "" : JSON.stringify([...(SC.p || []), "|", ...(SC.t || []), "|", ...(SC.ch || []), SC.shared])].join("§");
+    if (!force && key === L.key) return; L.key = key; L.err = ""; if (!L.rows || !L.rows.length && !L.total) { L.rows = null; paint(); }   // đang có bảng thì giữ nguyên tới khi có số mới (giữ ô lọc đang gõ)
     let q = sb.from("cash_txns").select("*", { count: "exact" }).gte("day", f).lte("day", t);
     if (L.kind) q = q.eq("kind", L.kind);
     if (L.fund) q = q.or(`fund_id.eq.${L.fund},fund_to.eq.${L.fund}`);
     else if (!scopeAll()) { const ids = FUNDS.filter(fundIn).map((x) => x.id); if (!ids.length) { L.rows = []; L.total = 0; return paint(); } q = q.in("fund_id", ids); }
     if (L.q) { const s = L.q.replace(/[%,()]/g, " ").trim(); if (s) q = q.or(`note.ilike.%${s}%,cat.ilike.%${s}%`); }
+    // Lọc theo cột
+    const lf = L.f, like = (v) => "%" + v.replace(/[%_\\]/g, " ").trim() + "%";
+    if (lf.d1) q = q.gte("day", lf.d1); if (lf.d2) q = q.lte("day", lf.d2);
+    if (lf.cat.trim()) q = q.ilike("cat", like(lf.cat)); if (lf.note.trim()) q = q.ilike("note", like(lf.note));
+    const mn = num(lf.min), mx = num(lf.max); if (mn >= 0) q = q.gte("vnd", mn); if (mx >= 0) q = q.lte("vnd", mx);
     const { data, error, count } = await q.order("day", { ascending: false }).order("id", { ascending: false }).range(L.page * LIM, L.page * LIM + LIM - 1);
     if (key !== L.key) return;
     if (error) { L.err = error.message; L.rows = []; } else { L.rows = data || []; L.total = count || 0; }
     paint();
   }
+  const lFiltered = () => !!(L.kind || L.fund || Object.values(L.f).some((v) => String(v).trim()));
   const fundName = (id) => (byId(FUNDS, id) || { name: "?" }).name;
   function vLedger() {
     loadLedger();
     const fopts = FUNDS.map((x) => `<option value="${esc(x.id)}" ${L.fund === x.id ? "selected" : ""}>${esc(x.name)}</option>`).join("");
-    const tools = `<div class="stkbar"><label class="sr-only" for="lKind">Loại</label><select id="lKind"><option value="">Mọi loại</option>${Object.entries(KIND).map(([k, l]) => `<option value="${k}" ${L.kind === k ? "selected" : ""}>${l}</option>`).join("")}</select>
-      <label class="sr-only" for="lFund">Quỹ</label><select id="lFund"><option value="">Mọi quỹ</option>${fopts}</select>
-      <input type="search" id="lq" placeholder="Tìm diễn giải hoặc hạng mục" value="${esc(L.q)}" aria-label="Tìm diễn giải hoặc hạng mục" style="width:260px;max-width:100%">
+    const tools = `<div class="stkbar"><input type="search" id="lq" placeholder="Tìm diễn giải hoặc hạng mục" value="${esc(L.q)}" aria-label="Tìm diễn giải hoặc hạng mục" style="width:260px;max-width:100%">
+      ${lFiltered() ? '<button type="button" class="btn ghost sm" id="lClear">Xoá lọc cột</button>' : ""}
       <span class="grow"></span>${CAN_WRITE ? `<button type="button" class="btn ghost sm" id="lImp" aria-expanded="${!!L.imp}">Tải sổ thu chi (Excel)</button><button type="button" class="btn sm" id="lAdd" aria-expanded="${!!L.add}">+ Thêm giao dịch</button>` : ""}</div>`;
+    // Lọc theo từng cột: bấm phễu ở tiêu đề cột (hiện khi rê chuột) để mở hàng lọc.
+    const fshow = L.fopen || lFiltered(), [rf, rt] = range();
+    const on = { day: L.f.d1 || L.f.d2, cat: L.kind || L.f.cat, fund: L.fund, note: L.f.note, amt: L.f.min || L.f.max };
+    const fb = (k, label) => `<button type="button" class="colflt${on[k] ? " on" : ""}" data-lfo="${k}" aria-expanded="${fshow}" aria-label="Lọc cột ${label}${on[k] ? " (đang lọc)" : ""}" title="Lọc cột ${label}">${Shell.icon("filter")}</button>`;
+    const frow = !fshow ? "" : `<tr class="frow"><th class="l"><div class="lfpair"><input type="date" id="lD1" value="${esc(L.f.d1)}" min="${rf}" max="${rt}" aria-label="Từ ngày"><input type="date" id="lD2" value="${esc(L.f.d2)}" min="${rf}" max="${rt}" aria-label="Đến ngày"></div></th>
+      <th class="l"><div class="lfpair"><select id="lKind" aria-label="Lọc loại"><option value="">Mọi loại</option>${Object.entries(KIND).map(([k, l]) => `<option value="${k}" ${L.kind === k ? "selected" : ""}>${l}</option>`).join("")}</select><input type="text" id="lCat" value="${esc(L.f.cat)}" placeholder="Hạng mục chứa…" aria-label="Lọc hạng mục"></div></th>
+      <th class="l"><select id="lFund" aria-label="Lọc quỹ"><option value="">Mọi quỹ</option>${FUNDS.map((x) => `<option value="${esc(x.id)}" ${L.fund === x.id ? "selected" : ""}>${esc(x.name)}</option>`).join("")}</select></th>
+      <th class="l"><input type="text" id="lNote" value="${esc(L.f.note)}" placeholder="Diễn giải chứa…" aria-label="Lọc diễn giải"></th>
+      <th><div class="lfpair"><input type="text" inputmode="decimal" id="lMin" value="${esc(L.f.min)}" placeholder="Từ" aria-label="Số tiền từ (VNĐ)"><input type="text" inputmode="decimal" id="lMax" value="${esc(L.f.max)}" placeholder="Đến" aria-label="Số tiền đến (VNĐ)"></div></th>${CAN_WRITE ? "<th></th>" : ""}</tr>`;
+    const thead = `<thead><tr><th class="l">Ngày${fb("day", "ngày")}</th><th class="l">Loại · hạng mục${fb("cat", "loại, hạng mục")}</th><th class="l">Quỹ${fb("fund", "quỹ")}</th><th class="l">Diễn giải${fb("note", "diễn giải")}</th><th>Số tiền (VNĐ)${fb("amt", "số tiền")}</th>${CAN_WRITE ? '<th><span class="sr-only">Thao tác</span></th>' : ""}</tr>${frow}</thead>`;
+    const cols = CAN_WRITE ? 6 : 5;
     const body = L.rows == null ? `<p class="muted" role="status">Đang tải sổ…</p><div class="skel" style="height:120px"></div>`
       : L.err ? `<div class="msg neg">Chưa tải được sổ: ${esc(L.err)}</div>`
-      : !L.rows.length ? Shell.empty("inbox", "Không có giao dịch", "Kỳ / bộ lọc đang chọn chưa có giao dịch nào.", "")
-      : `<div class="tw"><table><thead><tr><th class="l">Ngày</th><th class="l">Loại · hạng mục</th><th class="l">Quỹ</th><th class="l">Diễn giải</th><th>Số tiền (VNĐ)</th>${CAN_WRITE ? '<th><span class="sr-only">Thao tác</span></th>' : ""}</tr></thead><tbody>
+      : !L.rows.length && !fshow && !L.q ? Shell.empty("inbox", "Không có giao dịch", "Kỳ đang chọn chưa có giao dịch nào.", "")
+      : `<div class="tw"><table class="fltab">${thead}<tbody>
         ${L.rows.map((r) => `<tr><td class="l">${fmtD(r.day)}</td><td class="l" style="white-space:normal"><span class="pill ${r.kind === "thu" ? "p-good" : r.kind === "chi" ? "p-bad" : "p-info"}">${KIND[r.kind]}</span> ${esc(r.cat)}</td>
           <td class="l">${esc(fundName(r.fund_id))}${r.fund_to ? ` <span aria-label="sang">→</span> ${esc(fundName(r.fund_to))}` : ""}</td><td class="l" style="white-space:normal;max-width:320px">${esc(r.note)}${r.batch ? `<div class="sub2">từ file ${esc(r.batch)}</div>` : ""}</td>
           <td><b>${r.kind === "chi" ? "−" : ""}${N(r.vnd)}</b>${r.currency && r.currency !== "VND" && r.amount != null ? `<div class="sub2">${qf.format(r.amount)} ${esc(r.currency)} × ${qf.format(r.rate)}</div>` : ""}</td>
-          ${CAN_WRITE ? `<td><button type="button" class="btn ghost sm" data-ldel="${r.id}">${L.arm === r.id ? "Bấm lần nữa để xoá" : "Xoá"}</button></td>` : ""}</tr>`).join("")}</tbody></table></div>
-        <div class="formrow" style="justify-content:space-between"><span class="muted">${N(L.page * LIM + 1)}–${N(L.page * LIM + L.rows.length)} / ${N(L.total)} giao dịch</span><span><button type="button" class="btn ghost sm" id="lPrev" ${L.page ? "" : "disabled"}>Trang trước</button> <button type="button" class="btn ghost sm" id="lNext" ${(L.page + 1) * LIM < L.total ? "" : "disabled"}>Trang sau</button></span></div>`;
+          ${CAN_WRITE ? `<td><button type="button" class="btn ghost sm" data-ldel="${r.id}">${L.arm === r.id ? "Bấm lần nữa để xoá" : "Xoá"}</button></td>` : ""}</tr>`).join("") || `<tr><td class="l muted" colspan="${cols}">Không có giao dịch khớp bộ lọc. <button type="button" class="lnk" id="lClear2">Xoá lọc</button></td></tr>`}</tbody></table></div>
+        <div class="formrow" style="justify-content:space-between"><span class="muted">${L.rows.length ? `${N(L.page * LIM + 1)}–${N(L.page * LIM + L.rows.length)} / ` : ""}${N(L.total)} giao dịch</span><span><button type="button" class="btn ghost sm" id="lPrev" ${L.page ? "" : "disabled"}>Trang trước</button> <button type="button" class="btn ghost sm" id="lNext" ${(L.page + 1) * LIM < L.total ? "" : "disabled"}>Trang sau</button></span></div>`;
     return head("Sổ thu chi", "Mỗi giao dịch một dòng. Khi lọc theo phạm vi, sổ hiện giao dịch của các quỹ thuộc phạm vi đó.") + tools + (L.imp ? vImport() : "") + (L.add ? vAdd() : "") + `<div class="card">${body}</div>`;
   }
   function vAdd() {
@@ -661,6 +677,10 @@
     const t = e.target.closest("[data-tab]"); if (t) return setTab(t.dataset.tab);
     if (e.target.closest("#reload, #reload2")) { await loadBase(); L.key = ""; await loadSum(true); return paint(); }
     if (e.target.closest("#cfXlsx")) return exportXlsx();
+    if (e.target.closest("#lClear") || e.target.closest("#lClear2")) { L.kind = L.fund = ""; L.f = { d1: "", d2: "", cat: "", note: "", min: "", max: "" }; L.fopen = false; L.page = 0; return loadLedger(); }
+    const lfo = e.target.closest("[data-lfo]"); if (lfo) { const k = lfo.dataset.lfo, shown = L.fopen || lFiltered();
+      if (shown && !lFiltered() && L.fcol === k) { L.fopen = false; L.fcol = ""; paint(); const b = document.querySelector(`[data-lfo="${k}"]`); if (b) b.focus(); return; }
+      L.fopen = true; L.fcol = k; paint(); const c = document.getElementById({ day: "lD1", cat: "lKind", fund: "lFund", note: "lNote", amt: "lMin" }[k]); if (c) c.focus(); return; }
     if (e.target.closest("#cfReset")) { SC.p = SC.t = SC.ch = null; return scopeChanged(); }
     const by = e.target.closest("[data-by]"); if (by) { F.by = by.dataset.by; store.set("cf_by", F.by); return paint(); }
     if (e.target.closest("#lAdd")) { L.add = L.add ? null : { day: today, kind: "chi", cat: "", fund: "", to: "", ch: "", cur: "VND", amount: "", rate: "1", note: "" }; L.imp = null; return paint(); }
@@ -690,6 +710,7 @@
     if (e.target.dataset.scall) { const k = e.target.dataset.scall; SC[k] = e.target.checked ? null : new Set(); return scopeChanged(); }
     if (e.target.dataset.sc) { const k = e.target.dataset.sc, all = DIM[k][1]().map((x) => x.id); const s = SC[k] ? new Set(SC[k]) : new Set(all); e.target.checked ? s.add(e.target.value) : s.delete(e.target.value); SC[k] = s.size === all.length ? null : s; return scopeChanged(); }
     if (id === "cfShared") { SC.shared = e.target.checked; return scopeChanged(); }
+    if (id === "lD1" || id === "lD2") { L.f[id === "lD1" ? "d1" : "d2"] = e.target.value; L.page = 0; return loadLedger(); }
     if (id === "lKind") { L.kind = e.target.value; L.page = 0; return loadLedger(); }
     if (id === "lFund") { L.fund = e.target.value; L.page = 0; return loadLedger(); }
     if (id === "impFile" && e.target.files[0]) return parseBook(e.target.files[0]);
@@ -699,6 +720,8 @@
   let qT = null;
   document.addEventListener("input", (e) => {
     if (e.target.id === "aAmt" || e.target.id === "aRate") { readAdd(); const o = $("#aVnd"); if (o) o.textContent = M((num(L.add.amount) || 0) * (num(L.add.rate) || 0)); return; }
+    const lfk = { lCat: "cat", lNote: "note", lMin: "min", lMax: "max" }[e.target.id];
+    if (lfk) { clearTimeout(qT); const v = e.target.value; qT = setTimeout(() => { L.f[lfk] = v; L.page = 0; loadLedger(); }, 400); return; }
     if (e.target.id === "lq") { clearTimeout(qT); const v = e.target.value; qT = setTimeout(() => { L.q = v; L.page = 0; loadLedger(); }, 350); }
   });
   document.addEventListener("submit", (e) => { e.preventDefault(); if (e.target.id === "addForm") saveAdd(); if (e.target.id === "fundForm") saveFund(); });

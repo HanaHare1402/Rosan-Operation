@@ -1378,3 +1378,9 @@ table.cftab tr.grp td{background:var(--panel-2);border-top:1px solid var(--line-
 @media (max-width:600px){.cfbar{position:relative}details.cfsel{position:static}.cfbar .msel-pop{left:0;right:0;max-width:none}}
 .tw{position:relative}
 @media (max-width:600px){.cfk .kpi .v{font-size:16px;white-space:normal;overflow-wrap:anywhere}}
+table.fltab th{position:relative}
+table.fltab th:hover>.colflt{opacity:1}
+table.fltab thead tr:first-child th{padding-right:44px}
+table.fltab tr.frow th{padding:6px 8px;text-transform:none;letter-spacing:0;font-weight:400;vertical-align:top}
+table.fltab tr.frow input,table.fltab tr.frow select{width:100%;min-width:0;min-height:32px;font-size:12.5px}
+.lfpair{display:flex;flex-direction:column;gap:4px;min-width:120px}
