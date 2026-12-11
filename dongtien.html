@@ -138,7 +138,7 @@
     if (key !== sumKey) return;
     loading = false;
     if (a.error) { dbErr = sqlMissing(a.error) ? "sql" : a.error.message; SUM = null; return paint(); }
-    SUM = (a.data || []).map((r) => ({ ...r, v: +r.v || 0, n: +r.n || 0 })); PREV = b.error ? null : (b.data || []).map((r) => ({ ...r, v: +r.v || 0 }));
+    SUM = (a.data || []).map((r) => ({ ...r, v: +r.v || 0, n: +r.n || 0, af: r.af == null ? null : +r.af, at: r.at == null ? null : +r.at })); PREV = b.error ? null : (b.data || []).map((r) => ({ ...r, v: +r.v || 0 }));
     loadedAt = new Date(); paint();
   }
 
@@ -151,13 +151,18 @@
   }
   // Số dư từng quỹ: đầu kỳ = số dư đầu + phát sinh trước kỳ; cả dòng chuyển quỹ (đi và đến).
   function fundTable() {
-    const m = new Map(FUNDS.map((f) => [f.id, { f, open: openVnd(f), thu: 0, chi: 0, cin: 0, cout: 0 }]));
+    // Số quy đổi VNĐ (open, thu, chi, cin, cout) và số nguyên tệ theo tiền tệ của quỹ (oA, thuA, chiA, cinA, coutA).
+    const m = new Map(FUNDS.map((f) => [f.id, { f, open: openVnd(f), thu: 0, chi: 0, cin: 0, cout: 0, oA: f.open_amount == null ? 0 : +f.open_amount, thuA: 0, chiA: 0, cinA: 0, coutA: 0 }]));
+    const fx = (x, val, v) => val != null && isFinite(+val) ? +val : v / (+x.f.rate || 1);
     (SUM || []).forEach((r) => {
       const a = m.get(r.f), b = r.ft ? m.get(r.ft) : null, pre = r.m === "truoc";
-      if (a) { if (r.k === "thu") pre ? (a.open += r.v) : (a.thu += r.v); else if (r.k === "chi") pre ? (a.open -= r.v) : (a.chi += r.v); else pre ? (a.open -= r.v) : (a.cout += r.v); }
-      if (b && r.k === "chuyen") pre ? (b.open += r.v) : (b.cin += r.v);
+      if (a) { const q = fx(a, r.af, r.v);
+        if (r.k === "thu") pre ? (a.open += r.v, a.oA += q) : (a.thu += r.v, a.thuA += q);
+        else if (r.k === "chi") pre ? (a.open -= r.v, a.oA -= q) : (a.chi += r.v, a.chiA += q);
+        else pre ? (a.open -= r.v, a.oA -= q) : (a.cout += r.v, a.coutA += q); }
+      if (b && r.k === "chuyen") { const q = fx(b, r.at, r.v); pre ? (b.open += r.v, b.oA += q) : (b.cin += r.v, b.cinA += q); }
     });
-    return [...m.values()].map((x) => ({ ...x, close: x.open + x.thu - x.chi + x.cin - x.cout, used: x.open || x.thu || x.chi || x.cin || x.cout }));
+    return [...m.values()].map((x) => ({ ...x, close: x.open + x.thu - x.chi + x.cin - x.cout, closeA: x.oA + x.thuA - x.chiA + x.cinA - x.coutA, fxOn: (x.f.currency || "VND") !== "VND", used: x.open || x.thu || x.chi || x.cin || x.cout }));
   }
 
   // ---------- vẽ ----------
@@ -222,13 +227,14 @@
     const neg = ft.filter((x) => Math.round(x.close) < 0), noOpen = ft.filter((x) => x.f.open_amount == null && x.used);
     const attn = (neg.length ? `<div class="msg neg" role="status"><b>${N(neg.length)} quỹ đang âm</b> cuối kỳ: ${neg.map((x) => `${esc(x.f.name)} (${M(x.close)})`).join(", ")}. Quỹ không thể âm: kiểm tra số dư đầu hoặc giao dịch còn thiếu.</div>` : "")
       + (noOpen.length ? `<div class="msg warn"><b>${N(noOpen.length)} quỹ chưa có số dư đầu:</b> ${noOpen.map((x) => esc(x.f.name)).join(", ")}. ${CAN_WRITE ? '<button type="button" class="lnk" data-tab="quy">Nhập số dư đầu</button>' : ""}</div>` : "");
+    const fxs = (x, a) => x.fxOn ? `<div class="sub2">${a < 0 ? "−" : ""}${qf.format(Math.abs(Math.round(a * 100) / 100))} ${esc(x.f.currency)}</div>` : "";
     const idle = ft.filter((x) => !x.used), rows = ft.filter((x) => x.used || SHOW_IDLE).sort((a, b) => b.close - a.close);
     const tr = rows.map((x) => { const tf = x.cin - x.cout, d = fundDims(x.f);
       return `<tr><td class="l"><b>${esc(x.f.name)}</b><div class="sub2">${[x.f.currency !== "VND" ? x.f.currency : "", d.t ? dimName("t", d.t) : d.p ? dimName("p", d.p) : "Chung", d.ch ? dimName("ch", d.ch) : ""].filter(Boolean).map(esc).join(" · ")}</div></td>
-        <td>${x.f.open_amount == null && x.open === 0 ? '<span class="pill p-warn">chưa có</span>' : Mc(x.open)}</td><td>${x.thu ? M(x.thu) : '<span class="muted">–</span>'}</td><td>${x.chi ? M(x.chi) : '<span class="muted">–</span>'}</td>
-        <td>${tf ? Mc(tf) : '<span class="muted">–</span>'}</td><td><b>${Mc(x.close)}</b>${Math.round(x.close) < 0 ? ' <span class="pill p-bad">âm</span>' : ""}</td></tr>`; }).join("");
+        <td>${x.f.open_amount == null && x.open === 0 ? '<span class="pill p-warn">chưa có</span>' : Mc(x.open) + fxs(x, x.oA)}</td><td>${x.thu ? M(x.thu) + fxs(x, x.thuA) : '<span class="muted">–</span>'}</td><td>${x.chi ? M(x.chi) + fxs(x, x.chiA) : '<span class="muted">–</span>'}</td>
+        <td>${tf ? Mc(tf) + fxs(x, x.cinA - x.coutA) : '<span class="muted">–</span>'}</td><td><b>${Mc(x.close)}</b>${Math.round(x.close) < 0 ? ' <span class="pill p-bad">âm</span>' : ""}${fxs(x, x.closeA)}</td></tr>`; }).join("");
     const S = rows.reduce((s, x) => { s.open += x.open; s.thu += x.thu; s.chi += x.chi; s.tf += x.cin - x.cout; s.close += x.close; return s; }, { open: 0, thu: 0, chi: 0, tf: 0, close: 0 });
-    const fundCard = `<div class="card"><div class="cardhead"><div><h2>Tồn quỹ theo từng quỹ / tài khoản ${tip("Đầu kỳ + Thu − Chi ± Chuyển quỹ = Cuối kỳ. Chuyển quỹ: tiền chuyển giữa các quỹ của công ty (+ nhận vào, − chuyển đi).")}</h2></div></div>
+    const fundCard = `<div class="card"><div class="cardhead"><div><h2>Tồn quỹ theo từng quỹ / tài khoản ${tip("Số quy đổi ra VNĐ. Quỹ ngoại tệ (USD, Peso, CNY…) hiện thêm số tiền nguyên tệ ở dòng dưới. Đầu kỳ + Thu − Chi ± Chuyển quỹ = Cuối kỳ. Chuyển quỹ: tiền chuyển giữa các quỹ của công ty (+ nhận vào, − chuyển đi).")}</h2></div></div>
       <div class="tw"><table><thead><tr><th class="l">Quỹ / tài khoản</th><th>Đầu kỳ</th><th>Thu</th><th>Chi</th><th>Chuyển quỹ</th><th>Cuối kỳ</th></tr></thead><tbody>${tr || `<tr><td class="l muted" colspan="6">Không có quỹ nào trong phạm vi đang chọn.</td></tr>`}</tbody>
       <tfoot><tr><td class="l"><b>Tổng cộng</b> <span class="muted">${N(rows.length)} quỹ</span></td><td><b>${Mc(S.open)}</b></td><td><b>${M(S.thu)}</b></td><td><b>${M(S.chi)}</b></td><td><b>${Mc(S.tf)}</b></td><td><b>${Mc(S.close)}</b></td></tr></tfoot></table></div>
       ${idle.length ? `<p class="hint keep" style="margin-top:8px">${SHOW_IDLE ? "" : `Đang ẩn ${N(idle.length)} quỹ không có số dư và không phát sinh trong kỳ. `}<button type="button" class="lnk" id="cfIdle" aria-pressed="${SHOW_IDLE}">${SHOW_IDLE ? "Ẩn quỹ không phát sinh" : "Hiện tất cả"}</button></p>` : ""}
@@ -277,15 +283,17 @@
     const T = totals(SUM), ft = fundTable().filter((x) => fundIn(x.f) && (x.used || x.f.active)).filter((x) => x.used).sort((a, b) => b.close - a.close);
     const c0 = ft.reduce((s, x) => s + x.open, 0), c1 = ft.reduce((s, x) => s + x.close, 0);
     const a1 = [...title("BÁO CÁO DÒNG TIỀN TỔNG QUAN"), ["Chỉ số", "Số tiền (VNĐ)"], ["Tổng thu", R0(T.thu)], ["Tổng chi", R0(T.chi)], ["Dòng tiền thuần", R0(T.net)], ["Tồn quỹ đầu kỳ", R0(c0)], ["Tồn quỹ cuối kỳ", R0(c1)], [],
-      ["TỒN QUỸ THEO TỪNG QUỸ / TÀI KHOẢN"], ["Quỹ / tài khoản", "Tiền tệ", "Thuộc", "Đầu kỳ", "Thu", "Chi", "Chuyển quỹ", "Cuối kỳ"]];
-    ft.forEach((x) => { const dm = fundDims(x.f); a1.push([x.f.name, x.f.currency, [dm.p && dimName("p", dm.p), dm.t && dimName("t", dm.t), dm.ch && dimName("ch", dm.ch)].filter(Boolean).join(" · ") || "Chung", R0(x.open), R0(x.thu), R0(x.chi), R0(x.cin - x.cout), R0(x.close)]); });
-    a1.push(["Tổng cộng", "", "", R0(c0), R0(ft.reduce((s, x) => s + x.thu, 0)), R0(ft.reduce((s, x) => s + x.chi, 0)), R0(ft.reduce((s, x) => s + x.cin - x.cout, 0)), R0(c1)]);
+      ["TỒN QUỸ THEO TỪNG QUỸ / TÀI KHOẢN"], ["", "", "", "", "Đầu kỳ", "", "Thu", "", "Chi", "", "Chuyển quỹ", "", "Cuối kỳ", ""],
+      ["Quỹ / tài khoản", "Tiền tệ", "Thuộc", "Tỷ giá", "Số tiền", "Quy đổi", "Số tiền", "Quy đổi", "Số tiền", "Quy đổi", "Số tiền", "Quy đổi", "Số tiền", "Quy đổi"]];
+    ft.forEach((x) => { const dm = fundDims(x.f); a1.push([x.f.name, x.f.currency || "VND", [dm.p && dimName("p", dm.p), dm.t && dimName("t", dm.t), dm.ch && dimName("ch", dm.ch)].filter(Boolean).join(" · ") || "Chung", +x.f.rate || 1,
+      R0(x.fxOn ? x.oA : x.open), R0(x.open), R0(x.fxOn ? x.thuA : x.thu), R0(x.thu), R0(x.fxOn ? x.chiA : x.chi), R0(x.chi), R0(x.fxOn ? x.cinA - x.coutA : x.cin - x.cout), R0(x.cin - x.cout), R0(x.fxOn ? x.closeA : x.close), R0(x.close)]); });
+    a1.push(["Tổng cộng (VNĐ)", "", "", "", "", R0(c0), "", R0(ft.reduce((s, x) => s + x.thu, 0)), "", R0(ft.reduce((s, x) => s + x.chi, 0)), "", R0(ft.reduce((s, x) => s + x.cin - x.cout, 0)), "", R0(c1)]);
     ["p", "t", "ch"].forEach((k) => {
       const g = new Map(); SUM.forEach((r) => { if (r.m === "truoc" || r.k === "chuyen" || !inScope(r)) return; const key = r[k] || ""; const a = g.get(key) || { thu: 0, chi: 0 }; a[r.k] += r.v; g.set(key, a); });
       a1.push([], [`THEO ${DIM[k][0].toUpperCase()}`], [DIM[k][0], "Thu", "Chi", "Dòng tiền thuần"]);
       [...g.entries()].sort((a, b) => (a[0] === "") - (b[0] === "") || b[1].thu + b[1].chi - a[1].thu - a[1].chi).forEach(([key, a]) => a1.push([key ? dimName(k, key) : "Chung (chưa gắn)", R0(a.thu), R0(a.chi), R0(a.thu - a.chi)]));
     });
-    XLSX.utils.book_append_sheet(wb, sheet(a1, [34, 16, 22, 18, 18, 18, 18, 18]), "Tong quan");
+    XLSX.utils.book_append_sheet(wb, sheet(a1, [34, 16, 22, 10, 16, 18, 16, 18, 16, 18, 16, 18, 16, 18], [4, 6, 8, 10, 12]), "Tong quan");
     // 2. Theo hạng mục × tháng
     const months = [...new Set(SUM.filter((r) => r.m !== "truoc").map((r) => r.m))].sort(), mh = (m) => `Tháng ${+m.slice(5)}/${m.slice(0, 4)}`;
     const a2 = [...title("LƯU CHUYỂN TIỀN THEO HẠNG MỤC"), ["Hạng mục", ...months.map(mh), "Tổng cộng"]], net = {};
@@ -309,10 +317,15 @@
         if (error) throw error; rows.push(...(data || [])); if (!data || data.length < 1000) break;
       }
     } catch (x) { XB = ""; paint(); return Shell.toast("Chưa lấy được sổ thu chi: " + (x.message || x), { err: 1 }); }
-    const a3 = [...title("SỔ THU CHI"), ["Ngày", "Loại", "Hạng mục", "Quỹ / TK", "Quỹ đến", "Diễn giải", "Tiền tệ", "Số tiền nguyên tệ", "Tỷ giá", "Thu (VNĐ)", "Chi (VNĐ)", "Chuyển quỹ (VNĐ)", "Dự án", "Team", "Kênh"]];
-    rows.forEach((r) => a3.push([d(r.day), KIND[r.kind] || r.kind, r.cat || "", fundName(r.fund_id), r.fund_to ? fundName(r.fund_to) : "", String(r.note || "").replace(/_x000d_/gi, "").replace(/\s*[\r\n]+\s*/g, " · "), r.currency || "VND", r.amount == null ? "" : R0(r.amount), +r.rate || 1,
-      r.kind === "thu" ? R0(r.vnd) : "", r.kind === "chi" ? R0(r.vnd) : "", r.kind === "chuyen" ? R0(r.vnd) : "", r.project_id ? dimName("p", r.project_id) : "", r.team_id ? dimName("t", r.team_id) : "", r.channel_id ? dimName("ch", r.channel_id) : ""]));
-    XLSX.utils.book_append_sheet(wb, sheet(a3, [12, 12, 34, 24, 20, 60, 8, 16, 10, 16, 16, 16, 16, 16, 14], [7]), "So thu chi");
+    // Giống sổ MISA: Tỷ giá | Thu (Số tiền, Quy đổi) | Chi (Số tiền, Quy đổi) | Chuyển quỹ (Số tiền, Quy đổi). Tiền tệ mặc định theo quỹ nguồn.
+    const a3 = [...title("SỔ THU CHI"), ["", "", "", "", "", "", "", "", "Thu", "", "Chi", "", "Chuyển quỹ", "", "", "", ""],
+      ["Ngày", "Loại", "Hạng mục", "Quỹ / TK", "Quỹ đến", "Diễn giải", "Tiền tệ", "Tỷ giá", "Số tiền", "Quy đổi", "Số tiền", "Quy đổi", "Số tiền", "Quy đổi", "Dự án", "Team", "Kênh"]];
+    rows.forEach((r) => { const fu = byId(FUNDS, r.fund_id) || {}, cur = r.currency && r.currency !== "VND" ? r.currency : fu.currency || "VND";
+      const amt = r.amount != null && r.currency === cur ? Math.abs(+r.amount) : cur === "VND" ? +r.vnd : +r.vnd / (+fu.rate || 1), rt = cur === "VND" ? 1 : r.currency === cur ? +r.rate || 1 : +fu.rate || 1;
+      const pair = (k) => r.kind === k ? [R0(amt), R0(r.vnd)] : ["", ""];
+      a3.push([d(r.day), KIND[r.kind] || r.kind, r.cat || "", fundName(r.fund_id), r.fund_to ? fundName(r.fund_to) : "", String(r.note || "").replace(/_x000d_/gi, "").replace(/\s*[\r\n]+\s*/g, " · "), cur, rt,
+        ...pair("thu"), ...pair("chi"), ...pair("chuyen"), r.project_id ? dimName("p", r.project_id) : "", r.team_id ? dimName("t", r.team_id) : "", r.channel_id ? dimName("ch", r.channel_id) : ""]); });
+    XLSX.utils.book_append_sheet(wb, sheet(a3, [12, 12, 34, 24, 20, 60, 8, 10, 16, 16, 16, 16, 16, 16, 16, 16, 14], [8, 10, 12]), "So thu chi");
     XLSX.writeFile(wb, `dong-tien-${from}-den-${to}.xlsx`);
     XB = ""; paint(); Shell.toast(`Đã tải file Excel: 3 sheet, sổ thu chi ${N(rows.length)} dòng.`);
   }
@@ -423,21 +436,35 @@
       const hi = a.slice(0, 20).findIndex((r) => r && r.some((c) => normH(c) === "ngày hạch toán") && r.some((c) => normH(c) === "thu") && r.some((c) => normH(c) === "chi"));
       if (hi < 0) continue;
       const H = a[hi].map(normH), ci = (t) => H.findIndex((h) => h === t || h.startsWith(t));
-      const C = { d: ci("ngày hạch toán"), no: ci("số chứng từ"), n: ci("diễn giải"), thu: H.indexOf("thu"), chi: H.indexOf("chi"), bal: ci("tồn"), c: ci("mục thu"), acc: ci("tk đối ứng") };
+      const C = { d: ci("ngày hạch toán"), no: ci("số chứng từ"), n: ci("diễn giải"), thu: H.indexOf("thu"), chi: H.indexOf("chi"), bal: ci("tồn"), c: ci("mục thu"), acc: ci("tk đối ứng"), rt: ci("tỷ giá") };
+      // Mẫu có ngoại tệ: hàng tiêu đề thứ 2 tách Thu / Chi / Tồn thành "Số tiền" | "Quy đổi" (VNĐ).
+      const H2 = (a[hi + 1] || []).map(normH), two = H2.includes("số tiền") && H2.includes("quy đổi");
+      const sub = (j) => { if (!two || j < 0) return [j, j]; let s0 = -1, q0 = -1; for (let k = j; k < j + 3 && k < H2.length; k++) { if (H2[k] === "số tiền" && s0 < 0) s0 = k; if (H2[k] === "quy đổi" && q0 < 0) q0 = k; } return [s0 < 0 ? j : s0, q0 < 0 ? j : q0]; };
+      const [thuA, thuV] = sub(C.thu), [chiA, chiV] = sub(C.chi), [balA, balV] = sub(C.bal);
+      const numAt = (r, j) => j < 0 || r[j] == null || r[j] === "" ? 0 : typeof r[j] === "number" ? r[j] : num(r[j]) || 0;
+      // Tiền tệ của tài khoản: theo quỹ đã khai trên web; chưa khai thì đoán theo tỷ giá.
+      const guessCur = (rt) => !(rt > 1.5) ? "VND" : rt > 15000 ? "USD" : rt > 2000 && rt < 6000 ? "CNY" : rt > 250 && rt < 800 ? "Peso" : "Ngoại tệ";
+      const curOf = {}, setCur = (fname, rt) => { if (curOf[fname]) return; const f = FUNDS.find((x) => x.name === fname); curOf[fname] = f && f.currency && f.currency !== "VND" ? f.currency : rt > 1.5 ? guessCur(rt) : null; };
       const title = a.slice(0, hi).flat().filter(Boolean).join(" ");
       const fm = title.match(/từ ngày (\d{1,2})\/(\d{1,2})\/(\d{4})/i);
       const accName = (s) => { const t = String(s).replace(/^[^:]*:\s*/, "").trim(); const k = t.search(/\s-\s(ngân hàng|nh\s)/i); return (k > 0 ? t.slice(0, k) : t).trim(); };
       let fund = "", fixed = 0; const raw = [], skip = [], opens = [];
-      a.slice(hi + 1).forEach((r) => {
+      a.slice(hi + (two ? 2 : 1)).forEach((r) => {
         if (!r) return; const c0 = r[0];
         if (typeof c0 === "string" && /^(tài khoản|quỹ)/i.test(c0.trim()) && c0.includes(":")) { fund = accName(c0); return; }
-        if (normH(r[C.n]) === "số dư đầu kỳ") { if (fund) opens.push({ name: fund, a: typeof r[C.bal] === "number" ? r[C.bal] : 0, cur: "VND", r: 1 }); return; }
+        if (normH(r[C.n]) === "số dư đầu kỳ") {
+          if (fund) { const ba = numAt(r, balA), bv = numAt(r, balV), rt = two && ba && bv && Math.abs(bv - ba) > 1 ? Math.abs(bv / ba) : 1; setCur(fund, rt);
+            const cur = curOf[fund] && rt > 1.5 ? curOf[fund] : "VND"; opens.push({ name: fund, a: cur === "VND" ? (two ? bv : ba) : ba, cur, r: cur === "VND" ? 1 : rt }); }
+          return; }
         let d = xlDate(c0); if (!d) return; if (typeof d === "object") { fixed++; d = d.d; }
-        const t = typeof r[C.thu] === "number" ? r[C.thu] : num(r[C.thu]) || 0, ch = typeof r[C.chi] === "number" ? r[C.chi] : num(r[C.chi]) || 0;
+        const tA = numAt(r, thuA), tV = numAt(r, thuV), cA = numAt(r, chiA), cV = numAt(r, chiV);
         if (!fund) { skip.push("dòng nằm ngoài khối tài khoản"); return; }
-        if (!t && !ch) { skip.push("không có số tiền"); return; }
+        if (!tV && !cV && !tA && !cA) { skip.push("không có số tiền"); return; }
+        const isThu = !!(tV || tA), amt = Math.abs(isThu ? tA : cA), vnd = Math.abs(isThu ? tV || tA : cV || cA);
+        const rtc = C.rt >= 0 ? numAt(r, C.rt) : 0, rt = rtc > 0 ? rtc : amt ? vnd / amt : 1; setCur(fund, rt);
+        const cur = two && curOf[fund] && rt > 1.5 ? curOf[fund] : "VND";
         const no = r[C.no] == null ? "" : String(r[C.no]).trim(), cat = C.c >= 0 && r[C.c] ? String(r[C.c]).trim() : "";
-        raw.push({ d, k: t ? "thu" : "chi", v: Math.abs(t || ch), f: fund, no, cat, n: [no, r[C.n] == null ? "" : String(r[C.n]).trim()].filter(Boolean).join(" · ").slice(0, 500) });
+        raw.push({ d, k: isThu ? "thu" : "chi", v: vnd, a: cur === "VND" ? vnd : amt, cur, r: cur === "VND" ? 1 : rt, f: fund, no, cat, n: [no, r[C.n] == null ? "" : String(r[C.n]).trim()].filter(Boolean).join(" · ").slice(0, 500) });
       });
       // ghép chuyển nội bộ
       const byNo = new Map(); raw.forEach((x, i) => { if (x.no) (byNo.get(x.no) || byNo.set(x.no, []).get(x.no)).push(i); });
@@ -447,12 +474,12 @@
         ids.filter((i) => raw[i].k === "chi").forEach((i) => {
           const o = raw[i], j = ids.find((y) => !used.has(y) && y !== i && raw[y].k === "thu" && raw[y].f !== o.f && Math.abs(raw[y].v - o.v) < 1);
           if (j == null || used.has(i)) return; used.add(i); used.add(j); pairs++;
-          out.push({ d: o.d, k: "chuyen", c: "Chuyển tiền nội bộ", f: o.f, t: raw[j].f, n: o.n, cur: "VND", a: o.v, r: 1, v: o.v, ch: null });
+          out.push({ d: o.d, k: "chuyen", c: "Chuyển tiền nội bộ", f: o.f, t: raw[j].f, n: o.n, cur: o.cur, a: o.a, r: o.r, v: o.v, ch: null });
         });
       });
       let lone = 0;
       raw.forEach((x, i) => { if (used.has(i)) return; if (/nội bộ/i.test(x.cat)) lone++;
-        out.push({ d: x.d, k: x.k, c: x.cat || (x.k === "thu" ? "Thu tiền khác" : "Chi khác"), f: x.f, t: "", n: x.n, cur: "VND", a: x.v, r: 1, v: x.v, ch: null }); });
+        out.push({ d: x.d, k: x.k, c: x.cat || (x.k === "thu" ? "Thu tiền khác" : "Chi khác"), f: x.f, t: "", n: x.n, cur: x.cur, a: x.a, r: x.r, v: x.v, ch: null }); });
       const openDay = fm ? `${fm[3]}-${pad(+fm[2])}-${pad(+fm[1])}` : null;
       return { sheet: n, out, skip, fixed, opens: opens.length ? opens : null, openDay, misa: { pairs, lone } };
     }
@@ -523,7 +550,7 @@
         // Quỹ cũ không có trong file nhưng đang có số dư đầu: nếu giữ, tồn quỹ bị cộng hai lần (VD “Readora Books” cũ và “readora.book” trong MISA).
         // Sổ MISA ghi số dư đầu của tài khoản ngoại tệ bằng nguyên tệ (VD 14.904 USD), còn lại là VNĐ. Quỹ đã đặt ngoại tệ
         // với đúng số nguyên tệ đó thì giữ tiền tệ, tỷ giá; các quỹ khác lấy VNĐ.
-        if (misa && opens) opens = opens.map((o) => { const f = FUNDS.find((x) => x.name === o.name); return f && f.currency && f.currency !== "VND" && f.open_amount != null && Math.abs(+f.open_amount - o.a) <= 1 ? { ...o, cur: f.currency, r: +f.rate || 1 } : o; });
+        if (misa && opens) opens = opens.map((o) => { const f = FUNDS.find((x) => x.name === o.name); return o.cur === "VND" && f && f.currency && f.currency !== "VND" && f.open_amount != null && Math.abs(+f.open_amount - o.a) <= 1 ? { ...o, cur: f.currency, r: +f.rate || 1 } : o; });
         const retire = misa ? FUNDS.filter((f) => f.active && !used.has(f.name) && f.open_amount != null && +f.open_amount !== 0).map((f) => ({ id: f.id, name: f.name })) : [];
         L.imp = { file: file.name, sheet, rows: out, skip, fixed, from: days[0], to: days[days.length - 1], by, newFunds: [...used].filter((x) => !known.has(x)), opens, openDay: openDay || m0, useOpen: !!opens, replace: true, misa, retire, doRetire: retire.length > 0, busy: false, msg: "", cls: "" };
         paint();
