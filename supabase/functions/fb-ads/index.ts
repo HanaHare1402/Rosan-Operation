@@ -115,7 +115,11 @@ async function handle(req: Request): Promise<Response> {
       try { res = await sync(sb, token, from, to); }
       catch (e) { await sb.from("fb_sync_state").update({ message: (e as Error).message }).eq("id", 1); throw e; }
       const { data: ap, error } = await sb.rpc("fb_apply", { p_from: from, p_to: to });
-      if (error) throw error;
+      if (error) {
+        const m = `Đã lấy ${res.rows} dòng từ Facebook nhưng chưa ghi được vào chi phí: ${error.message}`;
+        await sb.from("fb_sync_state").update({ message: m, accounts: res.accounts, rows: res.rows }).eq("id", 1);
+        throw new Error(/statement timeout/i.test(error.message) ? `Đã lấy ${res.rows} dòng từ Facebook nhưng ghi vào chi phí bị quá giờ. Admin chạy file SQL 20261212010000_fb_resolve_fast.sql rồi bấm Lấy ngay lại.` : m);
+      }
       const msg = res.errors.length ? `Lỗi ${res.errors.length} tài khoản: ${res.errors.slice(0, 3).join("; ")}` : null;
       await sb.from("fb_sync_state").update({ last_ok_at: new Date().toISOString(), message: msg, accounts: res.accounts, rows: res.rows }).eq("id", 1);
       return json({ ok: true, from, to, ...res, ...ap });
