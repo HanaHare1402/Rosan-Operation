@@ -257,6 +257,14 @@
   const bcView = () => { const q = pk(BC.q), f = BC.f, fc = pk(f.code), fn = pk(f.name);
     return (BC.rows || []).filter((r) => (!q || pk(r.code).includes(q) || pk(r.name).includes(q)) && (!fc || pk(r.code).includes(fc)) && (!fn || pk(r.name).includes(fn))
       && numOk(r.open, f.open) && numOk(r.nin, f.nin) && numOk(r.nout, f.nout) && numOk(r.close, f.close)); };
+  // Tìm không ra mã: nếu mã có trong kho nhưng cả kỳ đều 0 (không tồn, không phát sinh) thì nói rõ vì sao bị ẩn.
+  function bcMissHint() {
+    const q = pk(BC.q); if (!q) return "Không có mã nào khớp điều kiện lọc.";
+    const hit = R.filter((r) => (BC.wh === "all" || r.wh === BC.wh) && (pk(r.code).includes(q) || pk(r.name).includes(q)));
+    if (!hit.length) return `Không tìm thấy mã hoặc tên “${esc(BC.q)}” trong kho đang chọn. Kiểm tra lại chính tả hoặc chọn “Tất cả kho”.`;
+    const names = [...new Set(hit.map((r) => r.code))].slice(0, 5).map(esc).join(", ");
+    return `Có mã <b>${names}</b> trong kho, nhưng kỳ này đầu kỳ, nhập, xuất và cuối kỳ đều bằng 0 nên báo cáo không hiện (giống MISA). Nếu thực tế còn hàng, vào thẻ Kiểm kho nhập số đếm được.`;
+  }
   function vBc() {
     if (!SEE_COST) return ""; loadBc();
     const [from, to] = bcRange(), whs = activeWH();
@@ -299,7 +307,7 @@
     const nNote = BC.notes.length + (noCost && v ? 1 : 0);
     const noteBox = nNote ? `<details class="rznote"><summary>${N(nNote)} lưu ý về số liệu${noCost && v ? ` · ${N(noCost)} mã chưa có giá vốn` : ""}</summary>${noCost && v ? `<div class="msg warn">${N(noCost)} mã chưa có giá vốn nên chưa tính được giá trị (cột giá trị để “–”). Bổ sung ở Quản trị → Giá vốn.</div>` : ""}${notes}</details>` : "";
     return `${bar}<div class="card">${head}${noteBox}
-      <div class="tw rzbox"><table class="rztab" id="tBc" style="width:${tw}px">${colgroup}<thead>${thead}</thead><tbody>${body || `<tr><td class="l muted" colspan="${v ? 10 : 6}">Không có mã nào khớp điều kiện lọc.</td></tr>`}</tbody><tfoot>${foot}</tfoot></table></div>
+      <div class="tw rzbox"><table class="rztab" id="tBc" style="width:${tw}px">${colgroup}<thead>${thead}</thead><tbody>${body || `<tr><td class="l muted" colspan="${v ? 10 : 6}">${bcMissHint()}</td></tr>`}</tbody><tfoot>${foot}</tfoot></table></div>
       ${rows.length > LIM ? `<p class="hint keep" style="margin-top:10px">Hiện ${N(LIM)} / ${N(rows.length)} dòng (tổng cộng tính đủ mọi dòng). Tìm theo mã / tên, hoặc tải Excel để xem đủ.</p>` : ""}</div>`;
   }
   function exportBc() {
