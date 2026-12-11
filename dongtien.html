@@ -333,7 +333,7 @@
   }
 
   // ---------- sổ thu chi ----------
-  const L = { q: "", kind: "", fund: "", f: { d1: "", d2: "", cat: "", note: "", min: "", max: "" }, fopen: false, page: 0, rows: null, total: 0, key: "", err: "", add: null, multi: null, imp: null, arm: null };
+  const L = { q: "", kind: "", fund: "", f: { d1: "", d2: "", cat: "", note: "", min: "", max: "" }, fopen: false, page: 0, rows: null, total: 0, key: "", err: "", add: null, multi: null, imp: null, arm: null, pre: { fund: "", ch: "" } };
   const LIM = 100;
   // Áp kỳ, phạm vi, ô tìm và lọc cột vào truy vấn sổ (dùng cho xem sổ và đổi hạng mục hàng loạt). null: phạm vi không có quỹ nào.
   function lQuery(q) {
@@ -631,8 +631,9 @@
   function finishWallet(file, w) {
     const mem = wMem(), un = normH(w.user);
     const f = FUNDS.find((x) => normH(x.name) === un) || FUNDS.find((x) => un && normH(x.name).replace(/[^a-z0-9]/g, "") === un.replace(/[^a-z0-9]/g, "")) || null;
-    const peso = FUNDS.find((x) => x.currency === w.cur && +x.rate > 1);
-    L.imp = { wallet: true, file: file.name, w, fund: f ? f.id : (w.user ? "new" : ""), newName: w.user || "", rate: f && f.currency === w.cur ? String(f.rate) : peso ? String(peso.rate) : "",
+    const peso = FUNDS.find((x) => x.currency === w.cur && +x.rate > 1), su = mem["user:" + un] || {};
+    const f0 = byId(FUNDS, L.pre.fund) || byId(FUNDS, su.fund) || f, ch = L.pre.ch || (f0 && f0.channel_id) || su.ch || chanId(w.src) || "";
+    L.imp = { wallet: true, file: file.name, w, fund: f0 ? f0.id : (w.user ? "new" : ""), ch, link: true, newName: w.user || "", rate: f0 && f0.currency === w.cur ? String(f0.rate) : peso ? String(peso.rate) : "",
       byDay: true, all: false, cats: Object.fromEntries(w.groups.map((g) => [g.key, mem[g.key] != null ? mem[g.key] : W_DEF[g.key] || ""])),
       tos: Object.fromEntries(w.groups.map((g) => [g.key, mem[g.key + "|to"] || ""])), cnt: null, busy: false, msg: "", cls: "" };
     paint(); wCount();
@@ -650,7 +651,7 @@
     const fname = m.fund === "new" ? m.newName.trim() : (byId(FUNDS, m.fund) || {}).name, rate = num(m.rate), w = m.w, lab = (t) => W_TYPES[normH(t)] || t;
     const one = (x, a, note) => { const cat = (m.cats[x.g] || "").trim(), tr = /nội bộ/i.test(cat), to = (byId(FUNDS, m.tos[x.g]) || {}).name || "";
       const k = tr ? "chuyen" : x.dir === "in" ? "thu" : "chi";
-      return { d: x.d, k, c: cat, f: tr && x.dir === "in" ? to : fname, t: tr ? (x.dir === "in" ? fname : to) : "", n: note.slice(0, 500), cur: w.cur, a: Math.round(a * 100) / 100, r: rate, v: Math.round(a * rate), ch: null }; };
+      return { d: x.d, k, c: cat, f: tr && x.dir === "in" ? to : fname, t: tr ? (x.dir === "in" ? fname : to) : "", n: note.slice(0, 500), cur: w.cur, a: Math.round(a * 100) / 100, r: rate, v: Math.round(a * rate), ch: m.ch || null }; };
     if (!m.byDay) return w.tx.map((x) => one(x, x.a, [x.n, x.o && !x.n.includes(x.o) ? "Đơn " + x.o : ""].filter(Boolean).join(" · ")));
     const by = new Map(); w.tx.forEach((x) => { const k = x.d + "|" + x.g, o = by.get(k) || by.set(k, { x, a: 0, n: 0 }).get(k); o.a += x.a; o.n++; });
     return [...by.values()].map((o) => one(o.x, o.a, `Ví ${w.src} ${w.user} · ${lab(o.x.type)}${o.x.dir === "out" && normH(o.x.type) === "order income" ? " (trừ lại)" : ""} · ${N(o.n)} giao dịch`));
@@ -678,11 +679,14 @@
       <form id="wForm" class="stkform" novalidate style="margin-top:10px"><div class="frow">
         <label class="grow">Ví này là quỹ / tài khoản<select id="wFund"><option value="">Chọn quỹ…</option>${fo}<option value="new" ${m.fund === "new" ? "selected" : ""}>+ Tạo quỹ mới…</option></select></label>
         ${m.fund === "new" ? `<label class="grow">Tên quỹ mới<input type="text" id="wNew" value="${esc(m.newName)}" placeholder="VD tên shop"></label>` : ""}
+        <label>Kênh<select id="wCh" style="min-width:150px"><option value="">Theo quỹ</option>${CAT.channels.map((c) => `<option value="${esc(c.id)}" ${m.ch === c.id ? "selected" : ""}>${esc(c.name)}</option>`).join("")}</select></label>
         <label>Tỷ giá ${cur} → VNĐ<input type="text" id="wRate" inputmode="decimal" value="${esc(m.rate)}" placeholder="VD 403" style="width:120px"></label></div>
         ${f && f.currency !== w.cur ? `<div class="msg warn">Quỹ <b>${esc(f.name)}</b> đang để tiền tệ ${esc(f.currency)}. Nên vào tab Quỹ / tài khoản đổi sang <b>${esc(w.cur)}</b> để số dư quỹ tính theo ${cur}.</div>` : ""}
         <div class="tw"><table><thead><tr><th class="l">Loại giao dịch trong file</th><th>Số giao dịch</th><th>Số tiền</th><th class="l">Hạng mục thu chi ${tip("Web nhớ lựa chọn này cho lần tải sau. Chọn “Chuyển tiền nội bộ” nếu là tiền rút về / chuyển từ quỹ khác của công ty, rồi chọn quỹ bên kia.")}</th></tr></thead><tbody>${rows}</tbody></table></div>
         <datalist id="dlWThu">${CATS.thu.concat(CATS.chuyen).map((c) => `<option value="${esc(c)}">`).join("")}</datalist><datalist id="dlWChi">${CATS.chi.concat(CATS.chuyen).map((c) => `<option value="${esc(c)}">`).join("")}</datalist>
-        <fieldset class="radios" style="margin-top:8px"><legend class="sr-only">Tuỳ chọn</legend>
+        <fieldset class="radios" style="margin-top:8px" aria-label="Tuỳ chọn">
+          ${m.ch && (!f || !f.channel_id) ? `<label><input type="checkbox" id="wLink" ${m.link ? "checked" : ""}> <span>Gắn quỹ ${esc(fnm || "này")} với kênh <b>${esc(dimName("ch", m.ch))}</b></span> ${tip("Báo cáo lọc theo kênh sẽ tính quỹ này vào kênh đó, kể cả các giao dịch nhập tay sau này.")}</label>` : ""}
+          ${m.ch && f && f.channel_id && f.channel_id !== m.ch ? `<div class="msg warn">Quỹ ${esc(f.name)} đang gắn với kênh ${esc(dimName("ch", f.channel_id))}; các dòng từ file này sẽ ghi kênh ${esc(dimName("ch", m.ch))}.</div>` : ""}
           <label><input type="checkbox" id="wDay" ${m.byDay ? "checked" : ""}> <span>Gộp mỗi ngày một dòng cho từng loại</span> ${tip("Bật: mỗi ngày, mỗi loại giao dịch thành một dòng trong sổ (gọn). Tắt: giữ từng giao dịch, kèm mã đơn.")}</label>
           ${cnt && cnt.other ? `<label><input type="checkbox" id="wAll" ${m.all ? "checked" : ""}> <span>Thay cả <b>${N(cnt.other)}</b> giao dịch khác của quỹ ${esc(fnm)} từ ${fmtD(w.from)} đến ${fmtD(w.to)} (nhập tay, sổ MISA…)</span> ${tip("Tích nếu các giao dịch đó là cùng số tiền của ví này đã nhập theo cách khác, để không bị tính hai lần. Không tích: giữ nguyên.")}</label>` : ""}
         </fieldset>
@@ -695,7 +699,8 @@
     const m = L.imp; if (!m || !m.wallet || m.busy) return;
     const err = wCheck(m); if (err) { paint(); const b = $("#wForm .msg[role=status]"); if (b) { b.classList.add("neg"); b.scrollIntoView({ block: "nearest" }); } return; }
     const rows = wRows(m), w = m.w, isNew = m.fund === "new", fname = isNew ? m.newName.trim() : byId(FUNDS, m.fund).name;
-    const mem = wMem(); w.groups.forEach((g) => { mem[g.key] = m.cats[g.key]; if (m.tos[g.key]) mem[g.key + "|to"] = m.tos[g.key]; }); store.set("wcat", JSON.stringify(mem));
+    const mem = wMem(); w.groups.forEach((g) => { mem[g.key] = m.cats[g.key]; if (m.tos[g.key]) mem[g.key + "|to"] = m.tos[g.key]; });
+    if (w.user) mem["user:" + normH(w.user)] = { fund: isNew ? "" : m.fund, ch: m.ch }; store.set("wcat", JSON.stringify(mem));
     m.busy = true; m.msg = ""; m.cls = ""; paint();
     const tag = `Ví ${w.src} · ${w.user || fname} · ${m.file} (${new Date().toLocaleString("vi-VN")})`;
     try {
@@ -709,7 +714,9 @@
       let done = 0;
       for (let i = 0; i < rows.length; i += 2000) { const r = await sb.rpc("cash_import", { p_batch: tag, p_rows: rows.slice(i, i + 2000), p_by: WHO }); if (r.error) throw r.error; done += r.data || 0; }
       if (done < rows.length) { await sb.from("cash_txns").delete().eq("batch", tag); throw new Error(`chỉ lưu được ${N(done)} / ${N(rows.length)} dòng, đã huỷ, số cũ giữ nguyên`); }
-      if (isNew) await sb.from("cash_funds").update({ currency: w.cur, rate: num(m.rate) }).eq("name", fname);
+      const fupd = isNew ? { currency: w.cur, rate: num(m.rate) } : {};
+      const fc = isNew ? null : byId(FUNDS, m.fund); if (m.ch && m.link && (isNew || !fc.channel_id)) fupd.channel_id = m.ch;
+      if (Object.keys(fupd).length) await sb.from("cash_funds").update(fupd).eq("name", fname);
       const ids = [...new Set(old)];
       for (let i = 0; i < ids.length; i += 300) { m.prog = `Đang xoá số cũ ${N(Math.min(i + 300, ids.length))} / ${N(ids.length)}…`; paint(); const d = await sb.from("cash_txns").delete().in("id", ids.slice(i, i + 300)); if (d.error) throw d.error; }
       Shell.toast(`Đã lưu ${N(done)} dòng từ file ví ${w.src}${ids.length ? `, thay ${N(ids.length)} dòng cũ` : ""}. Báo cáo đã tính lại.`);
@@ -813,6 +820,7 @@
           break;
         }
         if (!out.length) { L.imp = { msg: "Sheet " + esc(sheet) + " không có dòng thu chi nào đọc được.", cls: "neg" }; return paint(); }
+        if (L.pre.ch) out.forEach((x) => { if (!x.ch) x.ch = L.pre.ch; });
         finishImp(file, sheet, out, skip, fixed, opens, null, null);
       } catch (x) { L.imp = { msg: "Không đọc được file: " + esc(x.message) + ". Kiểm tra file là .xlsx.", cls: "neg" }; paint(); }
     };
@@ -883,7 +891,11 @@
   }
   function vImport() {
     const m = L.imp;
-    const pick = `<div class="formrow"><label class="btn ghost sm" for="impFile" style="cursor:pointer">Chọn file Excel sổ thu chi</label><input type="file" id="impFile" accept=".xlsx,.xls" class="sr-only">
+    const pre = L.pre, chO = CAT.channels.map((c) => `<option value="${esc(c.id)}" ${pre.ch === c.id ? "selected" : ""}>${esc(c.name)}</option>`).join("");
+    const pick = `<div class="stkform" style="margin-top:6px"><div class="frow">
+        <label><span>Kênh ${tip("Kênh bán của số tiền trong file (VD Shopee). Áp cho file ví sàn và các dòng không ghi kênh trong sheet “Nhập liệu Thu - Chi”. Để “Theo quỹ” thì báo cáo lấy kênh đã gắn với quỹ.")}</span><select id="preCh" style="min-width:160px"><option value="">Theo quỹ</option>${chO}</select></label>
+        <label><span>Quỹ / tài khoản ${tip("Dùng cho file ví sàn (Shopee): ví trong file là quỹ nào. Để “Tự nhận theo file” thì web đoán theo tên shop. Sổ MISA và sheet nhập liệu đã ghi quỹ trong từng dòng nên không dùng ô này.")}</span><select id="preFund" style="min-width:200px"><option value="">Tự nhận theo file</option>${FUNDS.filter((x) => x.active !== false).map((x) => `<option value="${esc(x.id)}" ${pre.fund === x.id ? "selected" : ""}>${esc(x.name)}</option>`).join("")}</select></label>
+        <label class="btn ghost sm" for="impFile" style="cursor:pointer;align-self:flex-end">Chọn file Excel sổ thu chi</label><input type="file" id="impFile" accept=".xlsx,.xls" class="sr-only"></div></div><div class="formrow" style="margin-top:0">
       <span class="muted">Nhận các mẫu: file giao dịch ví Shopee (tải ở Kênh người bán → Số dư → Giao dịch); sổ tiền gửi ngân hàng / sổ quỹ xuất từ MISA; sheet “Nhập liệu Thu - Chi” (Ngày, Loại, Hạng mục, Quỹ / TK, Quỹ đến, Số tiền VND…); hoặc sổ thu chi tải từ web đã sửa (để điều chỉnh số của một quỹ).</span></div>`;
     let body = "";
     if (m.wallet) body = vWallet(m);
@@ -897,7 +909,7 @@
           ${m.skip.length ? ` Bỏ qua <b>${N(m.skip.length)}</b> dòng: ${[...new Set(m.skip)].slice(0, 4).join("; ")}.` : ""}
           ${m.misa ? ` Đây là sổ xuất từ MISA: đã ghép <b>${N(m.misa.pairs)}</b> cặp chuyển tiền nội bộ (cùng số chứng từ) thành dòng chuyển quỹ${m.misa.lone ? `; còn <b>${N(m.misa.lone)}</b> dòng “Chuyển tiền nội bộ” không tìm thấy bên đối ứng, đang tính như thu / chi` : ""}.` : ""}
           ${m.newFunds.length ? ` Sẽ tạo thêm <b>${N(m.newFunds.length)}</b> quỹ mới: ${m.newFunds.slice(0, 12).map(esc).join(", ")}${m.newFunds.length > 12 ? "…" : ""}.` : ""}</div>
-        <fieldset class="radios" style="margin-top:8px"><legend class="sr-only">Tuỳ chọn</legend>
+        <fieldset class="radios" style="margin-top:8px" aria-label="Tuỳ chọn">
           <label><input type="checkbox" id="impRep" ${m.replace ? "checked" : ""}> Thay các dòng đã tải từ file trước đây trong khoảng ${fmtD(m.from)} – ${fmtD(m.to)} ${tip("Dùng khi tải lại file đã sửa: web xoá các dòng cũ cũng lấy từ file trong khoảng ngày này rồi thêm lại. Giao dịch nhập tay trên web giữ nguyên.")}</label>
           ${m.opens ? `<label><input type="checkbox" id="impOpen" ${m.useOpen ? "checked" : ""}> Lấy số dư đầu ${N(m.opens.length)} quỹ từ ${m.misa ? "dòng “Số dư đầu kỳ” của sổ" : "sheet “Tồn đầu”"}, là số tại đầu ngày <input type="date" id="impDay" value="${esc(m.openDay)}" aria-label="Ngày của số dư đầu"> ${tip("Sổ MISA: lấy dòng “Số dư đầu kỳ” của từng tài khoản. Quỹ để trống số dư (VD J&T - Phi) vẫn để trống, cậu tự nhập ở tab Quỹ / tài khoản.")}</label>` : ""}
           ${m.retire && m.retire.length ? `<label><input type="checkbox" id="impRetire" ${m.doRetire ? "checked" : ""}> Ngừng dùng <b>${N(m.retire.length)}</b> quỹ cũ không có trong file này (xoá số dư đầu để không cộng trùng): ${m.retire.slice(0, 10).map((x) => esc(x.name)).join(", ")}${m.retire.length > 10 ? "…" : ""} ${tip("Thường là quỹ đặt tên khác trong file Google Sheet cũ (VD “Readora Books” và “readora.book”). Có thể bật lại ở tab Quỹ / tài khoản.")}</label>` : ""}
@@ -1047,11 +1059,16 @@
       if (k === "fund") { const f = byId(FUNDS, r.fund); r.rate = f && f.currency !== "VND" ? String(f.rate || "") : "1"; return paint(); }
       if (k === "to") return paint();
       return; }
+    if (id === "preCh" || id === "preFund") { L.pre[id === "preCh" ? "ch" : "fund"] = e.target.value; const m = L.imp;
+      if (m && m.wallet) { if (id === "preCh") m.ch = e.target.value; else if (e.target.value) { m.fund = e.target.value; const f = byId(FUNDS, m.fund); if (f && f.currency === m.w.cur && +f.rate > 0) m.rate = String(f.rate); paint(); return wCount(); } paint(); }
+      return; }
     if (id === "impFile" && e.target.files[0]) { const fl = e.target.files[0]; e.target.value = ""; return parseBook(fl); }
     if (L.imp && L.imp.wallet) {
       const m = L.imp;
       if (id === "wFund") { m.fund = e.target.value; m.all = false; const f = byId(FUNDS, m.fund); if (f && f.currency === m.w.cur && +f.rate > 0) m.rate = String(f.rate); paint(); return wCount(); }
       if (id === "wDay") { m.byDay = e.target.checked; return paint(); }
+      if (id === "wCh") { m.ch = e.target.value; return paint(); }
+      if (id === "wLink") { m.link = e.target.checked; return; }
       if (id === "wAll") { m.all = e.target.checked; return paint(); }
       if (e.target.classList.contains("wTo")) { m.tos[e.target.dataset.g] = e.target.value; return paint(); }
       if (e.target.classList.contains("wCat")) { if (+e.target.dataset.tr !== (/nội bộ/i.test(e.target.value) ? 1 : 0)) paint(); return; }
@@ -1065,7 +1082,7 @@
       if (k === "amount" || k === "rate") { const f = byId(FUNDS, r.fund) || {}, el = document.querySelector(`.mV[data-i="${i}"]`); if (el) el.textContent = (f.currency || "VND") !== "VND" && num(r.amount) > 0 ? "= " + M(num(r.amount) * (num(r.rate) || 0)) : ""; }
       return; }
     if (L.imp && L.imp.wallet) { const m = L.imp, t = e.target;
-      if (t.classList.contains("wCat")) { m.cats[t.dataset.g] = t.value; return; }
+      if (t.classList.contains("wCat")) { m.cats[t.dataset.g] = t.value; const b = $("#wForm .msg[role=status]"), er = wCheck(m); if (b) { b.innerHTML = er; b.hidden = !er; } return; }
       if (t.id === "wRate") { m.rate = t.value; const r = num(t.value); document.querySelectorAll(".wV").forEach((el) => { el.textContent = r > 0 ? M(+el.dataset.a * r) : ""; }); return; }
       if (t.id === "wNew") { m.newName = t.value; return; } }
     if (e.target.id === "aAmt" || e.target.id === "aRate") { readAdd(); const o = $("#aVnd"); if (o) o.textContent = M((num(L.add.amount) || 0) * (num(L.add.rate) || 0)); return; }
