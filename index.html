@@ -1461,11 +1461,11 @@ const WD_LONG=['Chủ nhật','Thứ 2','Thứ 3','Thứ 4','Thứ 5','Thứ 6',
 let adTblAll=false;
 // ---------- Chi phí Facebook tự lấy (function fb-ads): trạng thái, nút lấy ngay, chiến dịch chưa gán ----------
 const CAN_FB=['admin','quan_ly','ke_toan'].includes(ME.role);
-const FB={key:'',st:null,acc:[],un:[],err:'',off:false,busy:'',msg:'',map:{},names:[],more:{},byCamp:false,arm:null};
+const FB={key:'',chk:null,open:false,st:null,acc:[],un:[],err:'',off:false,busy:'',msg:'',map:{},names:[],more:{},byCamp:false,arm:null};
 function fbRange(){const d=new Date(adDay+'T00:00:00'),m0=monthStart(d),m1=new Date(d.getFullYear(),d.getMonth()+1,0);return [isoD(m0),isoD(m1)]}
 async function fbLoad(force){if(!CAN_FB)return;const [f,t]=fbRange(),key=f;if(!force&&FB.key===key)return;FB.key=key;
-  const [st,acc,un,nm]=await Promise.all([sbc.from('fb_sync_state').select('*').maybeSingle(),sbc.from('fb_ad_accounts').select('*').order('name'),sbc.rpc('fb_unmatched',{p_from:f,p_to:t}),sbc.from('fb_name_map').select('*').order('kind').order('name')]);
-  FB.names=nm.error?null:(nm.data||[]);  // null: chưa chạy SQL fb_name_map → chỉ gán theo từng chiến dịch
+  const [st,acc,un,nm,ck]=await Promise.all([sbc.from('fb_sync_state').select('*').maybeSingle(),sbc.from('fb_ad_accounts').select('*').order('name'),sbc.rpc('fb_unmatched',{p_from:f,p_to:t}),sbc.from('fb_name_map').select('*').order('kind').order('name'),sbc.rpc('fb_check',{p_from:f,p_to:t})]);
+  FB.names=nm.error?null:(nm.data||[]);FB.chk=ck.error?null:ck.data;  // null: chưa chạy SQL fb_check → ẩn phần đối chiếu  // null: chưa chạy SQL fb_name_map → chỉ gán theo từng chiến dịch
   if(st.error&&/fb_sync_state|schema cache|does not exist/i.test(st.error.message)){FB.off=true;if(view==='chiphi')render();return}
   FB.off=false;FB.st=st.data||null;FB.acc=acc.data||[];FB.un=un.error?[]:(un.data||[]);FB.err=un.error?un.error.message:'';if(view==='chiphi')render()}
 const fbAgo=t=>{if(!t)return 'chưa lấy lần nào';const d=new Date(t);return fmtDY(d)+' '+p2(d.getHours())+':'+p2(d.getMinutes())};
@@ -1520,8 +1520,25 @@ function fbCard(){
     ${st.message?`<div class="msg warn">${esc(st.message)}</div>`:''}
     ${accErr.length?`<div class="msg warn">${N(accErr.length)} tài khoản chưa lấy được: ${accErr.slice(0,3).map(a=>esc((a.name||a.id)+': '+a.last_error)).join('; ')}</div>`:''}
     ${body}
+    ${fbCheck()}
     ${rules?`<details class="fbrules" style="margin-top:10px"><summary class="lnk">Quy tắc tên đã lưu (${N(FB.names.length)})</summary>${tbl('<th class="l">Tên trong chiến dịch</th><th class="l">Gán cho</th><th><span class="sr-only">Thao tác</span></th>',rules)}</details>`:''}</div>`;
 }
+// Đối chiếu từng tài khoản quảng cáo: số Facebook trả về / đã vào web / chưa gán / bỏ qua (rpc fb_check).
+function fbCheck(){const c=FB.chk;if(!c||!c.accounts)return '';
+  const acc=c.accounts.filter(a=>+a.fb>0||a.active!==false),cur=x=>x==='USD'?'$':esc(x||''),mo=(v,x)=>+v?U(+v)+' '+cur(x):'<span class="muted">0</span>';
+  const tot=new Map();acc.forEach(a=>tot.set(a.currency,(tot.get(a.currency)||0)+ +a.fb));
+  const nUn=acc.filter(a=>+a.chua_gan>0).length,nErr=acc.filter(a=>a.last_error).length,diff=+c.web_usd-+c.gan_usd,ok=Math.abs(diff)<0.5;
+  const rows=acc.map(a=>{const st=a.last_error?'<span class="pill p-bad">Lỗi lấy số</span>':+a.chua_gan>0?'<span class="pill p-warn">Còn chưa gán</span>':+a.fb>0?'<span class="pill p-good">Đủ</span>':'<span class="pill p-mute">Không chi tiêu</span>';
+    return `<tr><td class="l" style="white-space:normal"><b>${esc(a.name||a.id)}</b> ${st}<div class="sub2">ID ${esc(String(a.id).replace(/^act_/,''))}${a.timezone?' · múi giờ '+esc(fbTz(a.timezone)):''}${a.last_error?' · '+esc(a.last_error):''}</div></td>
+      <td><b>${mo(a.fb,a.currency)}</b></td><td>${mo(a.da_gan,a.currency)}</td><td>${mo(a.chua_gan,a.currency)}</td><td>${mo(a.bo_qua,a.currency)}</td><td class="l">${a.last_synced_at?fbAgo(a.last_synced_at):'<span class="muted">chưa lấy</span>'}</td></tr>`}).join('');
+  const sum=`<span class="pill ${nErr?'p-bad':nUn?'p-warn':ok?'p-good':'p-warn'}">${nErr?N(nErr)+' tài khoản lỗi':nUn?N(nUn)+' tài khoản còn chưa gán':ok?'Khớp':'Cần lấy lại'}</span>`;
+  return `<details class="fbrules" style="margin-top:10px" id="fbChk" ${FB.open?'open':''}><summary class="lnk">Đối chiếu với Facebook (${N(acc.length)} tài khoản)</summary> ${sum}
+    <p class="hint keep" style="margin:6px 0">Mở <b>Trình quản lý quảng cáo</b>, chọn đúng tháng ${fmtM(fbRange()[0])} và từng tài khoản, so cột <b>Số tiền đã chi tiêu</b> với cột <b>Facebook ghi nhận</b> dưới đây. Số hôm nay có thể lệch một chút vì web lấy 2 tiếng một lần.</p>
+    <div class="tw"><table><thead><tr><th class="l">Tài khoản</th><th>Facebook ghi nhận ${tip('Tổng chi tiêu các chiến dịch của tài khoản trong tháng mà web đã lấy từ Facebook, theo tiền và múi giờ của tài khoản. Phải bằng cột “Số tiền đã chi tiêu” trong Trình quản lý quảng cáo.')}</th><th>Đã vào web ${tip('Phần đã gán được nhân sự và sản phẩm, đã tính vào chi phí ads trên web.')}</th><th>Chưa gán ${tip('Chiến dịch chưa nhận ra nhân sự hoặc sản phẩm: chưa tính cho ai. Gán ở phần trên.')}</th><th>Bỏ qua ${tip('Chiến dịch đã bấm “Bỏ qua”: không tính vào chi phí ads.')}</th><th class="l">Lấy lần cuối</th></tr></thead>
+    <tbody>${rows||'<tr><td class="l muted" colspan="6">Chưa có tài khoản quảng cáo nào.</td></tr>'}</tbody>
+    ${acc.length?`<tfoot><tr><td class="l"><b>Tổng</b></td><td><b>${[...tot.entries()].filter(e=>e[1]).map(([k,v])=>U(v)+' '+cur(k)).join(' + ')||'0'}</b></td><td colspan="4"></td></tr></tfoot>`:''}</table></div>
+    <p class="hint keep" style="margin:6px 0 0">Phần đã gán quy ra USD: <b>${U(+c.gan_usd)} $</b> · chi phí kênh Facebook web đang ghi: <b>${U(+c.web_usd)} $</b> ${ok?'<span class="pill p-good">Khớp</span>':`<span class="pill p-warn">Lệch ${U(Math.abs(diff))} $</span> Bấm <b>Lấy ngay</b> để web ghi lại.`}</p></details>`}
+document.addEventListener('toggle',e=>{if(e.target&&e.target.id==='fbChk')FB.open=e.target.open},true);
 // Giữ lựa chọn đang gõ khi trang vẽ lại.
 ['input','change'].forEach(ev=>document.addEventListener(ev,e=>{const el=e.target;if(!el.classList||!(el.classList.contains('fbS')||el.classList.contains('fbP')))return;const tr=el.closest('tr');if(!tr)return;
   const key=tr.dataset.fbn?(tr.dataset.fbn==='staff'?'s:':'p:')+tr.dataset.k:tr.dataset.fbc;if(!key)return;const m=FB.map[key]||(FB.map[key]={});if(el.classList.contains('fbS'))m.s=el.value;else m.p=el.value}));
