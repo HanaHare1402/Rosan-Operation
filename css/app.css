@@ -1384,3 +1384,7 @@ table.fltab thead tr:first-child th{padding-right:44px}
 table.fltab tr.frow th{padding:6px 8px;text-transform:none;letter-spacing:0;font-weight:400;vertical-align:top}
 table.fltab tr.frow input,table.fltab tr.frow select{width:100%;min-width:0;min-height:32px;font-size:12.5px}
 .lfpair{display:flex;flex-direction:column;gap:4px;min-width:120px}
+/* Chi phí Facebook: tiêu đề nhóm tên chưa nhận ra */
+.fbh{font-size:13.5px;font-weight:700;margin:16px 0 6px;color:var(--ink)}
+details.fbrules>summary{cursor:pointer;display:inline-block;min-height:32px;line-height:32px}
+td select.fbS{min-width:170px}

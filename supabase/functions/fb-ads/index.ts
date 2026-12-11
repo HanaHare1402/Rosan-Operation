@@ -8,7 +8,7 @@ import { adminClient, cors, getCaller, json, withCors } from "../_shared/common.
 const VER = Deno.env.get("FB_API_VERSION") || "v24.0";
 const GRAPH = `https://graph.facebook.com/${VER}`;
 const ROLES = ["admin", "quan_ly", "ke_toan"];
-const TIME_BUDGET_MS = 120_000;
+const TIME_BUDGET_MS = 110_000;
 
 const iso = (d: Date) => d.toISOString().slice(0, 10);
 const addDays = (s: string, n: number) => { const d = new Date(s + "T00:00:00Z"); d.setUTCDate(d.getUTCDate() + n); return iso(d); };
@@ -51,8 +51,9 @@ async function sync(sb: any, token: string, from: string, to: string) {
   const { data: off } = await sb.from("fb_ad_accounts").select("id").eq("active", false);
   const skip = new Set((off || []).map((x: any) => x.id));
   let rows = 0; const errors: string[] = [];
-  for (const a of accs) {
-    if (skip.has(a.id)) continue;
+  // Mỗi lần 4 tài khoản song song (nhiều tài khoản lấy tuần tự dễ quá thời gian chờ).
+  const one = async (a: any) => {
+    if (skip.has(a.id)) return;
     try {
       const tr = encodeURIComponent(JSON.stringify({ since: from, until: to }));
       const list = await all(`${GRAPH}/${a.id}/insights?level=campaign&fields=campaign_id,campaign_name,spend,account_currency,date_start&time_range=${tr}&time_increment=1&limit=500`, token, deadline);
@@ -69,7 +70,9 @@ async function sync(sb: any, token: string, from: string, to: string) {
       const m = (e as Error).message || String(e); errors.push(`${a.name || a.id}: ${m}`);
       await sb.from("fb_ad_accounts").update({ last_error: m.slice(0, 500) }).eq("id", a.id);
     }
-  }
+  };
+  const queue = [...accs];
+  await Promise.all(Array.from({ length: 4 }, async () => { while (queue.length) await one(queue.shift()); }));
   return { accounts: accs.length, rows, errors };
 }
 
