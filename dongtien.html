@@ -68,6 +68,9 @@
   };
   const catKey = (s) => String(s || "").trim().toLowerCase().replace(/\s+/g, " ");
   const CURS = ["VND", "Peso", "USD", "CNY", "THB"];
+  // Mã tiền tệ gõ trong file (PHP, peso, ₱, đ, RMB…) → tên dùng trên web.
+  const normCur = (c) => { const t = String(c || "").trim().toLowerCase().replace(/[.\s]/g, ""); if (!t) return "VND";
+    return /^(vnd|vnđ|đ|d|dong|đồng)$/.test(t) ? "VND" : /^(php|peso|₱)$/.test(t) ? "Peso" : /^(usd|\$)$/.test(t) ? "USD" : /^(cny|rmb|nhândântệ|tệ|¥)$/.test(t) ? "CNY" : /^(thb|baht|฿)$/.test(t) ? "THB" : String(c).trim(); };
 
   // ---------- trạng thái ----------
   const TABS = [["tq", "Tổng quan"], ["hm", "Theo hạng mục"], ["so", "Sổ thu chi"], ["quy", "Quỹ / tài khoản"]];
@@ -333,7 +336,7 @@
   }
 
   // ---------- sổ thu chi ----------
-  const L = { q: "", kind: "", fund: "", f: { d1: "", d2: "", cat: "", note: "", min: "", max: "" }, fopen: false, page: 0, rows: null, total: 0, key: "", err: "", add: null, multi: null, imp: null, arm: null, pre: { fund: "", ch: "" } };
+  const L = { q: "", kind: "", fund: "", f: { d1: "", d2: "", cat: "", note: "", min: "", max: "" }, fopen: false, page: 0, rows: null, total: 0, key: "", err: "", add: null, multi: null, imp: null, arm: null, pre: { fund: "", ch: "", cur: "", rate: "" } };
   const LIM = 100;
   // Áp kỳ, phạm vi, ô tìm và lọc cột vào truy vấn sổ (dùng cho xem sổ và đổi hạng mục hàng loạt). null: phạm vi không có quỹ nào.
   function lQuery(q) {
@@ -787,25 +790,33 @@
           const hi = a.slice(0, 15).findIndex((r) => r && r.some((c) => normH(c) === "loại") && r.some((c) => normH(c) === "ngày") && r.some((c) => normH(c).startsWith("hạng mục")));
           if (hi >= 0) { H = a[hi].map(normH); rows = a.slice(hi + 1); sheet = n; break; }
         }
-        if (!rows) { L.imp = { msg: "Không thấy sheet sổ thu chi. File cần có hàng tiêu đề gồm các cột <b>Ngày</b>, <b>Loại</b>, <b>Hạng mục Thu - Chi</b>, <b>Quỹ / TK (nguồn)</b>, <b>Số tiền VND</b>.", cls: "neg" }; return paint(); }
-        const col = (t) => H.findIndex((h) => h === t || h.startsWith(t));
-        const C = { d: col("ngày"), k: col("loại"), c: col("hạng mục"), f: col("quỹ / tk"), t: col("quỹ đến"), n: col("diễn giải"), cur: col("loại tiền tệ gốc"), a: col("số tiền nguyên tệ"), r: col("tỷ giá"), v: col("số tiền vnd"), ch: col("kênh bán") };
-        if (C.f < 0 || C.v < 0) { L.imp = { msg: "Sheet " + esc(sheet) + " thiếu cột <b>Quỹ / TK (nguồn)</b> hoặc <b>Số tiền VND</b>.", cls: "neg" }; return paint(); }
+        if (!rows) {
+          // Nói rõ file đang có những cột nào để người dùng biết thiếu gì.
+          const s0 = wb.SheetNames[0], a0 = XLSX.utils.sheet_to_json(wb.Sheets[s0], { header: 1, raw: true, defval: null }), h0 = (a0.slice(0, 15).find((r) => r && r.filter((c) => c != null && String(c).trim()).length >= 3) || []).filter((c) => c != null && String(c).trim()).slice(0, 12);
+          L.imp = { msg: `Không thấy sheet sổ thu chi. File cần có hàng tiêu đề gồm các cột <b>Ngày</b>, <b>Loại</b> (Thu / Chi / Chuyển quỹ), <b>Hạng mục Thu - Chi</b>, <b>Số tiền VND</b> hoặc <b>Số tiền nguyên tệ</b>; thêm <b>Loại tiền tệ gốc</b>, <b>Tỷ giá</b> nếu là ngoại tệ, và <b>Quỹ / TK (nguồn)</b> nếu chưa chọn quỹ ở trên.${h0.length ? ` Sheet “${esc(s0)}” đang có: ${h0.map((c) => esc(String(c).trim())).join(", ")}.` : ""}`, cls: "neg" }; return paint(); }
+        const col = (t) => H.findIndex((h) => h === t || h.startsWith(t)), ex = (t) => H.indexOf(t);
+        const amtCol = () => { const i = col("số tiền nguyên tệ"); if (i >= 0) return i; const j = H.findIndex((h) => h.startsWith("số tiền") && !h.includes("vnd") && !h.includes("quỹ")); return j; };
+        const C = { d: col("ngày"), k: ex("loại") >= 0 ? ex("loại") : H.findIndex((h) => h.startsWith("loại") && !h.includes("tiền")), c: col("hạng mục"), f: col("quỹ / tk"), t: col("quỹ đến"), n: col("diễn giải"),
+          cur: H.findIndex((h) => h.startsWith("loại tiền") || h === "tiền tệ" || h === "ngoại tệ"), a: amtCol(), r: col("tỷ giá"), v: col("số tiền vnd"), ch: col("kênh bán") };
+        const preF = byId(FUNDS, L.pre.fund), preCur = L.pre.cur, preRate = num(L.pre.rate);
+        if ((C.f < 0 && !preF) || (C.v < 0 && C.a < 0)) { L.imp = { msg: "Sheet " + esc(sheet) + (C.f < 0 && !preF ? " thiếu cột <b>Quỹ / TK (nguồn)</b>: thêm cột này vào file, hoặc chọn <b>Quỹ / tài khoản</b> ở trên để áp cho mọi dòng." : " thiếu cột <b>Số tiền VND</b> hoặc <b>Số tiền nguyên tệ</b>."), cls: "neg" }; return paint(); }
         const out = [], skip = []; let fixed = 0;
         rows.forEach((r, i) => {
           if (!r) return; const kt = normH(r[C.k]); if (!kt) return;
           const line = i + 1 + (rows.length ? 0 : 0);
           const k = kt === "thu" ? "thu" : kt === "chi" ? "chi" : kt.startsWith("chuyển") ? "chuyen" : null;
           let d = xlDate(r[C.d]); if (d && typeof d === "object") { fixed++; d = d.d; }
-          const v = typeof r[C.v] === "number" ? r[C.v] : num(r[C.v]);
-          const fnm = String(r[C.f] == null ? "" : r[C.f]).trim(), tnm = C.t >= 0 ? String(r[C.t] == null ? "" : r[C.t]).trim() : "";
-          const why = !k ? `loại “${esc(r[C.k])}”` : !d ? "ngày không đọc được" : !fnm ? "thiếu quỹ" : !isFinite(v) || !v ? "thiếu số tiền VNĐ" : k === "chuyen" && !tnm ? "chuyển quỹ thiếu quỹ đến" : "";
+          const fnm = (C.f >= 0 && r[C.f] != null && String(r[C.f]).trim()) || (preF ? preF.name : ""), tnm = C.t >= 0 ? String(r[C.t] == null ? "" : r[C.t]).trim() : "";
+          // Tiền tệ, tỷ giá: cột trong file → ô chọn phía trên → tiền tệ / tỷ giá của quỹ. Thiếu số VNĐ thì = nguyên tệ × tỷ giá.
+          const fu = FUNDS.find((x) => x.name === fnm), cell = (j) => j >= 0 && r[j] != null && r[j] !== "" ? (typeof r[j] === "number" ? r[j] : num(r[j])) : null;
+          const cur = normCur((C.cur >= 0 && r[C.cur] != null && String(r[C.cur]).trim()) || preCur || (fu && fu.currency) || "VND");
+          const a0 = cell(C.a), r0 = cell(C.r), rt = cur === "VND" ? 1 : r0 > 0 ? r0 : preRate > 0 && (!preCur || preCur === cur) ? preRate : fu && fu.currency === cur && +fu.rate > 0 ? +fu.rate : null;
+          const vc = cell(C.v), v = vc ? vc : a0 && rt ? Math.round(Math.abs(a0) * rt * 100) / 100 : cur === "VND" && a0 ? a0 : null;
+          const why = !k ? `loại “${esc(r[C.k])}”` : !d ? "ngày không đọc được" : !fnm ? "thiếu quỹ" : cur !== "VND" && a0 && !rt && !vc ? `thiếu tỷ giá ${esc(cur)}` : !isFinite(v) || !v ? "thiếu số tiền" : k === "chuyen" && !tnm ? "chuyển quỹ thiếu quỹ đến" : "";
           if (why) { skip.push(`${why}`); return; }
-          const a = C.a >= 0 && r[C.a] != null && r[C.a] !== "" ? (typeof r[C.a] === "number" ? r[C.a] : num(r[C.a])) : null;
-          const rt = C.r >= 0 && r[C.r] != null && r[C.r] !== "" ? (typeof r[C.r] === "number" ? r[C.r] : num(r[C.r])) : null;
-          const cur = C.cur >= 0 && r[C.cur] ? String(r[C.cur]).trim() : "VND";
+          const a = cur === "VND" ? Math.abs(v) : a0;
           out.push({ d, k, c: C.c >= 0 && r[C.c] ? String(r[C.c]).trim() : "", f: fnm, t: k === "chuyen" ? tnm : "", n: C.n >= 0 && r[C.n] != null ? String(r[C.n]).trim().slice(0, 500) : "",
-            cur, a: isFinite(a) ? a : null, r: isFinite(rt) && rt > 0 ? rt : 1, v: Math.abs(v), ch: C.ch >= 0 ? chanId(r[C.ch]) : null });
+            cur, a: a != null && isFinite(a) ? Math.abs(a) : null, r: rt > 0 ? rt : a ? Math.abs(v) / Math.abs(a) : 1, v: Math.abs(v), ch: C.ch >= 0 ? chanId(r[C.ch]) : null });
         });
         // Sheet số dư đầu (Tồn đầu): Tên quỹ / tài khoản | Số dư đầu kỳ | Loại tiền tệ | Tỷ giá
         let opens = null;
@@ -889,14 +900,35 @@
       L.imp = null; L.key = ""; await loadBase(); await loadSum(true); paint();
     } catch (x) { m.busy = false; m.prog = ""; m.msg = "Chưa điều chỉnh xong: " + esc(x.message || String(x)) + "."; m.cls = "neg"; paint(); }
   }
+  // File mẫu sheet nhập liệu: tiêu đề đúng tên cột web đọc; ví dụ để ở sheet Hướng dẫn cho khỏi bị nhập nhầm.
+  function impTemplate() {
+    if (typeof XLSX === "undefined") { Shell.toast("Không tải được thư viện Excel. Tải lại trang rồi thử lại.", { err: 1 }); return; }
+    const H = ["Ngày", "Loại", "Hạng mục Thu - Chi", "Diễn giải", "Quỹ / TK (nguồn)", "Quỹ đến", "Kênh bán", "Loại tiền tệ gốc", "Số tiền nguyên tệ", "Tỷ giá", "Số tiền VND"];
+    const f1 = FUNDS.find((x) => x.currency === "Peso") || FUNDS[0] || { name: "Ví shop", currency: "Peso", rate: 403 }, f2 = FUNDS.find((x) => (x.currency || "VND") === "VND") || { name: "Tài khoản ngân hàng" };
+    const r1 = +f1.rate > 1 ? +f1.rate : 403, d = today.split("-").reverse().join("/");
+    const ex = [[d, "Thu", "Thu tiền bán hàng qua Shopee", "Tiền đơn ngày " + d, f1.name, "", "Shopee", "Peso", 1000, r1, 1000 * r1],
+      [d, "Chi", "Chi khác", "Mua văn phòng phẩm", f2.name, "", "", "VND", "", "", 250000],
+      [d, "Chuyển quỹ", "Chuyển tiền nội bộ", "Rút ví về ngân hàng", f1.name, f2.name, "", "Peso", 500, r1, ""]];
+    const ws = XLSX.utils.aoa_to_sheet([H]); ws["!cols"] = H.map((h) => ({ wch: h === "Diễn giải" || h.startsWith("Hạng") ? 30 : 16 }));
+    const guide = XLSX.utils.aoa_to_sheet([["Cách điền (xoá sheet này cũng được, web chỉ đọc sheet Nhập liệu Thu - Chi)"], ["Loại: Thu / Chi / Chuyển quỹ. Chuyển quỹ cần cột Quỹ đến."],
+      ["Quỹ / TK (nguồn): đúng tên ở tab Quỹ / tài khoản. Để trống được nếu đã chọn Quỹ / tài khoản trên web trước khi tải file."],
+      ["Loại tiền tệ gốc: VND, Peso (PHP), USD, CNY, THB. Để trống = theo ô Loại tiền trên web, không chọn thì theo tiền tệ của quỹ."],
+      ["Số tiền nguyên tệ × Tỷ giá = Số tiền VND. Chỉ cần điền Số tiền VND, hoặc Số tiền nguyên tệ + Tỷ giá (thiếu tỷ giá thì lấy ô Tỷ giá trên web, rồi tới tỷ giá của quỹ)."],
+      ["Ngày: dd/mm/yyyy."], [], ["Ví dụ (chép sang sheet Nhập liệu Thu - Chi nếu muốn dùng)"], H.map((h, i) => i ? h : "Ngày (ví dụ)"), ...ex]);
+    guide["!cols"] = H.map(() => ({ wch: 18 }));
+    const wb = XLSX.utils.book_new(); XLSX.utils.book_append_sheet(wb, ws, "Nhập liệu Thu - Chi"); XLSX.utils.book_append_sheet(wb, guide, "Hướng dẫn");
+    XLSX.writeFile(wb, "mau-nhap-lieu-thu-chi.xlsx");
+  }
   function vImport() {
     const m = L.imp;
     const pre = L.pre, chO = CAT.channels.map((c) => `<option value="${esc(c.id)}" ${pre.ch === c.id ? "selected" : ""}>${esc(c.name)}</option>`).join("");
     const pick = `<div class="stkform" style="margin-top:6px"><div class="frow">
         <label><span>Kênh ${tip("Kênh bán của số tiền trong file (VD Shopee). Áp cho file ví sàn và các dòng không ghi kênh trong sheet “Nhập liệu Thu - Chi”. Để “Theo quỹ” thì báo cáo lấy kênh đã gắn với quỹ.")}</span><select id="preCh" style="min-width:160px"><option value="">Theo quỹ</option>${chO}</select></label>
-        <label><span>Quỹ / tài khoản ${tip("Dùng cho file ví sàn (Shopee): ví trong file là quỹ nào. Để “Tự nhận theo file” thì web đoán theo tên shop. Sổ MISA và sheet nhập liệu đã ghi quỹ trong từng dòng nên không dùng ô này.")}</span><select id="preFund" style="min-width:200px"><option value="">Tự nhận theo file</option>${FUNDS.filter((x) => x.active !== false).map((x) => `<option value="${esc(x.id)}" ${pre.fund === x.id ? "selected" : ""}>${esc(x.name)}</option>`).join("")}</select></label>
-        <label class="btn ghost sm" for="impFile" style="cursor:pointer;align-self:flex-end">Chọn file Excel sổ thu chi</label><input type="file" id="impFile" accept=".xlsx,.xls" class="sr-only"></div></div><div class="formrow" style="margin-top:0">
-      <span class="muted">Nhận các mẫu: file giao dịch ví Shopee (tải ở Kênh người bán → Số dư → Giao dịch); sổ tiền gửi ngân hàng / sổ quỹ xuất từ MISA; sheet “Nhập liệu Thu - Chi” (Ngày, Loại, Hạng mục, Quỹ / TK, Quỹ đến, Số tiền VND…); hoặc sổ thu chi tải từ web đã sửa (để điều chỉnh số của một quỹ).</span></div>`;
+        <label><span>Quỹ / tài khoản ${tip("Quỹ của số tiền trong file. File ví sàn (Shopee): ví là quỹ nào; để “Tự nhận theo file” thì web đoán theo tên shop. Sheet nhập liệu: áp cho file không có cột Quỹ / TK, hoặc dòng để trống quỹ. Sổ MISA đã ghi quỹ nên không dùng ô này.")}</span><select id="preFund" style="min-width:200px"><option value="">Tự nhận theo file</option>${FUNDS.filter((x) => x.active !== false).map((x) => `<option value="${esc(x.id)}" ${pre.fund === x.id ? "selected" : ""}>${esc(x.name)}</option>`).join("")}</select></label>
+        <label><span>Loại tiền ${tip("Tiền tệ của số tiền trong file. Để “Theo file / quỹ” thì lấy cột Loại tiền tệ gốc trong file, không có thì lấy tiền tệ của quỹ. Chọn ngoại tệ (VD Peso) thì nhập tỷ giá để web quy ra VNĐ cho các dòng không ghi tỷ giá. Chọn trước khi chọn file.")}</span><select id="preCur" style="min-width:140px"><option value="">Theo file / quỹ</option>${CURS.map((c) => `<option ${pre.cur === c ? "selected" : ""}>${esc(c)}</option>`).join("")}</select></label>
+        ${pre.cur && pre.cur !== "VND" ? `<label><span>Tỷ giá ${esc(pre.cur)} → VNĐ ${tip("Áp cho các dòng không có cột Tỷ giá. Dòng có tỷ giá riêng trong file thì giữ tỷ giá đó.")}</span><input type="text" inputmode="decimal" id="preRate" value="${esc(pre.rate)}" placeholder="VD 403" style="width:120px"></label>` : ""}
+        <button type="button" class="btn ghost sm" id="impTpl" style="align-self:flex-end">Tải file mẫu</button><label class="btn ghost sm" for="impFile" style="cursor:pointer;align-self:flex-end">Chọn file Excel sổ thu chi</label><input type="file" id="impFile" accept=".xlsx,.xls" class="sr-only"></div></div><div class="formrow" style="margin-top:0">
+      <span class="muted">Nhận các mẫu: file giao dịch ví Shopee (tải ở Kênh người bán → Số dư → Giao dịch); sổ tiền gửi ngân hàng / sổ quỹ xuất từ MISA; sheet “Nhập liệu Thu - Chi” theo file mẫu (Ngày, Loại, Hạng mục, Quỹ / TK, Loại tiền tệ gốc, Số tiền nguyên tệ, Tỷ giá, Số tiền VND…); hoặc sổ thu chi tải từ web đã sửa (để điều chỉnh số của một quỹ).</span></div>`;
     let body = "";
     if (m.wallet) body = vWallet(m);
     else if (m.rows && m.adj) body = vAdj(m);
@@ -1048,6 +1080,7 @@
       L.fopen = true; L.fcol = k; paint(); const c = document.getElementById({ day: "lD1", cat: "lKind", fund: "lFund", note: "lNote", amt: "lMin" }[k]); if (c) c.focus(); return; }
     if (e.target.closest("#cfReset")) { SC.p = SC.t = SC.ch = null; return scopeChanged(); }
     const by = e.target.closest("[data-by]"); if (by) { F.by = by.dataset.by; store.set("cf_by", F.by); return paint(); }
+    if (e.target.closest("#impTpl")) return impTemplate();
     if (e.target.closest("#lAdd")) { L.add = (L.add && !L.add.id) || L.multi ? null : { day: today, kind: "chi", cat: "", fund: "", to: "", ch: "", cur: "VND", amount: "", rate: "1", note: "" }; L.multi = null; L.imp = null; return paint(); }
     if (e.target.closest("#aCancel")) { L.add = null; return paint(); }
     if (e.target.closest("#aMulti")) { readAdd(); const a = L.add; L.multi = { rows: [{ ...mRow(a), cat: a.cat, amount: a.amount, note: a.note }, ...Array.from({ length: 4 }, () => mRow(a))], msg: "" }; L.add = null; return paint(); }
@@ -1103,6 +1136,8 @@
     if (id === "preCh" || id === "preFund") { L.pre[id === "preCh" ? "ch" : "fund"] = e.target.value; const m = L.imp;
       if (m && m.wallet) { if (id === "preCh") m.ch = e.target.value; else if (e.target.value) { m.fund = e.target.value; const f = byId(FUNDS, m.fund); if (f && f.currency === m.w.cur && +f.rate > 0) m.rate = String(f.rate); paint(); return wCount(); } paint(); }
       return; }
+    if (id === "preCur") { L.pre.cur = e.target.value; const f = byId(FUNDS, L.pre.fund); if (!L.pre.cur || L.pre.cur === "VND") L.pre.rate = ""; else if (!num(L.pre.rate) && f && f.currency === L.pre.cur) L.pre.rate = String(f.rate || "");
+      const m = L.imp; if (m && m.wallet && L.pre.cur === m.w.cur && num(L.pre.rate) > 0) m.rate = L.pre.rate; return paint(); }
     if (id === "impFile" && e.target.files[0]) { const fl = e.target.files[0]; e.target.value = ""; return parseBook(fl); }
     if (L.imp && L.imp.wallet) {
       const m = L.imp;
@@ -1119,6 +1154,9 @@
   });
   let qT = null;
   document.addEventListener("input", (e) => {
+    if (e.target.id === "preRate") { L.pre.rate = e.target.value; const m = L.imp;
+      if (m && m.wallet && L.pre.cur === m.w.cur && num(e.target.value) > 0) { m.rate = e.target.value; const w = $("#wRate"); if (w) w.value = m.rate; document.querySelectorAll(".wV").forEach((el) => { el.textContent = M(+el.dataset.a * num(m.rate)); }); }
+      return; }
     if (L.multi && e.target.dataset && e.target.dataset.mi != null) { const m = L.multi, i = +e.target.dataset.mi, k = e.target.dataset.mf, r = m.rows[i]; if (!r) return; r[k] = e.target.value;
       if (k === "amount" || k === "rate") { const f = byId(FUNDS, r.fund) || {}, el = document.querySelector(`.mV[data-i="${i}"]`); if (el) el.textContent = (f.currency || "VND") !== "VND" && num(r.amount) > 0 ? "= " + M(num(r.amount) * (num(r.rate) || 0)) : ""; }
       return; }
