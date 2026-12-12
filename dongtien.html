@@ -132,6 +132,14 @@
     if (cat) CAT = cat;
     if (fr.error) { dbErr = sqlMissing(fr.error) ? "sql" : fr.error.message; FUNDS = []; } else { dbErr = ""; FUNDS = fr.data || []; }
   }
+  // Chi phí ads Facebook tự về mục chi của quỹ được gắn tài khoản quảng cáo (cash_ads_sync, file SQL 20261212060000_cash_ads.sql).
+  const ADS_TAG = "Chi phí ads Facebook (tự động)", hasAdsCol = () => FUNDS.some((f) => "ads_accounts" in f);
+  let FBACC = null, adsSynced = false;
+  async function syncAds(force) {
+    if (!CAN_WRITE || (adsSynced && !force) || !FUNDS.some((f) => (f.ads_accounts || []).length)) return;
+    adsSynced = true; const { error } = await sb.rpc("cash_ads_sync"); if (error && !sqlMissing(error)) Shell.toast("Chưa cập nhật được chi phí ads Facebook: " + error.message, { err: 1 });
+  }
+  async function loadFbAcc() { if (FBACC) return; FBACC = []; const { data } = await sb.from("fb_ad_accounts").select("id,name,currency,active").order("name"); FBACC = data || []; if (FE) paint(); }
   async function loadSum(force) {
     if (dbErr) return;
     const [f, t] = range(), [pf, pt] = prevRange(f, t), key = [f, t].join("|");
@@ -959,7 +967,7 @@
       for (let pg = 0; pg < 30; pg++) {
         const { data, error } = await sb.from("cash_txns").select("batch,created_at,created_by_name,kind,vnd").not("batch", "is", null).gte("created_at", since).order("created_at", { ascending: false }).range(pg * 1000, pg * 1000 + 999);
         if (error) throw error;
-        (data || []).forEach((r) => { const o = m.get(r.batch) || m.set(r.batch, { batch: r.batch, n: 0, at: r.created_at, by: r.created_by_name || "", thu: 0, chi: 0, chuyen: 0 }).get(r.batch); o.n++; o[r.kind] += +r.vnd || 0; if (r.created_at > o.at) o.at = r.created_at; });
+        (data || []).forEach((r) => { if (r.batch === ADS_TAG) return; const o = m.get(r.batch) || m.set(r.batch, { batch: r.batch, n: 0, at: r.created_at, by: r.created_by_name || "", thu: 0, chi: 0, chuyen: 0 }).get(r.batch); o.n++; o[r.kind] += +r.vnd || 0; if (r.created_at > o.at) o.at = r.created_at; });
         if (!data || data.length < 1000) break;
       }
       BAT = { list: [...m.values()].sort((a, b) => (a.at < b.at ? 1 : -1)) };
@@ -1017,7 +1025,7 @@
     // Quỹ ngoại tệ: dưới số VNĐ ghi thêm số nguyên tệ (giống cột số dư đầu).
     const fxLine = (f) => { const a = clA.get(f.id); return f.currency !== "VND" && a != null ? `<div class="sub2"><span class="${Math.round(a * 100) < 0 ? "neg" : ""}">${a < 0 ? "−" : ""}${qf.format(Math.abs(Math.round(a * 100) / 100))} ${esc(f.currency)}</span></div>` : ""; };
     const rows = FUNDS.filter((f) => fundIn(f)).map((f) => { const d = fundDims(f);
-      return `<tr><td class="l"><b>${esc(f.name)}</b>${f.active ? "" : ' <span class="pill p-mute">ngừng dùng</span>'}</td><td class="l">${esc(f.currency)}${f.currency !== "VND" ? ` <span class="muted">× ${qf.format(f.rate)}</span>` : ""}</td>
+      return `<tr><td class="l"><b>${esc(f.name)}</b>${f.active ? "" : ' <span class="pill p-mute">ngừng dùng</span>'}${(f.ads_accounts || []).length ? `<div class="sub2">Tự ghi chi phí ads Facebook · ${N(f.ads_accounts.length)} tài khoản</div>` : ""}</td><td class="l">${esc(f.currency)}${f.currency !== "VND" ? ` <span class="muted">× ${qf.format(f.rate)}</span>` : ""}</td>
         <td>${f.open_amount == null ? '<span class="pill p-warn">chưa có</span>' : `${qf.format(f.open_amount)} ${f.currency !== "VND" ? esc(f.currency) : "đ"}<div class="sub2">tại ${fmtD(f.open_day)}</div>`}</td>
         <td class="l" style="white-space:normal">${[d.p && dimName("p", d.p), d.t && dimName("t", d.t), d.ch && dimName("ch", d.ch)].filter(Boolean).map(esc).join(" · ") || '<span class="muted">Chung</span>'}</td>
         <td>${cl.get(f.id) == null ? '<span class="muted">–</span>' : Mc(cl.get(f.id)) + fxLine(f)}</td>
@@ -1040,9 +1048,19 @@
       <div class="frow"><label>Dự án<select id="feProj">${opt(CAT.projects, e.project_id, "Không gắn")}</select></label>
         <label>Team<select id="feTeam">${opt(teams, e.team_id, "Không gắn")}</select></label>
         <label>Kênh<select id="feCh">${opt(CAT.channels, e.channel_id, "Không gắn")}</select></label></div>
+      ${vFundAds(e)}
       <div class="msg ${e.cls || ""}" role="status">${e.msg || ""}</div>
       <div class="formrow"><button type="submit" class="btn sm">Lưu quỹ</button><button type="button" class="btn ghost sm" id="feCancel">Huỷ</button>
         ${e.id ? `<span class="grow"></span><button type="button" class="btn ghost sm" id="feDel">${e.arm ? "Bấm lần nữa để xoá quỹ" : "Xoá quỹ"}</button>` : ""}</div></form></div>`;
+  }
+  function vFundAds(e) {
+    const head = `<legend>Chi phí ads Facebook ${tip("Quỹ này trả tiền quảng cáo cho các tài khoản Facebook được chọn (VD agency nạp tiền ads). Mỗi ngày web tự ghi một phiếu chi “Chi tiền quảng cáo, MKT” bằng tổng chi phí Facebook của các tài khoản đó, số lấy từ thẻ Facebook ở trang Chi phí ads. Facebook cập nhật số thì phiếu tự sửa theo.")}</legend>`;
+    if (!hasAdsCol()) return `<fieldset class="radios">${head}<div class="msg muted">Cần admin chạy file SQL <b>20261212060000_cash_ads.sql</b> trên Supabase để dùng phần này.</div></fieldset>`;
+    if (!FBACC) { loadFbAcc(); return `<fieldset class="radios">${head}<p class="muted" role="status">Đang tải danh sách tài khoản quảng cáo…</p></fieldset>`; }
+    const sel = new Set(e.ads || []), list = FBACC.concat([...sel].filter((id) => !FBACC.some((a) => a.id === id)).map((id) => ({ id, name: id, currency: "" })));
+    if (!list.length) return `<fieldset class="radios">${head}<div class="msg muted">Chưa có tài khoản quảng cáo Facebook nào được lấy về. Kết nối ở trang Chi phí ads → thẻ Facebook.</div></fieldset>`;
+    return `<fieldset class="radios">${head}<div style="display:flex;flex-wrap:wrap;gap:4px 16px">${list.map((a) => `<label><input type="checkbox" class="feAds" value="${esc(a.id)}" ${sel.has(a.id) ? "checked" : ""}> ${esc(a.name || a.id)}${a.currency ? ` <span class="muted">(${esc(a.currency)})</span>` : ""}</label>`).join("")}</div>
+      ${sel.size ? `<label style="margin-top:6px">Tính từ ngày ${tip("Để trống = từ ngày của số dư đầu. Chi phí trước ngày này không ghi vào quỹ.")}<input type="date" id="feAdsFrom" value="${esc(e.ads_from || "")}"></label>` : ""}</fieldset>`;
   }
   function readFund() {
     if (!FE) return; const g = (id) => { const x = document.getElementById(id); return x ? (x.type === "checkbox" ? x.checked : x.value) : undefined; };
@@ -1051,15 +1069,20 @@
     const p = g("feProj"); if (p !== undefined && p !== FE.project_id) { FE.project_id = p; const t = byId(CAT.teams, FE.team_id); if (t && p && t.project_id !== p) FE.team_id = ""; }
     FE.team_id = g("feTeam") ?? FE.team_id; FE.channel_id = g("feCh") ?? FE.channel_id;
     if (FE.team_id && !FE.project_id) FE.project_id = teamProj(FE.team_id) || "";
+    if (document.querySelector(".feAds")) FE.ads = [...document.querySelectorAll(".feAds:checked")].map((x) => x.value);
+    FE.ads_from = g("feAdsFrom") ?? FE.ads_from;
   }
   async function saveFund() {
     readFund(); const e = FE, open = e.open === "" || e.open == null ? null : num(e.open), rate = num(e.rate);
     const bad = !e.name.trim() ? "Nhập tên quỹ." : FUNDS.some((f) => f.id !== e.id && f.name.trim().toLowerCase() === e.name.trim().toLowerCase()) ? "Đã có quỹ cùng tên." : !(rate > 0) ? "Tỷ giá phải lớn hơn 0." : open !== null && !isFinite(open) ? "Số dư đầu phải là số (có thể âm), hoặc để trống." : !e.open_day ? "Chọn ngày của số dư đầu." : "";
     if (bad) { e.msg = bad; e.cls = "neg"; return paint(); }
     const row = { name: e.name.trim(), currency: e.currency, rate, open_amount: open, open_day: e.open_day, active: !!e.active, project_id: e.project_id || null, team_id: e.team_id || null, channel_id: e.channel_id || null };
+    if (hasAdsCol()) { row.ads_accounts = e.ads || []; row.ads_from = row.ads_accounts.length && e.ads_from ? e.ads_from : null; }
+    const adsChanged = hasAdsCol() && (() => { const o = byId(FUNDS, e.id) || {}; return JSON.stringify((o.ads_accounts || []).slice().sort()) !== JSON.stringify(row.ads_accounts.slice().sort()) || (o.ads_from || null) !== row.ads_from || (row.ads_accounts.length && (+o.rate !== rate || o.currency !== e.currency)); })();
     const r = e.id ? await sb.from("cash_funds").update(row).eq("id", e.id) : await sb.from("cash_funds").insert(row);
     if (r.error) { e.msg = "Chưa lưu được: " + esc(r.error.message); e.cls = "neg"; return paint(); }
-    Shell.toast("Đã lưu quỹ."); FE = null; await loadBase(); await loadSum(true); paint();
+    Shell.toast(adsChanged ? "Đã lưu quỹ. Đang cập nhật chi phí ads Facebook…" : "Đã lưu quỹ."); FE = null; await loadBase(); if (adsChanged) { const x = await sb.rpc("cash_ads_sync"); if (x.error) Shell.toast("Chưa cập nhật được chi phí ads Facebook: " + x.error.message, { err: 1 }); }
+    await loadSum(true); paint();
   }
   async function delFund() {
     if (!FE.arm) { FE.arm = true; paint(); setTimeout(() => { if (FE) { FE.arm = false; paint(); } }, 5000); return; }
@@ -1115,7 +1138,7 @@
       return paint();
     }
     if (e.target.closest("#fNew")) { FE = { id: "", name: "", currency: "VND", rate: "1", open: "", open_day: today.slice(0, 8) + "01", active: true, project_id: "", team_id: "", channel_id: "" }; return paint(); }
-    const fe = e.target.closest("[data-fedit]"); if (fe) { const f = byId(FUNDS, fe.dataset.fedit); FE = { id: f.id, name: f.name, currency: f.currency, rate: String(f.rate), open: f.open_amount == null ? "" : String(f.open_amount), open_day: f.open_day, active: f.active, project_id: f.project_id || "", team_id: f.team_id || "", channel_id: f.channel_id || "" }; paint(); const x = $("#feName"); if (x) x.focus(); return; }
+    const fe = e.target.closest("[data-fedit]"); if (fe) { const f = byId(FUNDS, fe.dataset.fedit); FE = { id: f.id, name: f.name, currency: f.currency, rate: String(f.rate), open: f.open_amount == null ? "" : String(f.open_amount), open_day: f.open_day, active: f.active, project_id: f.project_id || "", team_id: f.team_id || "", channel_id: f.channel_id || "", ads: (f.ads_accounts || []).slice(), ads_from: f.ads_from || "" }; paint(); const x = $("#feName"); if (x) x.focus(); return; }
     if (e.target.closest("#feCancel")) { FE = null; return paint(); }
     if (e.target.closest("#feDel")) return delFund();
     if (e.target.closest("#cfIdle")) { SHOW_IDLE = !SHOW_IDLE; return paint(); }
@@ -1153,6 +1176,7 @@
     }
     if (["aKind", "aFund", "aCur", "aTo"].includes(id)) { readAdd(); return paint(); }
     if (["feCur", "feProj", "feTeam"].includes(id)) { readFund(); return paint(); }
+    if (e.target.classList && e.target.classList.contains("feAds")) { readFund(); return paint(); }
   });
   let qT = null;
   document.addEventListener("input", (e) => {
@@ -1177,6 +1201,7 @@
 
   paint();
   await loadBase(); paint();
+  await syncAds();
   await loadSum();
   if (tab === "so") loadLedger();
 })();
