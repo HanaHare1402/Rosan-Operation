@@ -354,7 +354,7 @@
   }
 
   // ---------- sổ thu chi ----------
-  const L = { q: "", kind: "", fund: "", f: { d1: "", d2: "", cat: "", note: "", min: "", max: "" }, fopen: false, page: 0, rows: null, total: 0, key: "", err: "", add: null, multi: null, imp: null, arm: null, pre: { fund: "", ch: "", cur: "", rate: "" } };
+  const L = { q: "", kind: "", fund: "", f: { d1: "", d2: "", cat: "", note: "", min: "", max: "" }, fopen: false, page: 0, rows: null, total: 0, key: "", err: "", add: null, multi: null, imp: null, arm: null, sel: new Set(), del: null, undo: null, pre: { fund: "", ch: "", cur: "", rate: "" } };
   const LIM = 100;
   // Áp kỳ, phạm vi, ô tìm và lọc cột vào truy vấn sổ (dùng cho xem sổ và đổi hạng mục hàng loạt). null: phạm vi không có quỹ nào.
   function lQuery(q) {
@@ -373,7 +373,7 @@
   async function loadLedger(force) {
     if (dbErr) return;
     const [f, t] = range(), key = [f, t, L.q, L.kind, L.fund, JSON.stringify(L.f), L.page, scopeAll() ? "" : JSON.stringify([...(SC.p || []), "|", ...(SC.t || []), "|", ...(SC.ch || []), SC.shared])].join("§");
-    if (!force && key === L.key) return; L.key = key; L.err = ""; if (!L.rows || !L.rows.length && !L.total) { L.rows = null; paint(); }   // đang có bảng thì giữ nguyên tới khi có số mới (giữ ô lọc đang gõ)
+    if (!force && key === L.key) return; const bk = key.split("§").filter((_, i) => i !== 6).join("§"); if (L.bkey !== bk) { L.sel.clear(); L.del = null; } L.bkey = bk; L.key = key; L.err = ""; if (!L.rows || !L.rows.length && !L.total) { L.rows = null; paint(); }   // đang có bảng thì giữ nguyên tới khi có số mới (giữ ô lọc đang gõ)
     const q0 = lQuery(sb.from("cash_txns").select("*", { count: "exact" }));
     if (!q0) { L.rows = []; L.total = 0; return paint(); }
     let q = q0;
@@ -399,24 +399,34 @@
       <th class="l"><select id="lFund" aria-label="Lọc quỹ"><option value="">Mọi quỹ</option>${FUNDS.map((x) => `<option value="${esc(x.id)}" ${L.fund === x.id ? "selected" : ""}>${esc(x.name)}</option>`).join("")}</select></th>
       <th class="l"><input type="text" id="lNote" value="${esc(L.f.note)}" placeholder="Diễn giải chứa…" aria-label="Lọc diễn giải"></th>
       <th><div class="lfpair"><input type="text" inputmode="decimal" id="lMin" value="${esc(L.f.min)}" placeholder="Từ" aria-label="Số tiền từ (VNĐ)"><input type="text" inputmode="decimal" id="lMax" value="${esc(L.f.max)}" placeholder="Đến" aria-label="Số tiền đến (VNĐ)"></div></th>${CAN_WRITE ? "<th></th>" : ""}</tr>`;
-    const thead = `<thead><tr><th class="l">Ngày${fb("day", "ngày")}</th><th class="l">Loại · hạng mục${fb("cat", "loại, hạng mục")}</th><th class="l">Quỹ${fb("fund", "quỹ")}</th><th class="l">Diễn giải${fb("note", "diễn giải")}</th><th>Số tiền (VNĐ)${fb("amt", "số tiền")}</th>${CAN_WRITE ? '<th><span class="sr-only">Thao tác</span></th>' : ""}</tr>${frow}</thead>`;
+    const pageAll = L.rows && L.rows.length && L.rows.every((r) => L.sel.has(r.id));
+    const thead = `<thead><tr><th class="l">${CAN_WRITE && L.rows && L.rows.length ? `<input type="checkbox" id="lSelAll" ${pageAll ? "checked" : ""} aria-label="Chọn mọi giao dịch trang này" style="margin-right:6px">` : ""}Ngày${fb("day", "ngày")}</th><th class="l">Loại · hạng mục${fb("cat", "loại, hạng mục")}</th><th class="l">Quỹ${fb("fund", "quỹ")}</th><th class="l">Diễn giải${fb("note", "diễn giải")}</th><th>Số tiền (VNĐ)${fb("amt", "số tiền")}</th>${CAN_WRITE ? '<th><span class="sr-only">Thao tác</span></th>' : ""}</tr>${frow}</thead>`;
     const cols = CAN_WRITE ? 6 : 5;
     const body = L.rows == null ? `<p class="muted" role="status">Đang tải sổ…</p><div class="skel" style="height:120px"></div>`
       : L.err ? `<div class="msg neg">Chưa tải được sổ: ${esc(L.err)}</div>`
       : !L.rows.length && !fshow && !L.q ? Shell.empty("inbox", "Không có giao dịch", "Kỳ đang chọn chưa có giao dịch nào.", "")
       : `<div class="tw"><table class="fltab">${thead}<tbody>
-        ${L.rows.map((r) => `<tr><td class="l">${fmtD(r.day)}</td><td class="l" style="white-space:normal"><span class="pill ${r.kind === "thu" ? "p-good" : r.kind === "chi" ? "p-bad" : "p-info"}">${KIND[r.kind]}</span> ${esc(r.cat)}</td>
+        ${L.rows.map((r) => `<tr><td class="l">${CAN_WRITE ? `<input type="checkbox" class="lSel" data-id="${r.id}" ${L.sel.has(r.id) ? "checked" : ""} aria-label="Chọn giao dịch ngày ${fmtD(r.day)}" style="margin-right:6px">` : ""}${fmtD(r.day)}</td><td class="l" style="white-space:normal"><span class="pill ${r.kind === "thu" ? "p-good" : r.kind === "chi" ? "p-bad" : "p-info"}">${KIND[r.kind]}</span> ${esc(r.cat)}</td>
           <td class="l">${esc(fundName(r.fund_id))}${r.fund_to ? ` <span aria-label="sang">→</span> ${esc(fundName(r.fund_to))}` : ""}</td><td class="l" style="white-space:normal;max-width:320px">${esc(r.note)}${r.batch ? `<div class="sub2">từ file ${esc(r.batch)}</div>` : ""}</td>
           <td><b>${r.kind === "chi" ? "−" : ""}${N(r.vnd)}</b>${r.currency && r.currency !== "VND" && r.amount != null ? `<div class="sub2">${qf.format(r.amount)} ${esc(r.currency)} × ${qf.format(r.rate)}</div>` : ""}${r.kind === "chuyen" && r.amount_to != null ? `<div class="sub2">quỹ nhận: ${qf.format(r.amount_to)} ${esc((byId(FUNDS, r.fund_to) || {}).currency || "")}</div>` : ""}</td>
           ${CAN_WRITE ? `<td style="white-space:nowrap"><button type="button" class="btn ghost sm" data-ledit="${r.id}" aria-label="Sửa giao dịch ngày ${fmtD(r.day)}">Sửa</button> <button type="button" class="btn ghost sm" data-ldel="${r.id}">${L.arm === r.id ? "Bấm lần nữa để xoá" : "Xoá"}</button></td>` : ""}</tr>`).join("") || `<tr><td class="l muted" colspan="${cols}">Không có giao dịch khớp bộ lọc. <button type="button" class="lnk" id="lClear2">Xoá lọc</button></td></tr>`}</tbody></table></div>
         <div class="formrow" style="justify-content:space-between"><span class="muted">${L.rows.length ? `${N(L.page * LIM + 1)}–${N(L.page * LIM + L.rows.length)} / ` : ""}${N(L.total)} giao dịch</span><span><button type="button" class="btn ghost sm" id="lPrev" ${L.page ? "" : "disabled"}>Trang trước</button> <button type="button" class="btn ghost sm" id="lNext" ${(L.page + 1) * LIM < L.total ? "" : "disabled"}>Trang sau</button></span></div>`;
     const canBulk = CAN_WRITE && (lFiltered() || L.q.trim()) && L.rows && L.total > 0;
-    const B = L.bulk, bulk = !canBulk ? "" : !B ? `<div class="formrow" style="margin:0 0 10px"><button type="button" class="btn ghost sm" id="lBulk">Đổi hạng mục ${N(L.total)} giao dịch đang lọc</button></div>`
+    // Xoá hàng loạt: các dòng đã tích, hoặc mọi giao dịch đang lọc. Bấm hai lần; xoá xong có nút khôi phục.
+    const D = L.del, nSel = L.sel.size;
+    const delBox = !CAN_WRITE ? "" : (L.undo ? `<div class="msg pos" role="status" style="margin:0 0 10px">Đã xoá <b>${N(L.undo.rows.length)}</b> giao dịch. <button type="button" class="btn ghost sm" id="lUndo" ${L.undo.busy ? "disabled" : ""}>${L.undo.busy ? "Đang khôi phục…" : "Khôi phục"}</button> <button type="button" class="lnk" id="lUndoX">Ẩn</button></div>` : "")
+      + (nSel ? `<div class="formrow" style="margin:0 0 10px;align-items:center"><b>Đã chọn ${N(nSel)} giao dịch</b><button type="button" class="btn ghost sm" id="lDelSel" ${D && D.busy ? "disabled" : ""}>${D && D.busy && D.mode === "sel" ? "Đang xoá…" : D && D.mode === "sel" ? `Bấm lần nữa để xoá ${N(nSel)} giao dịch` : `Xoá ${N(nSel)} giao dịch đã chọn`}</button><button type="button" class="btn ghost sm" id="lSelClear">Bỏ chọn</button></div>` : "")
+      + (D && D.mode === "sel" && !D.busy ? `<div class="msg warn" style="margin:0 0 10px">Xoá <b>${N(nSel)}</b> giao dịch đã chọn khỏi sổ. Số dư quỹ và báo cáo tính lại ngay. Xoá xong vẫn bấm “Khôi phục” được.</div>` : "")
+      + (D && D.mode === "flt" && !D.busy ? `<div class="msg warn" style="margin:0 0 10px">Xoá <b>${N(L.total)}</b> giao dịch đang lọc (mọi trang, không chỉ trang đang xem) khỏi sổ. Số dư quỹ và báo cáo tính lại ngay. Xoá xong vẫn bấm “Khôi phục” được.</div>` : "")
+      + (D && D.busy ? `<p class="muted" role="status" style="margin:0 0 10px">${esc(D.prog || "Đang xoá…")}</p>` : "")
+      + (D && D.err ? `<div class="msg neg" style="margin:0 0 10px">${D.err}</div>` : "");
+    const delFlt = canBulk ? `<button type="button" class="btn ghost sm" id="lDelFlt" ${D && D.busy ? "disabled" : ""}>${D && D.mode === "flt" && !D.busy ? `Bấm lần nữa để xoá ${N(L.total)} giao dịch` : `Xoá ${N(L.total)} giao dịch đang lọc`}</button>` : "";
+    const B = L.bulk, bulk = delBox + (!canBulk ? "" : !B ? `<div class="formrow" style="margin:0 0 10px"><button type="button" class="btn ghost sm" id="lBulk">Đổi hạng mục ${N(L.total)} giao dịch đang lọc</button>${delFlt}</div>`
       : `<form id="bulkForm" class="stkform" novalidate style="margin:0 0 12px"><div class="frow"><label class="grow">Hạng mục mới cho ${N(L.total)} giao dịch đang lọc<input type="text" id="bCat" list="dlBulk" value="${esc(B.cat)}" placeholder="Chọn hoặc gõ hạng mục"></label></div>
         <datalist id="dlBulk">${[...new Set(L.kind ? CATS[L.kind] : [...CATS.thu, ...CATS.chi, ...CATS.chuyen])].map((c) => `<option value="${esc(c)}">`).join("")}</datalist>
         ${B.arm ? `<div class="msg warn">Đổi hạng mục của <b>${N(L.total)}</b> giao dịch đang lọc (mọi trang, không chỉ trang đang xem) thành <b>“${esc(B.cat)}”</b>. Báo cáo theo hạng mục tính lại theo hạng mục mới. Bấm “Xác nhận đổi” để làm.</div>` : ""}
         <div class="msg ${B.cls || ""}" role="status">${B.msg || ""}</div>
-        <div class="formrow"><button type="submit" class="btn sm" ${B.busy ? "disabled" : ""}>${B.busy ? "Đang đổi…" : B.arm ? "Xác nhận đổi" : "Đổi hạng mục"}</button><button type="button" class="btn ghost sm" id="bCancel">Huỷ</button></div></form>`;
+        <div class="formrow"><button type="submit" class="btn sm" ${B.busy ? "disabled" : ""}>${B.busy ? "Đang đổi…" : B.arm ? "Xác nhận đổi" : "Đổi hạng mục"}</button><button type="button" class="btn ghost sm" id="bCancel">Huỷ</button></div></form>`);
     return head("Sổ thu chi", "Mỗi giao dịch một dòng. Khi lọc theo phạm vi, sổ hiện giao dịch của các quỹ thuộc phạm vi đó.") + tools + (L.imp ? vImport() : "") + (L.add ? vAdd() : "") + (L.multi ? vMulti() : "") + `<div class="card">${bulk}${body}</div>`;
   }
   // Chuyển quỹ sang quỹ khác tiền tệ: trả về tiền tệ của quỹ nhận (để hỏi số tiền thực nhận).
@@ -502,6 +512,29 @@
     Shell.toast(`Đã lưu ${N(out.length)} giao dịch. Báo cáo đã tính lại.`);
     const last = m.rows.filter((r) => !mEmpty(r)).pop();
     L.multi = { rows: Array.from({ length: 5 }, () => mRow(last)), msg: "" }; L.key = ""; await loadSum(true); paint();
+  }
+  async function delMany(mode) {
+    const D = L.del;
+    if (!D || D.mode !== mode || D.busy) { L.del = { mode }; paint(); clearTimeout(delMany.t); delMany.t = setTimeout(() => { if (L.del && L.del.mode === mode && !L.del.busy) { L.del = null; paint(); } }, 8000); return; }
+    D.busy = true; D.prog = "Đang lấy các giao dịch cần xoá…"; paint();
+    try {
+      let rows = [];
+      if (mode === "sel") { const ids = [...L.sel]; for (let i = 0; i < ids.length; i += 300) { const { data, error } = await sb.from("cash_txns").select("*").in("id", ids.slice(i, i + 300)); if (error) throw error; rows = rows.concat(data || []); } }
+      else for (let pg = 0; pg < 50; pg++) { const q = lQuery(sb.from("cash_txns").select("*")); if (!q) break; const { data, error } = await q.order("id").range(pg * 1000, pg * 1000 + 999); if (error) throw error; rows = rows.concat(data || []); if (!data || data.length < 1000) break; }
+      const ids = rows.map((r) => r.id);
+      for (let i = 0; i < ids.length; i += 300) { D.prog = `Đang xoá ${N(Math.min(i + 300, ids.length))} / ${N(ids.length)}…`; paint(); const { error } = await sb.from("cash_txns").delete().in("id", ids.slice(i, i + 300)); if (error) { L.undo = i ? { rows: rows.slice(0, i) } : null; throw error; } }
+      L.undo = { rows }; L.sel.clear(); L.del = null;
+      Shell.toast(`Đã xoá ${N(rows.length)} giao dịch. Báo cáo đã tính lại.`);
+    } catch (x) { L.del = { mode: null, err: "Chưa xoá xong: " + esc(x.message || String(x)) + "." }; }
+    L.key = ""; await loadSum(true); loadLedger(true);
+  }
+  async function undoDel() {
+    const U = L.undo; if (!U || U.busy) return; U.busy = true; paint();
+    const strip = (r) => { const o = { ...r }; delete o.id; return o; };
+    try { for (let i = 0; i < U.rows.length; i += 500) { const { error } = await sb.from("cash_txns").insert(U.rows.slice(i, i + 500).map(strip)); if (error) throw error; }
+      Shell.toast(`Đã khôi phục ${N(U.rows.length)} giao dịch.`); L.undo = null;
+    } catch (x) { U.busy = false; Shell.toast("Chưa khôi phục được: " + (x.message || x), { err: 1 }); }
+    L.key = ""; await loadSum(true); loadLedger(true);
   }
   async function saveBulk() {
     const B = L.bulk; B.cat = ($("#bCat") || {}).value || B.cat; const cat = B.cat.trim();
@@ -1136,6 +1169,11 @@
     if (e.target.closest("#mCancel")) { L.multi = null; return paint(); }
     if (e.target.closest("#mAdd") || e.target.closest("#mAdd5")) { const m = L.multi, n = e.target.closest("#mAdd5") ? 5 : 1; for (let k = 0; k < n; k++) m.rows.push(mRow(m.rows[m.rows.length - 1])); paint(); const el = document.querySelector(`[data-mi="${m.rows.length - n}"][data-mf="amount"]`); if (el) el.focus(); return; }
     const md = e.target.closest("[data-mdel]"); if (md && L.multi) { const m = L.multi, i = +md.dataset.mdel; m.rows.splice(i, 1); if (m.bad) m.bad = {}; return paint(); }
+    if (e.target.closest("#lDelSel")) return delMany("sel");
+    if (e.target.closest("#lDelFlt")) return delMany("flt");
+    if (e.target.closest("#lSelClear")) { L.sel.clear(); L.del = null; return paint(); }
+    if (e.target.closest("#lUndo")) return undoDel();
+    if (e.target.closest("#lUndoX")) { L.undo = null; return paint(); }
     if (e.target.closest("#lBulk")) { L.bulk = { cat: "", arm: false, msg: "" }; paint(); const x = $("#bCat"); if (x) x.focus(); return; }
     if (e.target.closest("#bCancel")) { L.bulk = null; return paint(); }
     const le = e.target.closest("[data-ledit]"); if (le) {
@@ -1167,6 +1205,8 @@
     if (e.target.closest("#cfIdle")) { SHOW_IDLE = !SHOW_IDLE; return paint(); }
   });
   document.addEventListener("change", (e) => {
+    if (e.target.classList && e.target.classList.contains("lSel")) { const id = +e.target.dataset.id; e.target.checked ? L.sel.add(id) : L.sel.delete(id); L.del = null; return paint(); }
+    if (e.target.id === "lSelAll") { (L.rows || []).forEach((r) => e.target.checked ? L.sel.add(r.id) : L.sel.delete(r.id)); L.del = null; return paint(); }
     const id = e.target.id;
     if (id === "cfPreset") { const v = e.target.value; if (v === "custom" && F.preset !== "custom") { const [f, t] = range(); F.from = f; F.to = t; } F.preset = v; store.set("cf_preset", v); L.page = 0; paint(); loadSum(); if (tab === "so") loadLedger(); return; }
     if (id === "cfFrom" || id === "cfTo") { const f = $("#cfFrom").value, t = $("#cfTo").value; if (f && t && f <= t) { F.from = f; F.to = t; L.page = 0; loadSum(); if (tab === "so") loadLedger(); } else Shell.toast("Ngày bắt đầu phải trước hoặc bằng ngày kết thúc.", { err: 1 }); return; }
