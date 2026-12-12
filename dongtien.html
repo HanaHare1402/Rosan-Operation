@@ -173,7 +173,16 @@
         else pre ? (a.open -= r.v, a.oA -= q) : (a.cout += r.v, a.coutA += q); }
       if (b && r.k === "chuyen") { const q = fx(b, r.at, r.v); pre ? (b.open += r.v, b.oA += q) : (b.cin += r.v, b.cinA += q); }
     });
-    return [...m.values()].map((x) => ({ ...x, close: x.open + x.thu - x.chi + x.cin - x.cout, closeA: x.oA + x.thuA - x.chiA + x.cinA - x.coutA, fxOn: (x.f.currency || "VND") !== "VND", used: x.open || x.thu || x.chi || x.cin || x.cout }));
+    // Quỹ ngoại tệ: số nguyên tệ về 0 thì số quy đổi VNĐ cũng về 0. Phần VNĐ còn sót lại chỉ là chênh lệch tỷ giá
+    // (mua vào / chi ra ở các tỷ giá khác nhau), giữ ở fxOpen / fxClose để ghi chú, không tính vào tồn quỹ.
+    const z = (a) => Math.abs(a) < 0.005;
+    return [...m.values()].map((x) => {
+      const fxOn = (x.f.currency || "VND") !== "VND", closeA = x.oA + x.thuA - x.chiA + x.cinA - x.coutA;
+      let open = x.open, close = x.open + x.thu - x.chi + x.cin - x.cout, fxOpen = 0, fxClose = 0;
+      if (fxOn && z(x.oA) && open) { fxOpen = open; open = 0; }
+      if (fxOn && z(closeA) && close) { fxClose = close; close = 0; }
+      return { ...x, open, close, closeA, fxOpen, fxClose, fxOn, used: open || x.thu || x.chi || x.cin || x.cout || fxOpen };
+    });
   }
 
   // ---------- vẽ ----------
@@ -239,13 +248,14 @@
     const attn = (neg.length ? `<div class="msg neg" role="status"><b>${N(neg.length)} quỹ đang âm</b> cuối kỳ: ${neg.map((x) => `${esc(x.f.name)} (${M(x.close)})`).join(", ")}. Quỹ không thể âm: kiểm tra số dư đầu hoặc giao dịch còn thiếu.</div>` : "")
       + (noOpen.length ? `<div class="msg warn"><b>${N(noOpen.length)} quỹ chưa có số dư đầu:</b> ${noOpen.map((x) => esc(x.f.name)).join(", ")}. ${CAN_WRITE ? '<button type="button" class="lnk" data-tab="quy">Nhập số dư đầu</button>' : ""}</div>` : "");
     const fxs = (x, a) => x.fxOn ? `<div class="sub2">${a < 0 ? "−" : ""}${qf.format(Math.abs(Math.round(a * 100) / 100))} ${esc(x.f.currency)}</div>` : "";
+    const fxNote = (v) => Math.round(v) ? `<div class="sub2">bỏ chênh lệch tỷ giá ${v < 0 ? "−" : ""}${M(Math.abs(v))} ${tip("Số nguyên tệ của quỹ đã về 0 nên tồn quỹ quy đổi tính là 0. Số VNĐ còn lại chỉ do mua vào và chi ra ở các tỷ giá khác nhau (chênh lệch tỷ giá), không phải tiền thật còn trong quỹ.")}</div>` : "";
     const idle = ft.filter((x) => !x.used), rows = ft.filter((x) => x.used || SHOW_IDLE).sort((a, b) => b.close - a.close);
     const tr = rows.map((x) => { const d = fundDims(x.f);
       return `<tr><td class="l"><b>${esc(x.f.name)}</b><div class="sub2">${[x.f.currency !== "VND" ? x.f.currency : "", d.t ? dimName("t", d.t) : d.p ? dimName("p", d.p) : "Chung", d.ch ? dimName("ch", d.ch) : ""].filter(Boolean).map(esc).join(" · ")}</div></td>
-        <td>${x.f.open_amount == null && x.open === 0 ? '<span class="pill p-warn">chưa có</span>' : Mc(x.open) + fxs(x, x.oA)}</td><td>${x.thu ? M(x.thu) + fxs(x, x.thuA) : '<span class="muted">–</span>'}</td><td>${x.chi ? M(x.chi) + fxs(x, x.chiA) : '<span class="muted">–</span>'}</td>
-        <td>${x.cin || x.cout ? (x.cin ? `<div><span class="muted">nhận</span> +${M(x.cin)}</div>${fxs(x, x.cinA)}` : "") + (x.cout ? `<div${x.cin ? ' style="margin-top:4px"' : ""}><span class="muted">đi</span> −${M(x.cout)}</div>${fxs(x, -x.coutA)}` : "") : '<span class="muted">–</span>'}</td><td><b>${Mc(x.close)}</b>${Math.round(x.close) < 0 ? ' <span class="pill p-bad">âm</span>' : ""}${fxs(x, x.closeA)}</td></tr>`; }).join("");
+        <td>${x.f.open_amount == null && x.open === 0 ? '<span class="pill p-warn">chưa có</span>' : Mc(x.open) + fxs(x, x.oA) + fxNote(x.fxOpen)}</td><td>${x.thu ? M(x.thu) + fxs(x, x.thuA) : '<span class="muted">–</span>'}</td><td>${x.chi ? M(x.chi) + fxs(x, x.chiA) : '<span class="muted">–</span>'}</td>
+        <td>${x.cin || x.cout ? (x.cin ? `<div><span class="muted">nhận</span> +${M(x.cin)}</div>${fxs(x, x.cinA)}` : "") + (x.cout ? `<div${x.cin ? ' style="margin-top:4px"' : ""}><span class="muted">đi</span> −${M(x.cout)}</div>${fxs(x, -x.coutA)}` : "") : '<span class="muted">–</span>'}</td><td><b>${Mc(x.close)}</b>${Math.round(x.close) < 0 ? ' <span class="pill p-bad">âm</span>' : ""}${fxs(x, x.closeA)}${fxNote(x.fxClose)}</td></tr>`; }).join("");
     const S = rows.reduce((s, x) => { s.open += x.open; s.thu += x.thu; s.chi += x.chi; s.cin += x.cin; s.cout += x.cout; s.close += x.close; return s; }, { open: 0, thu: 0, chi: 0, cin: 0, cout: 0, close: 0 });
-    const fundCard = `<div class="card"><div class="cardhead"><div><h2>Tồn quỹ theo từng quỹ / tài khoản ${tip("Số quy đổi ra VNĐ. Quỹ ngoại tệ (USD, Peso, CNY…) hiện thêm số tiền nguyên tệ ở dòng dưới. Đầu kỳ + Thu − Chi ± Chuyển quỹ = Cuối kỳ. Chuyển quỹ: tiền chuyển giữa các quỹ của công ty — dòng “nhận” là tiền quỹ nhận vào, dòng “đi” là tiền quỹ chuyển đi, đều quy ra VNĐ (dưới là số nguyên tệ quỹ thực nhận / thực chuyển). Đầu kỳ + Thu − Chi + Nhận − Đi = Cuối kỳ.")}</h2></div></div>
+    const fundCard = `<div class="card"><div class="cardhead"><div><h2>Tồn quỹ theo từng quỹ / tài khoản ${tip("Số quy đổi ra VNĐ. Quỹ ngoại tệ (USD, Peso, CNY…) hiện thêm số tiền nguyên tệ ở dòng dưới. Đầu kỳ + Thu − Chi ± Chuyển quỹ = Cuối kỳ. Quỹ ngoại tệ có số nguyên tệ bằng 0 thì số dư quy đổi tính là 0; phần chênh lệch tỷ giá còn lại ghi ở dòng nhỏ “bỏ chênh lệch tỷ giá”. Chuyển quỹ: tiền chuyển giữa các quỹ của công ty — dòng “nhận” là tiền quỹ nhận vào, dòng “đi” là tiền quỹ chuyển đi, đều quy ra VNĐ (dưới là số nguyên tệ quỹ thực nhận / thực chuyển). Đầu kỳ + Thu − Chi + Nhận − Đi = Cuối kỳ.")}</h2></div></div>
       <div class="tw"><table><thead><tr><th class="l">Quỹ / tài khoản</th><th>Đầu kỳ</th><th>Thu</th><th>Chi</th><th>Chuyển quỹ</th><th>Cuối kỳ</th></tr></thead><tbody>${tr || `<tr><td class="l muted" colspan="6">Không có quỹ nào trong phạm vi đang chọn.</td></tr>`}</tbody>
       <tfoot><tr><td class="l"><b>Tổng cộng</b> <span class="muted">${N(rows.length)} quỹ</span></td><td><b>${Mc(S.open)}</b></td><td><b>${M(S.thu)}</b></td><td><b>${M(S.chi)}</b></td><td><div><span class="muted">nhận</span> <b>+${M(S.cin)}</b></div><div><span class="muted">đi</span> <b>−${M(S.cout)}</b></div></td><td><b>${Mc(S.close)}</b></td></tr></tfoot></table></div>
       ${idle.length ? `<p class="hint keep" style="margin-top:8px">${SHOW_IDLE ? "" : `Đang ẩn ${N(idle.length)} quỹ không có số dư và không phát sinh trong kỳ. `}<button type="button" class="lnk" id="cfIdle" aria-pressed="${SHOW_IDLE}">${SHOW_IDLE ? "Ẩn quỹ không phát sinh" : "Hiện tất cả"}</button></p>` : ""}
