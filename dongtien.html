@@ -1062,7 +1062,16 @@
     if (!FBACC) { loadFbAcc(); return `<fieldset class="radios">${head}<p class="muted" role="status">Đang tải danh sách tài khoản quảng cáo…</p></fieldset>`; }
     const sel = new Set(e.ads || []), list = FBACC.concat([...sel].filter((id) => !FBACC.some((a) => a.id === id)).map((id) => ({ id, name: id, currency: "" })));
     if (!list.length) return `<fieldset class="radios">${head}<div class="msg muted">Chưa có tài khoản quảng cáo Facebook nào được lấy về. Kết nối ở trang Chi phí ads → thẻ Facebook.</div></fieldset>`;
-    return `<fieldset class="radios">${head}<div style="display:flex;flex-wrap:wrap;gap:4px 16px">${list.map((a) => `<label><input type="checkbox" class="feAds" value="${esc(a.id)}" ${sel.has(a.id) ? "checked" : ""}> ${esc(a.name || a.id)}${a.currency ? ` <span class="muted">(${esc(a.currency)})</span>` : ""}</label>`).join("")}</div>
+    // Nhóm theo tên: tài khoản R (VD “Rosan Agency R51”), tài khoản T (VD “T107”), còn lại. Mỗi nhóm có nút chọn / bỏ chọn cả nhóm.
+    const grpOf = (a) => { const n = String(a.name || a.id).trim(); return /^T\s*\d/i.test(n) ? "T" : /(^|\s)R\s*\d/i.test(n) ? "R" : "K"; };
+    const GN = { R: "Tài khoản R", T: "Tài khoản T", K: "Tài khoản khác" }, nat = (a, b) => String(a.name || a.id).localeCompare(String(b.name || b.id), "vi", { numeric: true });
+    const groups = ["R", "T", "K"].map((g) => [g, list.filter((a) => grpOf(a) === g).sort(nat)]).filter(([, l]) => l.length);
+    const box = (a) => `<label><input type="checkbox" class="feAds" data-grp="${grpOf(a)}" value="${esc(a.id)}" ${sel.has(a.id) ? "checked" : ""}> ${esc(a.name || a.id)}${a.currency ? ` <span class="muted">(${esc(a.currency)})</span>` : ""}</label>`;
+    const gHtml = groups.map(([g, l]) => { const on = l.filter((a) => sel.has(a.id)).length, all = on === l.length;
+      return `<div style="margin-top:8px;flex-basis:100%;width:100%"><div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap"><b>${GN[g]}</b><span class="muted">${N(on)} / ${N(l.length)} đã chọn</span>
+        <button type="button" class="btn ghost sm" data-adsall="${g}" data-on="${all ? 0 : 1}">${all ? "Bỏ chọn tất cả" : "Chọn tất cả"} ${g === "K" ? "tài khoản khác" : "tài khoản " + g}</button></div>
+        <div style="display:flex;flex-wrap:wrap;gap:4px 16px;margin-top:4px">${l.map(box).join("")}</div></div>`; }).join("");
+    return `<fieldset class="radios">${head}${gHtml}
       ${sel.size ? `<label style="margin-top:6px">Tính từ ngày ${tip("Để trống = từ ngày của số dư đầu. Chi phí trước ngày này không ghi vào quỹ.")}<input type="date" id="feAdsFrom" value="${esc(e.ads_from || "")}"></label>` : ""}</fieldset>`;
   }
   function readFund() {
@@ -1109,6 +1118,7 @@
     if (e.target.closest("#cfReset")) { SC.p = SC.t = SC.ch = null; return scopeChanged(); }
     const by = e.target.closest("[data-by]"); if (by) { F.by = by.dataset.by; store.set("cf_by", F.by); return paint(); }
     if (e.target.closest("#impTpl")) return impTemplate();
+    const aa = e.target.closest("[data-adsall]"); if (aa && FE) { const on = aa.dataset.on === "1"; document.querySelectorAll(`.feAds[data-grp="${aa.dataset.adsall}"]`).forEach((x) => { x.checked = on; }); readFund(); return paint(); }
     if (e.target.closest("#lAdd")) { L.add = (L.add && !L.add.id) || L.multi ? null : { day: today, kind: "chi", cat: "", fund: "", to: "", ch: "", cur: "VND", amount: "", rate: "1", note: "" }; L.multi = null; L.imp = null; return paint(); }
     if (e.target.closest("#aCancel")) { L.add = null; return paint(); }
     if (e.target.closest("#aMulti")) { readAdd(); const a = L.add; L.multi = { rows: [{ ...mRow(a), cat: a.cat, amount: a.amount, note: a.note }, ...Array.from({ length: 4 }, () => mRow(a))], msg: "" }; L.add = null; return paint(); }
