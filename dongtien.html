@@ -1013,12 +1013,14 @@
   let FE = null;   // quỹ đang sửa
   function vFunds() {
     const ft = SUM ? fundTable() : FUNDS.map((f) => ({ f, close: null }));
-    const cl = new Map(ft.map((x) => [x.f.id, x.close]));
+    const cl = new Map(ft.map((x) => [x.f.id, x.close])), clA = new Map(ft.map((x) => [x.f.id, x.closeA]));
+    // Quỹ ngoại tệ: dưới số VNĐ ghi thêm số nguyên tệ (giống cột số dư đầu).
+    const fxLine = (f) => { const a = clA.get(f.id); return f.currency !== "VND" && a != null ? `<div class="sub2"><span class="${Math.round(a * 100) < 0 ? "neg" : ""}">${a < 0 ? "−" : ""}${qf.format(Math.abs(Math.round(a * 100) / 100))} ${esc(f.currency)}</span></div>` : ""; };
     const rows = FUNDS.filter((f) => fundIn(f)).map((f) => { const d = fundDims(f);
       return `<tr><td class="l"><b>${esc(f.name)}</b>${f.active ? "" : ' <span class="pill p-mute">ngừng dùng</span>'}</td><td class="l">${esc(f.currency)}${f.currency !== "VND" ? ` <span class="muted">× ${qf.format(f.rate)}</span>` : ""}</td>
         <td>${f.open_amount == null ? '<span class="pill p-warn">chưa có</span>' : `${qf.format(f.open_amount)} ${f.currency !== "VND" ? esc(f.currency) : "đ"}<div class="sub2">tại ${fmtD(f.open_day)}</div>`}</td>
         <td class="l" style="white-space:normal">${[d.p && dimName("p", d.p), d.t && dimName("t", d.t), d.ch && dimName("ch", d.ch)].filter(Boolean).map(esc).join(" · ") || '<span class="muted">Chung</span>'}</td>
-        <td>${cl.get(f.id) == null ? '<span class="muted">–</span>' : Mc(cl.get(f.id))}</td>
+        <td>${cl.get(f.id) == null ? '<span class="muted">–</span>' : Mc(cl.get(f.id)) + fxLine(f)}</td>
         ${CAN_WRITE ? `<td><button type="button" class="btn ghost sm" data-fedit="${esc(f.id)}" aria-label="Sửa quỹ ${esc(f.name)}">Sửa</button></td>` : ""}</tr>`; }).join("");
     const tools = CAN_WRITE ? `<div class="stkbar"><span class="grow"></span><button type="button" class="btn sm" id="fNew">+ Thêm quỹ / tài khoản</button></div>` : "";
     return head("Quỹ / tài khoản", "Mỗi ví shop, ví J&T, tài khoản ngân hàng, tiền mặt, agency là một quỹ. Gắn quỹ với dự án / team / kênh để báo cáo theo phạm vi.") + tools + (FE ? vFundForm() : "")
