@@ -841,7 +841,9 @@
         const days = out.map((x) => x.d).sort();
         const used = new Set(out.flatMap((x) => [x.f, x.t].filter(Boolean)));
         const known = new Set(FUNDS.map((x) => x.name));
-        const by = {}; out.forEach((x) => { const m = x.d.slice(0, 7); by[m] = by[m] || { thu: 0, chi: 0, chuyen: 0, n: 0 }; by[m][x.k] += x.v; by[m].n++; });
+        const by = {}; out.forEach((x) => { const m = x.d.slice(0, 7); by[m] = by[m] || { thu: 0, chi: 0, chuyen: 0, n: 0, fx: {} }; by[m][x.k] += x.v; by[m].n++;
+          // Cộng riêng số nguyên tệ theo từng loại tiền (VD Peso) để bảng xem trước hiện cả số ngoại tệ, không chỉ VNĐ.
+          if (x.cur && x.cur !== "VND" && x.a != null && isFinite(+x.a)) { const f = by[m].fx[x.cur] = by[m].fx[x.cur] || { thu: 0, chi: 0, chuyen: 0 }; f[x.k] += Math.abs(+x.a); } });
         const m0 = days[0].slice(0, 7) + "-01";
         // Quỹ cũ không có trong file nhưng đang có số dư đầu: nếu giữ, tồn quỹ bị cộng hai lần (VD “Readora Books” cũ và “readora.book” trong MISA).
         // Sổ MISA ghi số dư đầu của tài khoản ngoại tệ bằng nguyên tệ (VD 14.904 USD), còn lại là VNĐ. Quỹ đã đặt ngoại tệ
@@ -934,8 +936,9 @@
     else if (m.rows && m.adj) body = vAdj(m);
     else if (m.rows) {
       const months = Object.keys(m.by).sort();
-      body = `<div class="tw" style="margin-top:12px"><table><thead><tr><th class="l">Tháng</th><th>Số dòng</th><th>Thu</th><th>Chi</th><th>Chuyển quỹ</th></tr></thead><tbody>
-        ${months.map((k) => { const x = m.by[k], [y, mo] = k.split("-"); return `<tr><td class="l">Tháng ${+mo}/${y}</td><td>${N(x.n)}</td><td>${M(x.thu)}</td><td>${M(x.chi)}</td><td>${M(x.chuyen)}</td></tr>`; }).join("")}</tbody></table></div>
+      body = `<div class="tw" style="margin-top:12px"><table><thead><tr><th class="l">Tháng</th><th>Số dòng</th><th>Thu ${tip("Dòng trên: số quy ra VNĐ. Dòng nhỏ bên dưới: tổng số tiền nguyên tệ (VD Peso) của các dòng ngoại tệ trong file.")}</th><th>Chi</th><th>Chuyển quỹ</th></tr></thead><tbody>
+        ${months.map((k) => { const x = m.by[k], [y, mo] = k.split("-"); const fx = (k) => Object.entries(x.fx || {}).filter(([, f]) => f[k]).map(([c, f]) => `<div class="sub2">${qf.format(Math.round(f[k] * 100) / 100)} ${esc(c)}</div>`).join("");
+          return `<tr><td class="l">Tháng ${+mo}/${y}</td><td>${N(x.n)}</td><td>${M(x.thu)}${fx("thu")}</td><td>${M(x.chi)}${fx("chi")}</td><td>${M(x.chuyen)}${fx("chuyen")}</td></tr>`; }).join("")}</tbody></table></div>
         <div class="msg muted">Đọc được <b>${N(m.rows.length)}</b> dòng từ sheet “${esc(m.sheet)}”, ngày ${fmtD(m.from)} – ${fmtD(m.to)}.
           ${m.fixed ? ` Đã sửa <b>${N(m.fixed)}</b> dòng ghi ngày dạng chữ (VD “09/11/2026”).` : ""}
           ${m.skip.length ? ` Bỏ qua <b>${N(m.skip.length)}</b> dòng: ${[...new Set(m.skip)].slice(0, 4).join("; ")}.` : ""}
