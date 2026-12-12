@@ -901,8 +901,16 @@
         // với đúng số nguyên tệ đó thì giữ tiền tệ, tỷ giá; các quỹ khác lấy VNĐ.
         if (misa && opens) opens = opens.map((o) => { const f = FUNDS.find((x) => x.name === o.name); return o.cur === "VND" && f && f.currency && f.currency !== "VND" && f.open_amount != null && Math.abs(+f.open_amount - o.a) <= 1 ? { ...o, cur: f.currency, r: +f.rate || 1 } : o; });
         const retire = misa ? FUNDS.filter((f) => f.active && !used.has(f.name) && f.open_amount != null && +f.open_amount !== 0).map((f) => ({ id: f.id, name: f.name })) : [];
-        L.imp = { file: file.name, sheet, rows: out, skip, fixed, from: days[0], to: days[days.length - 1], by, newFunds: [...used].filter((x) => !known.has(x)), opens, openDay: openDay || m0, useOpen: !!opens, replace: true, misa, retire, doRetire: retire.length > 0, busy: false, msg: "", cls: "" };
-        paint();
+        L.imp = { file: file.name, sheet, rows: out, skip, fixed, from: days[0], to: days[days.length - 1], by, newFunds: [...used].filter((x) => !known.has(x)), opens, openDay: openDay || m0, useOpen: !!opens, replace: false, oldN: null, misa, retire, doRetire: retire.length > 0, busy: false, msg: "", cls: "" };
+        paint(); impOldCount(L.imp);
+  }
+  // Dòng của lần tải trước cùng tên file (batch = tên file, hoặc “tên file (lúc tải)”), chỉ các quỹ có trong file và trong khoảng ngày.
+  const impOldQ = (m, sel) => { const ids = FUNDS.filter((f) => m.rows.some((x) => x.f === f.name)).map((f) => f.id);
+    return ids.length ? sel.in("fund_id", ids).gte("day", m.from).lte("day", m.to).or(`batch.eq.${JSON.stringify(m.file)},batch.like.${JSON.stringify(m.file + " (%")}`) : null; };
+  async function impOldCount(m) {
+    const q = impOldQ(m, sb.from("cash_txns").select("id", { count: "exact", head: true }));
+    const r = q ? await q : { count: 0 }; if (L.imp !== m) return;
+    m.oldN = r.error ? 0 : r.count || 0; m.replace = m.oldN > 0; paint();
   }
   // Điều chỉnh theo sổ tải từ web: so số hiện có của các quỹ nguồn trong khoảng ngày với số trong file.
   async function finishAdj(file, w) {
@@ -996,7 +1004,7 @@
           ${m.misa ? ` Đây là sổ xuất từ MISA: đã ghép <b>${N(m.misa.pairs)}</b> cặp chuyển tiền nội bộ (cùng số chứng từ) thành dòng chuyển quỹ${m.misa.lone ? `; còn <b>${N(m.misa.lone)}</b> dòng “Chuyển tiền nội bộ” không tìm thấy bên đối ứng, đang tính như thu / chi` : ""}.` : ""}
           ${m.newFunds.length ? ` Sẽ tạo thêm <b>${N(m.newFunds.length)}</b> quỹ mới: ${m.newFunds.slice(0, 12).map(esc).join(", ")}${m.newFunds.length > 12 ? "…" : ""}.` : ""}</div>
         <fieldset class="radios" style="margin-top:8px" aria-label="Tuỳ chọn">
-          <label><input type="checkbox" id="impRep" ${m.replace ? "checked" : ""}> Thay các dòng đã tải từ file trước đây trong khoảng ${fmtD(m.from)} – ${fmtD(m.to)} ${tip("Dùng khi tải lại file đã sửa: web xoá các dòng cũ cũng lấy từ file trong khoảng ngày này rồi thêm lại. Giao dịch nhập tay trên web giữ nguyên.")}</label>
+          ${m.oldN == null ? '<span class="muted">Đang kiểm tra file này đã tải lần nào chưa…</span>' : m.oldN ? `<label><input type="checkbox" id="impRep" ${m.replace ? "checked" : ""}> Thay <b>${N(m.oldN)}</b> dòng của lần tải file “${esc(m.file)}” trước đây (cùng quỹ, ${fmtD(m.from)} – ${fmtD(m.to)}) ${tip("Dùng khi tải lại đúng file này sau khi sửa: web chỉ xoá các dòng trước đây lấy từ file cùng tên, của các quỹ có trong file, trong khoảng ngày này, rồi thêm lại. Giao dịch nhập tay, file khác, ví sàn, chi phí ads tự động đều giữ nguyên.")}</label>` : '<span class="muted">File này chưa tải lần nào: web chỉ thêm dòng mới, không xoá gì.</span>'}
           ${m.opens ? `<label><input type="checkbox" id="impOpen" ${m.useOpen ? "checked" : ""}> Lấy số dư đầu ${N(m.opens.length)} quỹ từ ${m.misa ? "dòng “Số dư đầu kỳ” của sổ" : "sheet “Tồn đầu”"}, là số tại đầu ngày <input type="date" id="impDay" value="${esc(m.openDay)}" aria-label="Ngày của số dư đầu"> ${tip("Sổ MISA: lấy dòng “Số dư đầu kỳ” của từng tài khoản. Quỹ để trống số dư (VD J&T - Phi) vẫn để trống, cậu tự nhập ở tab Quỹ / tài khoản.")}</label>` : ""}
           ${m.retire && m.retire.length ? `<label><input type="checkbox" id="impRetire" ${m.doRetire ? "checked" : ""}> Ngừng dùng <b>${N(m.retire.length)}</b> quỹ cũ không có trong file này (xoá số dư đầu để không cộng trùng): ${m.retire.slice(0, 10).map((x) => esc(x.name)).join(", ")}${m.retire.length > 10 ? "…" : ""} ${tip("Thường là quỹ đặt tên khác trong file Google Sheet cũ (VD “Readora Books” và “readora.book”). Có thể bật lại ở tab Quỹ / tài khoản.")}</label>` : ""}
         </fieldset>
@@ -1038,7 +1046,7 @@
     const b = BAT && BAT.list[i]; if (!b) return;
     if (batArm !== i) { batArm = i; paint(); setTimeout(() => { if (batArm === i && !batBusy) { batArm = null; paint(); } }, 6000); return; }
     batArm = null; batBusy = b.batch; paint();
-    const { data, error } = await sb.from("cash_txns").delete().eq("batch", b.batch).select("id");
+    const { data, error } = await sb.from("cash_txns").delete().eq("batch", b.batch).gte("created_at", new Date(Date.now() - 30 * 864e5).toISOString()).select("id");
     batBusy = "";
     if (error) { Shell.toast("Chưa thu hồi được: " + error.message, { err: 1 }); return paint(); }
     Shell.toast(`Đã thu hồi lần tải “${b.batch}”: xoá ${N((data || []).length)} dòng. Báo cáo đã tính lại.`);
@@ -1052,15 +1060,20 @@
     try {
       if (m.opens && m.useOpen) { m.prog = "Đang lưu số dư đầu các quỹ…"; paint(); const r = await sb.rpc("cash_funds_open", { p_rows: m.opens, p_day: m.openDay }); if (r.error) throw r.error; }
       if (m.retire && m.retire.length && m.doRetire) { m.prog = "Đang ngừng dùng các quỹ cũ…"; paint(); const r = await sb.from("cash_funds").update({ active: false, open_amount: null }).in("id", m.retire.map((x) => x.id)); if (r.error) throw r.error; }
-      if (m.replace) { m.prog = "Đang xoá các dòng cũ của file trước…"; paint(); const r = await sb.rpc("cash_delete_imported", { p_from: m.from, p_to: m.to }); if (r.error) throw r.error; }
+      // Chỉ lấy danh sách dòng cũ trước; thêm dòng mới xong mới xoá, lỗi giữa chừng thì số cũ vẫn còn.
+      const old = [];
+      if (m.replace && m.oldN) for (let pg = 0; pg < 50; pg++) { const q = impOldQ(m, sb.from("cash_txns").select("id")); if (!q) break; const { data, error } = await q.order("id").range(pg * 1000, pg * 1000 + 999); if (error) throw error; old.push(...(data || []).map((x) => x.id)); if (!data || data.length < 1000) break; }
+      const tag = `${m.file} (${new Date().toLocaleString("vi-VN")})`;
       let done = 0;
       for (let i = 0; i < m.rows.length; i += 2000) {
         m.prog = `Đang lưu ${N(Math.min(i + 2000, m.rows.length))} / ${N(m.rows.length)} dòng…`; paint();
-        const r = await sb.rpc("cash_import", { p_batch: m.file, p_rows: m.rows.slice(i, i + 2000), p_by: WHO }); if (r.error) throw r.error; done += r.data || 0;
+        const r = await sb.rpc("cash_import", { p_batch: tag, p_rows: m.rows.slice(i, i + 2000), p_by: WHO }); if (r.error) throw r.error; done += r.data || 0;
       }
+      if (done < m.rows.length) { await sb.from("cash_txns").delete().eq("batch", tag); throw new Error(`chỉ lưu được ${N(done)} / ${N(m.rows.length)} dòng, đã huỷ lần lưu này, số cũ giữ nguyên`); }
+      for (let i = 0; i < old.length; i += 300) { m.prog = `Đang xoá dòng cũ của file ${N(Math.min(i + 300, old.length))} / ${N(old.length)}…`; paint(); const d = await sb.from("cash_txns").delete().in("id", old.slice(i, i + 300)); if (d.error) throw d.error; }
       Shell.toast(`Đã lưu ${N(done)} giao dịch từ file. Báo cáo đã tính lại.`);
       L.imp = null; L.key = ""; await loadBase(); await loadSum(true); paint();
-    } catch (x) { m.busy = false; m.prog = ""; m.msg = "Chưa lưu xong: " + esc(x.message || String(x)) + ". Phần đã lưu vẫn giữ; bấm lưu lại (giữ tích “Thay các dòng…”) để tải lại cả file."; m.cls = "neg"; paint(); }
+    } catch (x) { m.busy = false; m.prog = ""; m.msg = "Chưa lưu xong: " + esc(x.message || String(x)) + ". Số cũ vẫn giữ nguyên; thử lưu lại."; m.cls = "neg"; paint(); }
   }
 
   // ---------- quỹ / tài khoản ----------
