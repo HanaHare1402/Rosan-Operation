@@ -10,7 +10,7 @@
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Be+Vietnam+Pro:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap">
 <link rel="icon" type="image/png" href="img/favicon.png">
-<link rel="stylesheet" href="css/app.css?v=20261212c">
+<link rel="stylesheet" href="css/app.css?v=20261212d">
 </head>
 <body>
 <div class="app">
@@ -239,10 +239,10 @@
     const cash0 = ft.reduce((s, x) => s + x.open, 0), cash1 = ft.reduce((s, x) => s + x.close, 0);
     const tile = (cls, l, v, sub, h) => `<div class="kpi ${cls}"><div class="l">${l} ${tip(h)}</div><div class="v">${v}</div><div class="n">${sub || ""}</div></div>`;
     const tiles = `<div class="kpis kpis4 cfk">
-      ${tile("primary", "Dòng tiền thuần", Mc(T.net), delta(T.net, Pv && Pv.net), "Tổng thu − tổng chi trong kỳ. Không tính tiền chuyển giữa các quỹ của công ty.")}
-      ${tile("", "Tổng thu", M(T.thu), delta(T.thu, Pv && Pv.thu), "Tiền thực nhận vào các quỹ trong kỳ: COD J&T, ví sàn, thu khác…")}
-      ${tile("", "Tổng chi", M(T.chi), delta(T.chi, Pv && Pv.chi, true), "Tiền thực chi ra trong kỳ: quảng cáo, nhập hàng, lương, phí…")}
-      ${tile("", "Tồn quỹ cuối kỳ", Mc(cash1), `đầu kỳ ${M(cash0)}`, "Tổng số dư các quỹ / tài khoản trong phạm vi đang xem, tại cuối kỳ.")}</div>`;
+      ${tile("primary k-net", "Dòng tiền thuần", Mc(T.net), delta(T.net, Pv && Pv.net), "Tổng thu − tổng chi trong kỳ. Không tính tiền chuyển giữa các quỹ của công ty.")}
+      ${tile("k-thu", "Tổng thu", M(T.thu), delta(T.thu, Pv && Pv.thu), "Tiền thực nhận vào các quỹ trong kỳ: COD J&T, ví sàn, thu khác…")}
+      ${tile("k-chi", "Tổng chi", M(T.chi), delta(T.chi, Pv && Pv.chi, true), "Tiền thực chi ra trong kỳ: quảng cáo, nhập hàng, lương, phí…")}
+      ${tile("k-ton", "Tồn quỹ cuối kỳ", Mc(cash1), `đầu kỳ ${M(cash0)}`, "Tổng số dư các quỹ / tài khoản trong phạm vi đang xem, tại cuối kỳ.")}</div>`;
     // Việc cần chú ý: quỹ âm, quỹ chưa có số dư đầu.
     const neg = ft.filter((x) => Math.round(x.close) < 0), noOpen = ft.filter((x) => x.f.open_amount == null && x.used);
     const attn = (neg.length ? `<div class="msg neg" role="status"><b>${N(neg.length)} quỹ đang âm</b> cuối kỳ: ${neg.map((x) => `${esc(x.f.name)} (${M(x.close)})`).join(", ")}. Quỹ không thể âm: kiểm tra số dư đầu hoặc giao dịch còn thiếu.</div>` : "")

@@ -1389,3 +1389,12 @@ table.fltab tr.frow input,table.fltab tr.frow select{width:100%;min-width:0;min-
 .fbh{font-size:13.5px;font-weight:700;margin:16px 0 6px;color:var(--ink)}
 details.fbrules>summary{cursor:pointer;display:inline-block;min-height:32px;line-height:32px}
 td select.fbS{min-width:170px}
+/* Dòng tiền — thẻ tổng quan tông trầm tài chính: thuần = lục, thu = xanh dầu, chi = đỏ rượu, tồn quỹ = vàng đồng */
+:root{--k-net:#0d6b56;--k-thu:#1f5f6e;--k-chi:#8b3a3a;--k-ton:#7a5c14}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){--k-net:#5fc7a8;--k-thu:#7fbfcc;--k-chi:#df9590;--k-ton:#d9b765}}
+:root[data-theme="dark"]{--k-net:#5fc7a8;--k-thu:#7fbfcc;--k-chi:#df9590;--k-ton:#d9b765}
+.cfk .kpi{--k:var(--line-2);border-color:color-mix(in srgb,var(--k) 28%,var(--line));border-top:3px solid var(--k);background:linear-gradient(160deg,color-mix(in srgb,var(--k) 11%,var(--panel)) 0%,var(--panel) 75%)}
+.cfk .kpi.k-net{--k:var(--k-net)} .cfk .kpi.k-thu{--k:var(--k-thu)} .cfk .kpi.k-chi{--k:var(--k-chi)} .cfk .kpi.k-ton{--k:var(--k-ton)}
+.cfk .kpi .l{display:flex;align-items:flex-start;gap:6px}
+.cfk .kpi .l::before{content:"";width:8px;height:8px;margin-top:4px;border-radius:2px;background:var(--k);flex:none}
+.cfk .kpi .v,.cfk .kpi.primary .v{color:var(--k)}
