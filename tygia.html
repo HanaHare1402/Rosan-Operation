@@ -1,0 +1,323 @@
+<!doctype html>
+<html lang="vi" class="auth-pending">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'unsafe-inline' https://cdnjs.cloudflare.com https://cdn.jsdelivr.net https://challenges.cloudflare.com; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; img-src 'self' data: blob: https://*.supabase.co; connect-src 'self' https://*.supabase.co wss://*.supabase.co; frame-src https://challenges.cloudflare.com">
+<meta name="referrer" content="strict-origin-when-cross-origin">
+<title>Tỷ giá - Rosan</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Be+Vietnam+Pro:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap">
+<link rel="icon" type="image/png" href="img/favicon.png">
+<link rel="stylesheet" href="css/app.css?v=20261215a">
+</head>
+<body>
+<div class="app">
+  <aside></aside>
+  <main>
+    <div class="stickhead"><header class="page-h"><div><h1 id="title">Tỷ giá</h1><p class="sub" id="subtitle">Tỷ giá nhập hằng ngày và tỷ giá bình quân tháng áp dụng cho các giao dịch trong tháng</p></div>
+      <div class="page-actions"><div class="fresh" id="fresh" role="status"></div></div></header></div>
+    <div id="bar"></div>
+    <div class="tabs" id="tabs" role="tablist" aria-label="Phần của trang Tỷ giá"></div>
+    <div id="view"><div class="card"><div class="skel" style="height:14px"></div><div class="skel" style="height:220px;margin-top:12px"></div></div></div>
+  </main>
+</div>
+<script defer src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
+<script src="config.js?v=20261212c"></script>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.109.0/dist/umd/supabase.js"></script>
+<script src="js/auth.js?v=20261215a"></script>
+<script src="js/shell.js?v=20261215a"></script>
+<script>
+(async function () {
+  const ME = await Auth.requireAuth();
+  if (!ME.role) { location.replace("login"); return; }
+  const sb = Auth.sb;
+  document.documentElement.classList.remove("auth-pending");
+  Shell.render(ME, "tygia");
+  const $ = (s) => document.querySelector(s);
+  if (!(Auth.VIEWS[ME.role] || []).includes("tygia")) {
+    $("#view").innerHTML = `<div class="card">${Shell.empty("lock", "Không có quyền", "Màn Tỷ giá dành cho kế toán, quản lý và ban lãnh đạo.", '<a class="btn ghost sm" href="./">Về bảng điều hành</a>')}</div>`;
+    return;
+  }
+  const CAN_EDIT = ME.role === "admin" || ME.role === "ke_toan";
+
+  // ---------- tiện ích ----------
+  const esc = (s) => String(s == null ? "" : s).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
+  const nf = new Intl.NumberFormat("vi-VN"), rf = new Intl.NumberFormat("vi-VN", { maximumFractionDigits: 2 });
+  const N = (v) => nf.format(Math.round(v || 0));
+  const R = (v) => v == null ? "–" : rf.format(v);                          // tỷ giá: tối đa 2 chữ số thập phân
+  const pad = (n) => String(n).padStart(2, "0");
+  const isoD = (d) => d.getFullYear() + "-" + pad(d.getMonth() + 1) + "-" + pad(d.getDate());
+  const fmtD = (s) => { if (!s) return "–"; const [y, m, d] = String(s).slice(0, 10).split("-"); return `${d}/${m}/${y}`; };
+  const tip = (t) => `<span class="tip" tabindex="0" role="note" aria-label="${esc(t)}" data-tip="${esc(t)}">?</span>`;
+  const store = { get(k, d) { try { const v = localStorage.getItem("tv_" + k); return v == null ? d : v; } catch (e) { return d; } }, set(k, v) { try { localStorage.setItem("tv_" + k, v); } catch (e) {} } };
+  const today = isoD(new Date()), curMonth = today.slice(0, 7) + "-01";
+  const mEnd = (m) => { const [y, mo] = m.split("-").map(Number); return isoD(new Date(y, mo, 0)); };
+  const mAdd = (m, k) => { const [y, mo] = m.split("-").map(Number); return isoD(new Date(y, mo - 1 + k, 1)); };
+  const mLabel = (m) => m ? `${m.slice(5, 7)}/${m.slice(0, 4)}` : "";
+  const nDays = (m) => +mEnd(m).slice(8, 10);
+  const dayAdd = (d, k) => { const [y, mo, dd] = d.split("-").map(Number); return isoD(new Date(y, mo - 1, dd + k)); };
+  const WD = ["CN", "T2", "T3", "T4", "T5", "T6", "T7"];
+  const wd = (d) => { const [y, mo, dd] = d.split("-").map(Number); return new Date(y, mo - 1, dd).getDay(); };
+  // Đọc số: "403", "403,25", "26.350", "26 350", "3.960,5". Dấu phẩy là phần thập phân.
+  function numIn(raw) {
+    let x = String(raw == null ? "" : raw).replace(/[\s₫]/g, "").replace(/(vnđ|vnd|đ)$/i, "");
+    if (!x) return null;
+    if (x.includes(".") && x.includes(",")) x = x.lastIndexOf(",") > x.lastIndexOf(".") ? x.replace(/\./g, "").replace(",", ".") : x.replace(/,/g, "");
+    else if (x.includes(",")) x = /^\d{1,3}(,\d{3}){2,}$/.test(x) ? x.replace(/,/g, "") : x.replace(",", ".");
+    else if (/^\d{1,3}(\.\d{3})+$/.test(x)) x = x.replace(/\./g, "");
+    return /^\d+(\.\d+)?$/.test(x) ? +x : NaN;
+  }
+
+  // ---------- trạng thái ----------
+  let CURS = [], DAILY = [], CLOSE = [], dbErr = "", loading = true, loadedAt = null;
+  const TABS = () => [["th", "Tỷ giá tháng"], ...(CAN_EDIT ? [["lt", "Loại tiền"]] : [])];
+  let tab = location.hash.slice(1) || "th";
+  let MON = store.get("fx_month", curMonth);
+  let ENTRY = null;                           // ngày đang nhập trong ô "Nhập tỷ giá"
+  const active = () => CURS.filter((c) => c.active);
+  const rateOf = (d, c) => { const r = DAILY.find((x) => x.day === d && x.currency === c); return r ? +r.rate : null; };
+  const closed = (m, c) => CLOSE.find((x) => x.month === m && x.currency === c);
+  const prevRate = (d, c) => { let best = null; for (const x of DAILY) if (x.currency === c && x.day < d && (!best || x.day > best.day)) best = x; return best ? +best.rate : null; };
+
+  // ---------- tải dữ liệu ----------
+  const isMissing = (e) => e && (/does not exist|could not find|schema cache/i.test(e.message || "") || ["42P01", "42883", "PGRST202", "PGRST205"].includes(e.code));
+  async function all(q) { const out = []; for (let i = 0; ; i += 1000) { const { data, error } = await q().range(i, i + 999); if (error) throw error; out.push(...data); if (data.length < 1000) break; } return out; }
+  async function load() {
+    loading = true; paint();
+    try {
+      const [c, d, k] = await Promise.all([
+        all(() => sb.from("fx_currencies").select("*").order("sort").order("code")),
+        all(() => sb.from("fx_daily").select("*").order("day").order("currency")),
+        all(() => sb.from("fx_month_close").select("*").order("month")),
+      ]);
+      CURS = c; DAILY = d.map((x) => ({ ...x, day: String(x.day).slice(0, 10) })); CLOSE = k.map((x) => ({ ...x, month: String(x.month).slice(0, 10) }));
+      dbErr = ""; loadedAt = new Date();
+    } catch (e) { dbErr = isMissing(e) ? "sql" : (e.message || String(e)); }
+    loading = false;
+    if (!TABS().some(([x]) => x === tab)) tab = "th";
+    paint();
+  }
+
+  // ---------- tính tỷ giá tháng ----------
+  // Tỷ giá áp dụng tháng = tổng tỷ giá các ngày ÷ số ngày trong tháng. Chưa nhập đủ ngày thì tạm tính = tổng ÷ số ngày đã nhập.
+  function monthRate(m, c) {
+    const k = closed(m, c), end = mEnd(m), list = DAILY.filter((x) => x.currency === c && x.day >= m && x.day <= end);
+    const total = list.reduce((s, x) => s + +x.rate, 0), nd = nDays(m), n = list.length;
+    if (k) return { rate: +k.rate, n, nd, total, closed: k, full: true };
+    return { rate: n ? total / (n === nd ? nd : n) : null, n, nd, total, closed: null, full: n === nd };
+  }
+  const months = () => { const s = new Set(DAILY.map((x) => x.day.slice(0, 7) + "-01")); CLOSE.forEach((x) => s.add(x.month)); s.add(curMonth); return [...s].filter((m) => m <= curMonth).sort(); };
+  const lastDay = (m) => m === curMonth ? today : mEnd(m) < today ? mEnd(m) : today;
+  const daysOf = (m) => { const out = []; for (let d = m, e = lastDay(m); d <= e; d = dayAdd(d, 1)) out.push(d); return out; };
+  const missingDays = (m, c) => daysOf(m).filter((d) => rateOf(d, c) == null);
+
+  // ---------- vẽ ----------
+  function paint() {
+    const ms = months();
+    if (!ms.includes(MON)) MON = curMonth;
+    $("#bar").innerHTML = dbErr || loading ? "" : `<div class="stkbar"><label class="sr-only" for="fxMon">Tháng</label>
+      <select id="fxMon">${ms.slice().reverse().map((m) => `<option value="${m}" ${m === MON ? "selected" : ""}>Tháng ${mLabel(m)}${m === curMonth ? " (tháng này)" : ""}</option>`).join("")}</select>
+      ${MON === curMonth ? `<span class="muted">Tạm tính đến ${fmtD(today)}</span>` : ""}</div>`;
+    $("#tabs").innerHTML = dbErr || loading || TABS().length < 2 ? "" : TABS().map(([k, l]) => `<button type="button" role="tab" data-tab="${k}" class="${tab === k ? "on" : ""}" aria-selected="${tab === k}">${l}</button>`).join("");
+    $("#fresh").innerHTML = loading ? '<span class="muted">Đang tải…</span>' : loadedAt ? `<span class="muted">Cập nhật ${pad(loadedAt.getHours())}:${pad(loadedAt.getMinutes())}</span><button type="button" class="ibtn sm" id="reload" aria-label="Tải lại" title="Tải lại">${Shell.icon("refresh")}</button>` : "";
+    const keep = document.activeElement && document.activeElement.id;
+    $("#view").innerHTML = view();
+    if (keep && keep.startsWith("fxIn") && $("#" + keep)) $("#" + keep).focus();
+  }
+  function view() {
+    if (loading && !loadedAt) return `<div class="kpis kpis4">${'<div class="kpi"><div class="skel" style="height:12px;width:55%"></div><div class="skel" style="height:26px;width:70%;margin-top:10px"></div></div>'.repeat(4)}</div><div class="card"><p class="muted" role="status">Đang tải tỷ giá…</p><div class="skel" style="height:160px"></div></div>`;
+    if (dbErr === "sql") return `<div class="card">${Shell.empty("alert", "Chưa bật phần Tỷ giá trên database", "Admin chạy file SQL <b>20261215000000_fx_rates.sql</b> trong Supabase → SQL Editor, rồi tải lại trang.", '<button type="button" class="btn ghost sm" id="reload2">Tải lại</button>')}</div>`;
+    if (dbErr) return `<div class="card">${Shell.empty("alert", "Chưa tải được tỷ giá", esc(dbErr), '<button type="button" class="btn ghost sm" id="reload2">Thử lại</button>')}</div>`;
+    if (tab === "lt" && CAN_EDIT) return vCurs();
+    if (!active().length) return `<div class="card">${Shell.empty("inbox", "Chưa có loại tiền nào đang theo dõi", CAN_EDIT ? "Vào tab Loại tiền để thêm hoặc bật loại tiền cần theo dõi." : "Kế toán chưa khai báo loại tiền.", CAN_EDIT ? '<button type="button" class="btn sm" data-tab="lt">Mở tab Loại tiền</button>' : "")}</div>`;
+    return vMonth();
+  }
+
+  function vMonth() {
+    const m = MON, cs = active(), pm = mAdd(m, -1), ended = mEnd(m) < today;
+    const RT = Object.fromEntries(cs.map((c) => [c.code, monthRate(m, c.code)])), PV = Object.fromEntries(cs.map((c) => [c.code, monthRate(pm, c.code)]));
+    const formula = "Tỷ giá áp dụng tháng = tổng tỷ giá các ngày ÷ số ngày trong tháng (tháng " + mLabel(m) + " có " + nDays(m) + " ngày). Khi chưa nhập đủ ngày, số hiện ra là tạm tính = tổng ÷ số ngày đã nhập. Cuối tháng, nhập đủ ngày rồi bấm Chốt để cố định tỷ giá áp dụng.";
+    const tiles = `<div class="kpis kpis4 cfk">${cs.map((c, i) => { const r = RT[c.code], p = PV[c.code];
+      const d = r.rate != null && p.rate != null ? r.rate - p.rate : null;
+      const dl = d == null ? "" : Math.abs(d) < .005 ? `<span class="delta flat">= tháng trước</span>` : `<span class="delta flat"><span>${d > 0 ? "▲ tăng" : "▼ giảm"} ${R(Math.abs(d))} (${(Math.abs(d) / p.rate * 100).toFixed(1).replace(".", ",")}%)</span> <span class="muted">so với tháng trước</span></span>`;
+      const st = r.closed ? `<span class="pill p-good">✓ Đã chốt ${fmtD(String(r.closed.closed_at).slice(0, 10))}</span>` : r.n ? `<span class="pill p-warn">Tạm tính · ${N(r.n)}/${N(r.nd)} ngày</span>` : `<span class="pill p-mute">Chưa nhập</span>`;
+      return `<div class="kpi ${["k-net", "k-thu", "k-ton", "k-chi"][i % 4]}${i === 0 ? " primary" : ""}"><div class="l">${esc(c.code)} · ${esc(c.name)} ${i === 0 ? tip(formula) : ""}</div><div class="v">${R(r.rate)}<span class="fxu"> VNĐ</span></div><div class="n">${st}</div><div class="n">${dl}</div></div>`; }).join("")}</div>`;
+
+    // Ô nhập tỷ giá
+    const days = daysOf(m);
+    let entry = "";
+    if (CAN_EDIT && days.length) {
+      const miss = days.filter((d) => cs.some((c) => rateOf(d, c.code) == null && !closed(m, c.code)));
+      const dflt = ENTRY && ENTRY.slice(0, 7) === m.slice(0, 7) ? ENTRY : rateOf(lastDay(m), cs[0].code) == null || !miss.length ? lastDay(m) : miss[miss.length - 1];
+      ENTRY = dflt;
+      const allClosed = cs.every((c) => closed(m, c.code));
+      entry = allClosed ? "" : `<div class="card" id="fxEntry"><div class="cardhead"><div><h2>Nhập tỷ giá</h2><p class="hint">Số VNĐ đổi được 1 đơn vị tiền, VD 1 PHP = 403,25 VNĐ. Mỗi ngày nhập một lần; nhập lại cùng ngày là sửa.</p></div></div>
+        <div class="fxform">
+          <label>Ngày<input type="date" id="fxDay" value="${dflt}" min="${m}" max="${lastDay(m)}"></label>
+          ${cs.map((c) => { const v = rateOf(dflt, c.code), pv = prevRate(dflt, c.code), lk = closed(m, c.code);
+            return `<label title="${esc(c.name)}">1 ${esc(c.code)} = ? VNĐ<input type="text" inputmode="decimal" id="fxIn${c.code}" data-cur="${c.code}" value="${v == null ? "" : esc(R(v))}" placeholder="${pv == null ? "VD 403,25" : "Hôm trước " + esc(R(pv))}" autocomplete="off" ${lk ? 'disabled title="Tháng đã chốt"' : ""}></label>`; }).join("")}
+          <div class="fxbtn"><button type="button" class="btn" id="fxSave">Lưu tỷ giá ${fmtD(dflt).slice(0, 5)}</button></div>
+        </div>
+        ${miss.length ? `<p class="hint keep" style="margin:10px 0 0">Còn <b>${N(miss.length)} ngày</b> chưa nhập đủ: ${miss.slice(-8).map((d) => `<button type="button" class="lnk" data-day="${d}">${fmtD(d).slice(0, 5)}</button>`).join(", ")}${miss.length > 8 ? " …" : ""}</p>` : `<p class="hint keep" style="margin:10px 0 0"><span class="pos">✓</span> Đã nhập đủ tỷ giá đến ${fmtD(lastDay(m))}.</p>`}
+        <div class="msg" id="fxMsg" role="alert"></div></div>`;
+    }
+
+    // Bảng từng ngày
+    const canClose = CAN_EDIT && cs.some((c) => !closed(m, c.code) && RT[c.code].full);
+    const anyClosed = cs.some((c) => closed(m, c.code));
+    const head = `<div class="cardhead"><div><h2>Tỷ giá từng ngày · tháng ${mLabel(m)}</h2><p class="hint">Ngày mới nhất ở trên. Dòng cuối là tổng, số ngày và tỷ giá bình quân tháng.</p></div>
+      <div class="fxact">${canClose ? `<button type="button" class="btn sm" id="fxClose">${Shell.icon("lock")} Chốt tỷ giá tháng ${mLabel(m)}</button>` : CAN_EDIT && ended && !cs.every((c) => closed(m, c.code)) ? `<span class="pill p-warn">Nhập đủ ngày để chốt</span>` : ""}
+        <details class="more"><summary aria-label="Thao tác khác" title="Thao tác khác">⋯</summary><div class="menu">
+          ${CAN_EDIT && days.some((d) => cs.some((c) => rateOf(d, c.code) == null && !closed(m, c.code))) ? '<button type="button" id="fxFill">Điền ngày còn trống bằng tỷ giá ngày liền trước</button>' : ""}
+          ${CAN_EDIT && anyClosed ? '<button type="button" id="fxOpen">Mở chốt tháng này (để sửa tỷ giá ngày)</button>' : ""}
+          <button type="button" id="fxXlsx">Tải Excel tháng ${mLabel(m)}</button></div></details></div></div>`;
+    const rows = days.slice().reverse().map((d) => { const w = wd(d), last = DAILY.filter((x) => x.day === d).sort((a, b) => String(b.updated_at).localeCompare(String(a.updated_at)))[0];
+      return `<tr${w === 0 || w === 6 ? ' class="fxwk"' : ""}><td class="l">${CAN_EDIT && !cs.every((c) => closed(m, c.code)) ? `<button type="button" class="lnk" data-day="${d}" aria-label="Nhập / sửa tỷ giá ngày ${fmtD(d)}">${fmtD(d)}</button>` : fmtD(d)} <span class="muted">${WD[w]}</span></td>
+        ${cs.map((c) => { const v = rateOf(d, c.code), pv = prevRate(d, c.code), ch = v != null && pv != null ? v - pv : null;
+          return `<td>${v == null ? '<span class="pill p-warn">Chưa nhập</span>' : `<b>${R(v)}</b>${ch && Math.abs(ch) >= .005 ? `<div class="sub2">${ch > 0 ? "▲" : "▼"} ${R(Math.abs(ch))}</div>` : ""}`}</td>`; }).join("")}
+        <td class="l"><span class="muted">${last && last.updated_by_name ? esc(last.updated_by_name) : ""}</span></td></tr>`; }).join("");
+    const foot = `<tfoot><tr><td class="l">Tổng tỷ giá</td>${cs.map((c) => `<td>${RT[c.code].n ? R(RT[c.code].total) : "–"}</td>`).join("")}<td></td></tr>
+      <tr><td class="l">Số ngày đã nhập</td>${cs.map((c) => { const r = RT[c.code]; return `<td>${N(r.n)} / ${N(r.nd)}</td>`; }).join("")}<td></td></tr>
+      <tr class="fxavg"><td class="l"><b>Tỷ giá áp dụng tháng</b> ${tip(formula)}</td>${cs.map((c) => { const r = RT[c.code]; return `<td><b>${R(r.rate)}</b><div class="sub2">${r.closed ? "Đã chốt" : r.n ? "Tạm tính" : ""}</div></td>`; }).join("")}<td></td></tr></tfoot>`;
+    const table = `<div class="card">${head}${days.length ? `<div class="tw"><table class="fxtab"><thead><tr><th class="l">Ngày</th>${cs.map((c) => `<th>${esc(c.code)}</th>`).join("")}<th class="l">Người nhập</th></tr></thead><tbody>${rows}</tbody>${foot}</table></div>`
+      : Shell.empty("inbox", "Tháng này chưa bắt đầu", "Chưa tới ngày nào của tháng để nhập tỷ giá.", "")}</div>`;
+
+    // Các tháng
+    const ms = months().slice(-12).reverse();
+    const hist = ms.length < 2 ? "" : `<div class="card"><h2>Tỷ giá áp dụng các tháng ${tip("Tỷ giá bình quân của từng tháng. Đã chốt: số cố định dùng cho giao dịch của tháng. Tạm tính: tháng chưa nhập đủ hoặc chưa chốt.")}</h2>
+      <div class="tw"><table><thead><tr><th class="l">Tháng</th>${cs.map((c) => `<th>${esc(c.code)}</th>`).join("")}</tr></thead><tbody>
+      ${ms.map((x) => `<tr${x === m ? ' class="sel"' : ""}><td class="l"><button type="button" class="lnk" data-mon="${x}">Tháng ${mLabel(x)}</button></td>${cs.map((c) => { const r = monthRate(x, c.code);
+        return `<td>${r.rate == null ? '<span class="muted">–</span>' : `<b>${R(r.rate)}</b><div class="sub2">${r.closed ? "✓ Đã chốt" : `Tạm tính · ${N(r.n)}/${N(r.nd)} ngày`}</div>`}</td>`; }).join("")}</tr>`).join("")}</tbody></table></div></div>`;
+    return tiles + entry + table + hist;
+  }
+
+  function vCurs() {
+    return `<div class="card"><div class="cardhead"><div><h2>Loại tiền theo dõi</h2><p class="hint">Tắt "Đang dùng" để ẩn loại tiền khỏi trang (dữ liệu cũ vẫn giữ). Tối đa nên dùng 4 loại cho dễ nhìn.</p></div></div>
+      <div class="tw"><table><thead><tr><th class="l">Mã</th><th class="l">Tên</th><th>Thứ tự</th><th>Đang dùng</th></tr></thead><tbody>
+      ${CURS.map((c) => `<tr><td class="l"><b>${esc(c.code)}</b></td><td class="l"><label class="sr-only" for="cn${c.code}">Tên ${esc(c.code)}</label><input type="text" id="cn${c.code}" data-cname="${c.code}" value="${esc(c.name)}" maxlength="60"></td>
+        <td><label class="sr-only" for="cs${c.code}">Thứ tự ${esc(c.code)}</label><input type="number" id="cs${c.code}" data-csort="${c.code}" value="${c.sort}" min="0" max="99" style="width:72px"></td>
+        <td><input type="checkbox" data-cact="${c.code}" ${c.active ? "checked" : ""} aria-label="${esc(c.code)} đang dùng"></td></tr>`).join("")}</tbody></table></div>
+      <h3 style="margin-top:16px">Thêm loại tiền</h3>
+      <div class="fxform" style="margin-top:8px"><label>Mã (3 chữ cái)<input type="text" id="cNewCode" maxlength="3" placeholder="VD: EUR" style="text-transform:uppercase"></label><label>Tên<input type="text" id="cNewName" maxlength="60" placeholder="VD: Euro"></label><div class="fxbtn"><button type="button" class="btn" id="cAdd">${Shell.icon("plus")} Thêm</button></div></div>
+      <div class="msg" id="cMsg" role="alert"></div></div>`;
+  }
+
+  // ---------- thao tác ----------
+  async function saveEntry() {
+    const msg = $("#fxMsg"), day = $("#fxDay").value, cs = active(), bad = (t) => { msg.className = "msg neg"; msg.textContent = t; };
+    if (!day) return bad("Chọn ngày cần nhập tỷ giá.");
+    if (day > today) return bad("Chưa nhập được tỷ giá cho ngày chưa tới.");
+    if (day.slice(0, 7) !== MON.slice(0, 7)) return bad(`Ngày ${fmtD(day)} không thuộc tháng ${mLabel(MON)}. Đổi tháng ở ô chọn tháng phía trên trước.`);
+    const rows = [], dels = [], warn = [];
+    for (const c of cs) {
+      const el = $("#fxIn" + c.code); if (!el || el.disabled) continue;
+      const v = numIn(el.value), old = rateOf(day, c.code);
+      if (Number.isNaN(v) || v === 0) { el.focus(); return bad(`Tỷ giá ${c.code} "${el.value}" chưa đúng. Gõ số lớn hơn 0, VD 403,25 hoặc 26.350.`); }
+      if (v == null) { if (old != null) dels.push(c.code); continue; }
+      if (v === old) continue;
+      const pv = prevRate(day, c.code);
+      if (pv && Math.abs(v - pv) / pv > .05) warn.push(`${c.code}: ${R(v)} lệch ${(Math.abs(v - pv) / pv * 100).toFixed(1).replace(".", ",")}% so với ngày trước (${R(pv)})`);
+      rows.push({ day, currency: c.code, rate: v });
+    }
+    if (!rows.length && !dels.length) return bad("Chưa có tỷ giá mới để lưu. Gõ tỷ giá vào ô của từng loại tiền.");
+    if (warn.length && !confirm("Tỷ giá thay đổi nhiều, cậu kiểm tra lại giúp tớ:\n" + warn.join("\n") + "\n\nVẫn lưu?")) return;
+    if (dels.length && !confirm(`Xoá tỷ giá ${dels.join(", ")} ngày ${fmtD(day)} (ô để trống)?`)) return;
+    const btn = $("#fxSave"); btn.disabled = true; btn.textContent = "Đang lưu…";
+    const before = DAILY.filter((x) => x.day === day).map((x) => ({ day: x.day, currency: x.currency, rate: x.rate, note: x.note || "" }));
+    let error = null;
+    if (rows.length) ({ error } = await sb.from("fx_daily").upsert(rows, { onConflict: "day,currency" }));
+    if (!error && dels.length) ({ error } = await sb.from("fx_daily").delete().eq("day", day).in("currency", dels));
+    if (error) { btn.disabled = false; btn.textContent = "Lưu tỷ giá"; return bad("Chưa lưu được: " + error.message); }
+    ENTRY = dayAdd(day, 1) <= lastDay(MON) && active().some((c) => rateOf(dayAdd(day, 1), c.code) == null) ? dayAdd(day, 1) : day;
+    await load();
+    Shell.toast(`Đã lưu tỷ giá ngày ${fmtD(day)}.`, { undo: async () => {
+      let e2 = (await sb.from("fx_daily").delete().eq("day", day).in("currency", [...rows.map((r) => r.currency), ...dels])).error;
+      const back = before.filter((b) => rows.some((r) => r.currency === b.currency) || dels.includes(b.currency));
+      if (!e2 && back.length) e2 = (await sb.from("fx_daily").insert(back)).error;
+      if (e2) Shell.toast("Chưa hoàn tác được: " + e2.message, { err: true }); load(); } });
+  }
+  async function fillGaps() {
+    const m = MON, cs = active().filter((c) => !closed(m, c.code)), rows = [];
+    for (const c of cs) for (const d of missingDays(m, c.code)) { const pv = prevRate(d, c.code) ?? rows.filter((r) => r.currency === c.code && r.day < d).map((r) => r.rate).pop(); if (pv != null) rows.push({ day: d, currency: c.code, rate: pv }); }
+    const skip = cs.reduce((s, c) => s + missingDays(m, c.code).length, 0) - rows.length;
+    if (!rows.length) return Shell.toast("Không có ngày trống nào có tỷ giá ngày trước để điền. Nhập tay ngày đầu tiên trước.", { err: true });
+    if (!confirm(`Điền ${rows.length} ô trống của tháng ${mLabel(m)} bằng tỷ giá của ngày liền trước (thường dùng cho thứ 7, chủ nhật, ngày lễ).${skip ? `\n${skip} ô không có ngày trước để lấy số, cần nhập tay.` : ""}\nNgười nhập sẽ ghi là cậu.`)) return;
+    const { error } = await sb.from("fx_daily").insert(rows);
+    if (error) return Shell.toast("Chưa điền được: " + error.message, { err: true });
+    await load();
+    Shell.toast(`Đã điền ${rows.length} ô trống.`, { undo: async () => { for (const c of new Set(rows.map((r) => r.currency))) { const { error: e2 } = await sb.from("fx_daily").delete().eq("currency", c).in("day", rows.filter((r) => r.currency === c).map((r) => r.day)); if (e2) { Shell.toast("Chưa hoàn tác được: " + e2.message, { err: true }); break; } } load(); } });
+  }
+  async function closeMonth() {
+    const m = MON, cs = active().filter((c) => !closed(m, c.code)), ok = cs.filter((c) => monthRate(m, c.code).full), no = cs.filter((c) => !monthRate(m, c.code).full);
+    if (!ok.length) return;
+    if (!confirm(`Chốt tỷ giá áp dụng tháng ${mLabel(m)}:\n${ok.map((c) => `• ${c.code}: ${R(monthRate(m, c.code).total / nDays(m))} VNĐ (tổng ${R(monthRate(m, c.code).total)} ÷ ${nDays(m)} ngày)`).join("\n")}${no.length ? `\n\nChưa chốt ${no.map((c) => c.code).join(", ")} vì chưa nhập đủ ngày.` : ""}\n\nSau khi chốt, tỷ giá ngày của tháng này bị khoá; muốn sửa phải Mở chốt.`)) return;
+    for (const c of ok) { const { error } = await sb.rpc("fx_close_month", { p_month: m, p_currency: c.code }); if (error) { Shell.toast(`Chưa chốt được ${c.code}: ${error.message}`, { err: true }); return load(); } }
+    await load(); Shell.toast(`Đã chốt tỷ giá tháng ${mLabel(m)}: ${ok.map((c) => c.code).join(", ")}.`, { undo: () => reopen(m, ok.map((c) => c.code), true) });
+  }
+  async function reopen(m, codes, silent) {
+    if (!silent && !confirm(`Mở chốt tỷ giá tháng ${mLabel(m)} (${codes.join(", ")})? Tỷ giá tháng sẽ quay về "Tạm tính" và tính lại theo tỷ giá ngày cho tới khi chốt lần nữa.`)) return;
+    const { error } = await sb.from("fx_month_close").delete().eq("month", m).in("currency", codes);
+    if (error) return Shell.toast("Chưa mở chốt được: " + error.message, { err: true });
+    await load(); Shell.toast(`Đã mở chốt tỷ giá tháng ${mLabel(m)}.`);
+  }
+  function exportXlsx() {
+    if (!window.XLSX) return Shell.toast("Đang tải bộ ghi Excel, thử lại sau vài giây.", { err: true });
+    const m = MON, cs = active(), days = daysOf(m);
+    const aoa = [[`TỶ GIÁ THÁNG ${mLabel(m)} (VNĐ / 1 đơn vị tiền)`], [`Tỷ giá áp dụng tháng = tổng tỷ giá các ngày ÷ số ngày trong tháng (${nDays(m)} ngày)`], [],
+      ["Ngày", "Thứ", ...cs.map((c) => c.code), "Người nhập"],
+      ...days.map((d) => [fmtD(d), WD[wd(d)], ...cs.map((c) => rateOf(d, c.code) ?? ""), (DAILY.find((x) => x.day === d) || {}).updated_by_name || ""]), [],
+      ["Tổng tỷ giá", "", ...cs.map((c) => monthRate(m, c.code).total)],
+      ["Số ngày đã nhập", "", ...cs.map((c) => `${monthRate(m, c.code).n}/${nDays(m)}`)],
+      ["Tỷ giá áp dụng tháng", "", ...cs.map((c) => { const r = monthRate(m, c.code).rate; return r == null ? "" : Math.round(r * 100) / 100; })],
+      ["Trạng thái", "", ...cs.map((c) => closed(m, c.code) ? "Đã chốt" : "Tạm tính")]];
+    const wb = XLSX.utils.book_new(), ws = XLSX.utils.aoa_to_sheet(aoa);
+    ws["!cols"] = [14, 6, ...cs.map(() => 13), 20].map((w) => ({ wch: w }));
+    XLSX.utils.book_append_sheet(wb, ws, `Tỷ giá ${m.slice(5, 7)}-${m.slice(0, 4)}`);
+    XLSX.writeFile(wb, `ty-gia-${m.slice(0, 7)}.xlsx`);
+  }
+  async function updCur(code, patch, ok) {
+    const { error } = await sb.from("fx_currencies").update(patch).eq("code", code);
+    if (error) { Shell.toast("Chưa lưu được: " + error.message, { err: true }); return load(); }
+    Object.assign(CURS.find((c) => c.code === code), patch); Shell.toast(ok);
+  }
+
+  // ---------- sự kiện ----------
+  document.addEventListener("click", async (e) => {
+    const b = e.target.closest("button,[data-tab]"); if (!b) return;
+    if (b.closest(".more")) { const d = b.closest("details"); if (d && b.tagName === "BUTTON") d.open = false; }
+    if (b.dataset.tab) { tab = b.dataset.tab; history.replaceState(null, "", "#" + tab); return paint(); }
+    if (b.id === "reload" || b.id === "reload2") return load();
+    if (b.dataset.mon) { MON = b.dataset.mon; store.set("fx_month", MON); ENTRY = null; paint(); return window.scrollTo({ top: 0, behavior: "smooth" }); }
+    if (b.dataset.day) { ENTRY = b.dataset.day; paint(); const f = $("#fxEntry"); if (f) { f.scrollIntoView({ behavior: "smooth", block: "start" }); const i = f.querySelector("input[data-cur]:not([disabled])"); if (i) i.focus({ preventScroll: true }); } return; }
+    if (b.id === "fxSave") return saveEntry();
+    if (b.id === "fxFill") return fillGaps();
+    if (b.id === "fxClose") return closeMonth();
+    if (b.id === "fxOpen") return reopen(MON, active().filter((c) => closed(MON, c.code)).map((c) => c.code));
+    if (b.id === "fxXlsx") return exportXlsx();
+    if (b.id === "cAdd") {
+      const code = $("#cNewCode").value.trim().toUpperCase(), name = $("#cNewName").value.trim(), msg = $("#cMsg");
+      const bad = !/^[A-Z]{3}$/.test(code) ? "Mã tiền gồm đúng 3 chữ cái, VD EUR, JPY." : CURS.some((c) => c.code === code) ? `${code} đã có trong danh sách.` : !name ? "Nhập tên loại tiền." : "";
+      if (bad) { msg.className = "msg neg"; msg.textContent = bad; return; }
+      const { error } = await sb.from("fx_currencies").insert({ code, name, sort: Math.max(0, ...CURS.map((c) => c.sort || 0)) + 1 });
+      if (error) { msg.className = "msg neg"; msg.textContent = "Chưa thêm được: " + error.message; return; }
+      Shell.toast(`Đã thêm ${code}.`); return load();
+    }
+  });
+  document.addEventListener("keydown", (e) => { if (e.key === "Enter" && e.target.dataset && e.target.dataset.cur) { e.preventDefault(); saveEntry(); } });
+  document.addEventListener("change", (e) => {
+    const t = e.target;
+    if (t.id === "fxMon") { MON = t.value; store.set("fx_month", MON); ENTRY = null; return paint(); }
+    if (t.id === "fxDay") { ENTRY = t.value && t.value.slice(0, 7) === MON.slice(0, 7) ? t.value : ENTRY; return paint(); }
+    if (t.dataset.cname) { const n = t.value.trim(); if (!n) { t.value = CURS.find((c) => c.code === t.dataset.cname).name; return Shell.toast("Tên không được để trống.", { err: true }); } return updCur(t.dataset.cname, { name: n }, "Đã đổi tên."); }
+    if (t.dataset.csort) return updCur(t.dataset.csort, { sort: Math.max(0, Math.round(+t.value || 0)) }, "Đã đổi thứ tự.");
+    if (t.dataset.cact) return updCur(t.dataset.cact, { active: t.checked }, t.checked ? `Đã bật ${t.dataset.cact}.` : `Đã ẩn ${t.dataset.cact}.`);
+  });
+  window.addEventListener("hashchange", () => { const h = location.hash.slice(1); if (TABS().some(([k]) => k === h)) { tab = h; paint(); } });
+
+  await load();
+})();
+</script>
+</body>
+</html>

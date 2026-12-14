@@ -1464,3 +1464,27 @@ table.ktab .kout{margin-top:4px}
 .kdlg .kgprev .pill{vertical-align:1px}
 .kdlg .form.kgoal{grid-template-columns:minmax(0,2fr) minmax(0,1.5fr) minmax(0,1fr) minmax(0,1fr)}
 @media (max-width:600px){.kdlg .form.kgoal{grid-template-columns:minmax(0,1fr) minmax(0,1fr)}}
+/* Kế hoạch công việc: chọn kiểu mục tiêu (con số / chữ) */
+.kdlg [hidden]{display:none!important}
+.seg.kgtype{align-self:flex-start}
+.seg.kgtype label{position:relative;font:500 12.5px var(--font);color:var(--muted);padding:6px 12px;border-radius:7px;cursor:pointer;white-space:nowrap;min-height:32px;display:inline-flex;align-items:center}
+.seg.kgtype label:hover{color:var(--ink)}
+.seg.kgtype input{position:absolute;opacity:0;width:1px;height:1px}
+.seg.kgtype label:has(input:checked){background:var(--panel);color:var(--ink);font-weight:600;box-shadow:var(--shadow-1)}
+.seg.kgtype label:has(input:focus-visible){outline:2px solid var(--accent);outline-offset:1px}
+table.ktab .kgtxt{font-weight:550;color:var(--ink)}
+table.ktab select.kmet{min-width:136px}
+/* Tỷ giá */
+.fxform{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:12px 14px;align-items:end}
+.fxform label{display:flex;flex-direction:column;gap:5px;font-size:12px;color:var(--muted);font-weight:550}
+.fxform label input{width:100%}
+.fxform input[data-cur]{text-align:right;font-variant-numeric:tabular-nums;font-size:14px;font-weight:600}
+.fxbtn{display:flex}.fxbtn .btn{width:100%;justify-content:center}
+.fxact{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+.kpi .v .fxu{font-size:13px;font-weight:500;color:var(--muted);margin-left:2px}
+table.fxtab td{font-variant-numeric:tabular-nums}
+table.fxtab tr.fxwk td{background:var(--panel-2)}
+table.fxtab tfoot td{border-top:1px solid var(--line-2);font-variant-numeric:tabular-nums}
+table.fxtab tfoot tr:first-child td{border-top:2px solid var(--line-2)}
+table.fxtab tr.fxavg td{background:var(--accent-soft);color:var(--ink)}
+table tr.sel td{background:var(--accent-soft)}

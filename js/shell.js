@@ -42,6 +42,7 @@
     warehouse: '<path d="M3 9.5 12 4l9 5.5V20H3z"/><path d="M7 20v-7h10v7"/><path d="M7 16.5h10"/>',
     tag: '<path d="M3.5 12.5V4.5a1 1 0 0 1 1-1h8l8 8-9 9z"/><circle cx="8" cy="8" r="1.4"/>',
     task: '<rect x="5" y="4.5" width="14" height="16.5" rx="2"/><path d="M9 3h6v3H9z"/><path d="m9 13 2 2 4-4"/>',
+    fx: '<circle cx="12" cy="12" r="8.5"/><path d="M8 10h8l-2.5-2.5"/><path d="M16 14H8l2.5 2.5"/>',
     filter: '<path d="M3.5 5h17l-6.5 7.5V19l-4 1.5v-8z"/>',
   };
   const icon = (n, extra) => `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"${extra || ""}>${P[n] || ""}</svg>`;
@@ -52,7 +53,7 @@
     ["", [["tongquan", "Tổng quan", "home"]]],
     ["Vận hành", [["team", "Team", "users"], ["nhansu", "Nhân viên", "user"], ["sanpham", "Sản phẩm", "box"], ["donhang", "Đơn hàng", "receipt"], ["chiphi", "Chi phí ads", "pen"],
       ["kpi", "KPI", "target"], ["canhbao", "Cảnh báo", "bell", "alertCnt"], ["tonkho", "Kho hàng", "warehouse"]]],
-    ["Báo cáo", [["kqkd", "Kết quả kinh doanh", "chart"], ["bc", "Nhập xuất tồn", "list"], ["dongtien", "Dòng tiền", "coins"]]],
+    ["Báo cáo", [["kqkd", "Kết quả kinh doanh", "chart"], ["bc", "Nhập xuất tồn", "list"], ["dongtien", "Dòng tiền", "coins"], ["tygia", "Tỷ giá", "fx"]]],
     ["Công việc", [["congviec", "Kế hoạch công việc", "task"]]],
   ];
   const BC_ROLES = ["admin", "lanh_dao", "quan_ly", "ke_toan"], WHCFG_ROLES = ["admin", "quan_ly"];
@@ -83,7 +84,7 @@
       // Kho hàng và Báo cáo nhập xuất tồn nằm ở trang riêng (tonkho.html).
       // Dòng tiền là trang riêng (dongtien.html).
       // Kế hoạch công việc & KPI nhân sự cũng là trang riêng (congviec.html).
-      if (k === "dongtien" || k === "congviec") return `<a href="${k}" data-nav="${k}" title="${esc(label)}"${page === k ? on : ""}>${icon(ic)}<span class="lbl">${esc(label)}</span></a>`;
+      if (k === "dongtien" || k === "congviec" || k === "tygia") return `<a href="${k}" data-nav="${k}" title="${esc(label)}"${page === k ? on : ""}>${icon(ic)}<span class="lbl">${esc(label)}</span></a>`;
       if (k === "tonkho" || k === "bc") return `<a href="${page === "tonkho" ? "" : "tonkho"}#${k === "bc" ? "bc" : "ton"}" data-nav="${k}" title="${esc(label)}">${icon(ic)}<span class="lbl">${esc(label)}</span></a>`;
       const here = page === "index";
       return `<a href="${here ? "" : "./"}#${k}"${here ? ` data-v="${k}"` : ""} title="${esc(label)}">${icon(ic)}<span class="lbl">${esc(label)}</span>${cnt ? `<span class="cnt" id="${cnt}"></span>` : ""}</a>`;
