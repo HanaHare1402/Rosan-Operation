@@ -1086,11 +1086,7 @@
   const TLIM = 50;
   async function loadTrash() {
     const T = TR; if (!T) return; const key = [T.q, T.d1, T.d2, T.page].join("§"); T.key = key; T.err = ""; T.loading = true; paint();
-    let q = sb.from("cash_txns_trash").select("id,txn_id,row,deleted_at,deleted_by_name", { count: "exact" });
-    if (T.d1) q = q.gte("deleted_at", new Date(T.d1 + "T00:00:00").toISOString());
-    if (T.d2) q = q.lt("deleted_at", new Date(new Date(T.d2 + "T00:00:00").getTime() + 864e5).toISOString());
-    const s = T.q.replace(/[%,()*]/g, " ").trim(); if (s) q = q.or(`row->>note.ilike.*${s}*,row->>cat.ilike.*${s}*,row->>batch.ilike.*${s}*,deleted_by_name.ilike.*${s}*`);
-    const { data, error, count } = await q.order("deleted_at", { ascending: false }).order("id", { ascending: false }).range(T.page * TLIM, T.page * TLIM + TLIM - 1);
+    const { data, error, count } = await trQuery(T, { count: "exact" }).order("deleted_at", { ascending: false }).order("id", { ascending: false }).range(T.page * TLIM, T.page * TLIM + TLIM - 1);
     if (TR !== T || T.key !== key) return;
     T.loading = false;
     if (error) { T.err = /cash_txns_trash/.test(error.message) && /exist|find|schema/i.test(error.message) ? "sql" : error.message; T.rows = []; return paint(); }
@@ -1101,6 +1097,40 @@
     if (ts.length) { const b = await sb.from("cash_txns").select("created_at,fund_id,vnd").in("created_at", ts);
       if (!b.error) { const have = new Set((b.data || []).map((x) => +new Date(x.created_at) + "|" + x.fund_id + "|" + (+x.vnd))); T.rows.forEach((r) => { const o = r.row || {}; if (have.has(+new Date(o.created_at) + "|" + o.fund_id + "|" + (+o.vnd))) T.back.add(r.id); }); } }
     if (TR === T && T.key === key) paint();
+  }
+  // Câu lọc dùng chung cho trang đang xem và cho "chọn tất cả dòng khớp bộ lọc".
+  function trQuery(T, opt) {
+    let q = sb.from("cash_txns_trash").select("id,txn_id,row,deleted_at,deleted_by_name", opt);
+    if (T.d1) q = q.gte("deleted_at", new Date(T.d1 + "T00:00:00").toISOString());
+    if (T.d2) q = q.lt("deleted_at", new Date(new Date(T.d2 + "T00:00:00").getTime() + 864e5).toISOString());
+    const s = T.q.replace(/[%,()*]/g, " ").trim(); if (s) q = q.or(`row->>note.ilike.*${s}*,row->>cat.ilike.*${s}*,row->>batch.ilike.*${s}*,deleted_by_name.ilike.*${s}*`);
+    return q;
+  }
+  const trKey = (o) => +new Date(o.created_at) + "|" + o.fund_id + "|" + (+o.vnd);
+  // Khôi phục nhiều dòng: bỏ dòng đã có lại trong sổ (cùng lúc tạo, quỹ, số tiền) và dòng trùng nhau, thêm theo từng đợt.
+  async function trashBulk() {
+    const T = TR; if (!T || T.busy) return;
+    const n = T.all ? T.total : T.sel.size; if (!n) return;
+    if (T.arm !== "bulk") { T.arm = "bulk"; paint(); setTimeout(() => { if (TR === T && T.arm === "bulk" && !T.busy) { T.arm = null; paint(); } }, 6000); return; }
+    T.arm = null; T.busy = "bulk"; T.prog = "Đang lấy các dòng đã chọn…"; paint();
+    try {
+      let list = [];
+      if (T.all) { for (let i = 0; ; i += 1000) { const { data, error } = await trQuery(T).order("id").range(i, i + 999); if (error) throw error; list = list.concat(data || []); T.prog = `Đang lấy các dòng đã chọn… ${N(list.length)} / ${N(n)}`; paint(); if (!data || data.length < 1000) break; } }
+      else list = [...T.selRows.values()];
+      const seen = new Set(), todo = [];
+      list.forEach((x) => { const o = x.row || {}, k = trKey(o); if (seen.has(k)) return; seen.add(k); todo.push(o); });
+      const ts = [...new Set(todo.map((o) => o.created_at).filter(Boolean))], have = new Set();
+      for (let i = 0; i < ts.length; i += 150) { T.prog = `Đang kiểm tra dòng đã có lại trong sổ… ${N(Math.min(i + 150, ts.length))} / ${N(ts.length)}`; paint();
+        const b = await sb.from("cash_txns").select("created_at,fund_id,vnd").in("created_at", ts.slice(i, i + 150)); if (b.error) throw b.error; (b.data || []).forEach((x) => have.add(trKey(x))); }
+      const ins = todo.filter((o) => !have.has(trKey(o))).map((o) => { const c = { ...o }; delete c.id; return c; });
+      for (let i = 0; i < ins.length; i += 500) { T.prog = `Đang khôi phục… ${N(Math.min(i + 500, ins.length))} / ${N(ins.length)} dòng`; paint();
+        const { error } = await sb.from("cash_txns").insert(ins.slice(i, i + 500)); if (error) throw Object.assign(error, { done: i }); }
+      const skip = list.length - ins.length;
+      Shell.toast(`Đã khôi phục ${N(ins.length)} dòng vào sổ${skip ? `; bỏ qua ${N(skip)} dòng đã có lại trong sổ hoặc trùng nhau` : ""}. Số dư quỹ đã tính lại.`);
+      T.sel = new Set(); T.selRows = new Map(); T.all = false;
+    } catch (x) { Shell.toast("Chưa khôi phục hết: " + (x.message || x) + (x.done ? `. Đã khôi phục ${N(x.done)} dòng đầu; bấm khôi phục lại, dòng đã có sẽ được bỏ qua.` : ""), { err: 1 }); }
+    T.busy = null; T.prog = ""; paint();
+    L.key = ""; loadTrash(); await loadSum(true); loadLedger(true);
   }
   function vTrash() {
     const T = TR;
@@ -1113,9 +1143,10 @@
     const rows = T.rows == null ? `<p class="muted" role="status">Đang tải lịch sử xoá…</p><div class="skel" style="height:100px"></div>`
       : T.err ? `<div class="msg neg">Chưa tải được lịch sử xoá: ${esc(T.err)}</div>`
       : !T.rows.length ? Shell.empty("inbox", "Không có dòng nào bị xoá", T.q || T.d1 || T.d2 ? "Không có dòng bị xoá khớp bộ lọc." : "Chưa có giao dịch nào bị xoá khỏi sổ.", "")
-      : `<div class="tw"><table><thead><tr><th class="l">Lúc xoá · người xoá</th><th class="l">Ngày GD</th><th class="l">Loại · hạng mục</th><th class="l">Quỹ</th><th class="l">Diễn giải</th><th>Số tiền (VNĐ)</th><th><span class="sr-only">Thao tác</span></th></tr></thead><tbody>
+      : `${trSelBar(T)}<div class="tw"><table><thead><tr><th class="l" style="width:36px">${trHeadBox(T)}</th><th class="l">Lúc xoá · người xoá</th><th class="l">Ngày GD</th><th class="l">Loại · hạng mục</th><th class="l">Quỹ</th><th class="l">Diễn giải</th><th>Số tiền (VNĐ)</th><th><span class="sr-only">Thao tác</span></th></tr></thead><tbody>
         ${T.rows.map((x) => { const r = x.row || {}, back = T.back && T.back.has(x.id);
-          return `<tr><td class="l">${at(x.deleted_at)}<div class="sub2">${esc(x.deleted_by_name || "Không rõ")}</div></td><td class="l">${fmtD(r.day)}</td>
+          const on = !back && (T.all || T.sel.has(x.id));
+          return `<tr class="${on ? "sel" : ""}"><td class="l">${back ? "" : `<input type="checkbox" data-trsel="${x.id}" ${on ? "checked" : ""} ${T.all || T.busy ? "disabled" : ""} aria-label="Chọn dòng xoá lúc ${at(x.deleted_at)}, ngày giao dịch ${fmtD(r.day)}">`}</td><td class="l">${at(x.deleted_at)}<div class="sub2">${esc(x.deleted_by_name || "Không rõ")}</div></td><td class="l">${fmtD(r.day)}</td>
           <td class="l" style="white-space:normal"><span class="pill ${r.kind === "thu" ? "p-good" : r.kind === "chi" ? "p-bad" : "p-info"}">${KIND[r.kind] || esc(r.kind || "")}</span> ${esc(r.cat || "")}</td>
           <td class="l">${esc(fundName(r.fund_id))}${r.fund_to ? ` <span aria-label="sang">→</span> ${esc(fundName(r.fund_to))}` : ""}</td>
           <td class="l" style="white-space:normal;max-width:300px">${esc(r.note || "")}${r.batch ? `<div class="sub2">từ file ${esc(r.batch)}</div>` : ""}</td>
@@ -1123,6 +1154,22 @@
           <td style="white-space:nowrap">${back ? '<span class="pill p-good">Đã có lại trong sổ</span>' : `<button type="button" class="btn ghost sm" data-trback="${x.id}" ${T.busy ? "disabled" : ""}>${T.busy === x.id ? "Đang khôi phục…" : T.arm === x.id ? "Bấm lần nữa để khôi phục" : "Khôi phục"}</button>`}</td></tr>`; }).join("")}</tbody></table></div>
         <div class="formrow" style="justify-content:space-between"><span class="muted">${N(T.page * TLIM + 1)}–${N(T.page * TLIM + T.rows.length)} / ${N(T.total)} dòng đã xoá${T.loading ? " · đang tải…" : ""}</span><span><button type="button" class="btn ghost sm" id="trPrev" ${T.page ? "" : "disabled"}>Trang trước</button> <button type="button" class="btn ghost sm" id="trNext" ${(T.page + 1) * TLIM < T.total ? "" : "disabled"}>Trang sau</button></span></div>`;
     return `<div class="card"><h3 class="fbh" style="margin-top:0">Lịch sử xoá giao dịch ${tip("Mọi giao dịch bị xoá khỏi sổ (xoá từng dòng, xoá hàng loạt, thu hồi lần tải file, tải file thay số cũ) đều được lưu ở đây, kèm người xoá và lúc xoá. Chỉ có từ khi admin bật lịch sử xoá trên database. Không gồm phiếu chi phí ads Facebook tự động. Khôi phục = thêm lại đúng dòng đó vào sổ; số dư quỹ và báo cáo tính lại ngay.")}</h3>${tools}${rows}</div>`;
+  }
+  const trPick = (T) => (T.rows || []).filter((x) => !(T.back && T.back.has(x.id)));
+  function trHeadBox(T) {
+    const pick = trPick(T), all = T.all || (pick.length > 0 && pick.every((x) => T.sel.has(x.id)));
+    return pick.length ? `<input type="checkbox" id="trAllPg" ${all ? "checked" : ""} ${T.all || T.busy ? "disabled" : ""} aria-label="Chọn tất cả dòng ở trang này">` : "";
+  }
+  function trSelBar(T) {
+    const pick = trPick(T), n = T.all ? T.total : T.sel.size;
+    if (T.busy === "bulk") return `<div class="msg muted" role="status">${esc(T.prog || "Đang khôi phục…")}</div>`;
+    if (!n) return `<p class="hint keep" style="margin:0 0 8px">Đánh dấu ô vuông đầu dòng để chọn nhiều dòng, hoặc ô trên tiêu đề để chọn cả trang.</p>`;
+    const pgAll = !T.all && pick.length && pick.every((x) => T.sel.has(x.id)) && T.total > T.rows.length;
+    return `<div class="msg muted" role="status" style="display:flex;flex-wrap:wrap;gap:8px;align-items:center">
+      <b>Đã chọn ${N(n)} dòng${T.all ? " (tất cả dòng khớp bộ lọc)" : ""}</b>
+      ${pgAll ? `<button type="button" class="lnk" id="trAllQ">Chọn tất cả ${N(T.total)} dòng khớp bộ lọc</button>` : ""}
+      <button type="button" class="lnk" id="trNone">Bỏ chọn</button><span class="grow"></span>
+      <button type="button" class="btn sm" id="trBulk">${T.arm === "bulk" ? `Bấm lần nữa để khôi phục ${N(n)} dòng` : `Khôi phục ${N(n)} dòng đã chọn`}</button></div>`;
   }
   async function trashBack(id) {
     const T = TR; if (!T || T.busy) return; const x = (T.rows || []).find((r) => r.id === id); if (!x) return;
@@ -1318,11 +1365,16 @@
       L.add.o = { amount: L.add.amount, rate: L.add.rate, cur, vnd: +r.vnd };  // giữ số VNĐ gốc nếu không đổi số tiền / tỷ giá
       L.imp = null; paint(); const f = $("#addForm"); if (f) { f.scrollIntoView({ block: "nearest" }); $("#aDay").focus(); } return;
     }
-    if (e.target.closest("#lTrash")) { if (TR) TR = null; else { TR = { q: "", d1: "", d2: "", page: 0, rows: null }; loadTrash(); } return paint(); }
+    if (e.target.closest("#lTrash")) { if (TR) TR = null; else { TR = { q: "", d1: "", d2: "", page: 0, rows: null, sel: new Set(), selRows: new Map(), all: false }; loadTrash(); } return paint(); }
     if (e.target.closest("#trClose")) { TR = null; paint(); const b = $("#lTrash"); if (b) b.focus(); return; }
     if (e.target.closest("#trPrev") && TR) { TR.page = Math.max(0, TR.page - 1); return loadTrash(); }
     if (e.target.closest("#trNext") && TR) { TR.page++; return loadTrash(); }
     const tb = e.target.closest("[data-trback]"); if (tb) return trashBack(+tb.dataset.trback);
+    if (TR && e.target.closest("#trBulk")) return trashBulk();
+    if (TR && e.target.closest("#trAllQ")) { TR.all = true; return paint(); }
+    if (TR && e.target.closest("#trNone")) { TR.all = false; TR.sel = new Set(); TR.selRows = new Map(); TR.arm = null; return paint(); }
+    if (TR && e.target.id === "trAllPg") { const pick = trPick(TR), on = e.target.checked; pick.forEach((x) => { if (on) { TR.sel.add(x.id); TR.selRows.set(x.id, x); } else { TR.sel.delete(x.id); TR.selRows.delete(x.id); } }); TR.arm = null; paint(); const c = $("#trAllPg"); if (c) c.focus(); return; }
+    const ts = e.target.closest("[data-trsel]"); if (ts && TR) { const id = +ts.dataset.trsel, x = (TR.rows || []).find((r) => r.id === id); if (ts.checked && x) { TR.sel.add(id); TR.selRows.set(id, x); } else { TR.sel.delete(id); TR.selRows.delete(id); } TR.arm = null; paint(); const c = document.querySelector(`[data-trsel="${id}"]`); if (c) c.focus(); return; }
     if (e.target.closest("#lImp")) { BAT = null; batArm = null; L.imp = L.imp ? null : { msg: "" }; L.add = null; L.multi = null; return paint(); }
     if (e.target.closest("#impCancel")) { L.imp = null; return paint(); }
     if (e.target.closest("#impSave")) return saveImport();
@@ -1397,7 +1449,7 @@
     if (e.target.id === "aAmt" || e.target.id === "aRate") { readAdd(); const o = $("#aVnd"); if (o) o.textContent = M((num(L.add.amount) || 0) * (num(L.add.rate) || 0)); return; }
     const lfk = { lCat: "cat", lNote: "note", lMin: "min", lMax: "max" }[e.target.id];
     if (lfk) { clearTimeout(qT); const v = e.target.value; qT = setTimeout(() => { L.f[lfk] = v; L.page = 0; loadLedger(); }, 400); return; }
-    if (TR && (e.target.id === "trQ" || e.target.id === "trD1" || e.target.id === "trD2")) { clearTimeout(qT); const id = e.target.id, v = e.target.value; qT = setTimeout(() => { if (!TR) return; TR[{ trQ: "q", trD1: "d1", trD2: "d2" }[id]] = v; TR.page = 0; loadTrash(); }, id === "trQ" ? 350 : 0); return; }
+    if (TR && (e.target.id === "trQ" || e.target.id === "trD1" || e.target.id === "trD2")) { clearTimeout(qT); const id = e.target.id, v = e.target.value; qT = setTimeout(() => { if (!TR) return; TR[{ trQ: "q", trD1: "d1", trD2: "d2" }[id]] = v; TR.page = 0; TR.all = false; TR.sel = new Set(); TR.selRows = new Map(); loadTrash(); }, id === "trQ" ? 350 : 0); return; }
     if (e.target.id === "lq") { clearTimeout(qT); const v = e.target.value; qT = setTimeout(() => { L.q = v; L.page = 0; loadLedger(); }, 350); }
   });
   document.addEventListener("submit", (e) => { e.preventDefault(); if (e.target.id === "addForm") saveAdd(); if (e.target.id === "bulkForm") saveBulk(); if (e.target.id === "fundForm") saveFund(); if (e.target.id === "wForm") saveWallet(); if (e.target.id === "multiForm") saveMulti(); });
