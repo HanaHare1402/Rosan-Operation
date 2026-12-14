@@ -10,7 +10,7 @@
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Be+Vietnam+Pro:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap">
 <link rel="icon" type="image/png" href="img/favicon.png">
-<link rel="stylesheet" href="css/app.css?v=20261214f">
+<link rel="stylesheet" href="css/app.css?v=20261214g">
 </head>
 <body>
 <div class="app">
@@ -340,7 +340,7 @@
     };
     const row = (t) => { const mine = me && t.person_id === me.id;
       return `<tr><td class="l" style="min-width:220px;max-width:340px"><button type="button" class="lnk" data-open="${t.id}" style="text-align:left;padding-left:0">${esc(t.title)}</button>
-          <div class="sub2">${esc(pName(t.person_id))}${mine ? ' <span class="pill p-info">Của bạn</span>' : ""}</div>
+          <div class="sub2 kwho">${esc(pName(t.person_id))}${mine ? ' <span class="pill p-info">Của bạn</span>' : ""}</div>
           <div class="sub2 muted">${esc(t.freq)} · ${t.priority === "Cao" ? '<b>Ưu tiên cao</b>' : "Ưu tiên " + esc(t.priority.toLowerCase())}</div></td>
         <td>${stPill(t)}<div class="sub2 muted">Hạn ${fmtD(t.deadline)}</div>${t.done_day ? `<div class="sub2 muted">Xong ${fmtD(t.done_day)}</div>` : ""}</td>
         ${HAS_GOAL ? `<td class="l" style="min-width:150px;max-width:220px">${goalCell(t)}</td><td class="l" style="min-width:150px;max-width:230px">${resCell(t)}</td>`
@@ -353,7 +353,7 @@
     return bar + `<div class="card"><p class="hint keep" style="margin-bottom:10px">${N(list.length)} việc${list.length < all.length ? ` (lọc từ ${N(all.length)})` : ""} · bấm tên việc để xem chi tiết${IS_MGR ? ", sửa và chấm điểm" : canEdit(list.find(canEdit)) ? " và ghi kết quả, tự đánh giá việc của bạn" : ""}.</p>
       ${miss ? `<div class="msg warn" style="margin:0 0 10px">${N(miss)} việc chưa có mục tiêu đo được. Bấm <b>Đặt mục tiêu</b> ở từng việc, VD "Tỷ lệ hoàn ≤ 30%".</div>` : ""}
       <div class="tw"><table class="ktab"><thead><tr><th class="l">Việc · người phụ trách</th><th>Trạng thái · hạn</th>${head}${HAS_SELF ? `<th>Tự đánh giá ${tip("Người phụ trách tự chấm việc của mình, thang 1–5: 1 Kém, 2 Chưa đạt, 3 Đạt, 4 Tốt, 5 Xuất sắc. Chọn ngay trong ô.")}</th>` : ""}<th>Quản lý đánh giá ${tip("Quản lý chấm chất lượng, thang 1–5. Điểm này vào phần Quản lý đánh giá của điểm KPI.")}</th><th><span class="sr-only">Thao tác</span></th></tr></thead><tbody>
-      ${secs.map((g) => `<tr class="grp"><td class="l" colspan="${nCol}"><b>${esc(g.s)}</b> <span class="muted">· ${N(g.items.length)} việc</span></td></tr>${g.items.map(row).join("")}`).join("")}</tbody></table></div></div>`;
+      ${secs.map((g) => `<tr class="grp"><td class="l" colspan="${nCol}"><b>${esc(g.s)}</b> <span class="kgn">· ${N(g.items.length)} việc</span></td></tr>${g.items.map(row).join("")}`).join("")}</tbody></table></div></div>`;
   }
 
   // Ô điểm 1–5: chọn ngay trong bảng nếu có quyền, không thì hiện chữ.
