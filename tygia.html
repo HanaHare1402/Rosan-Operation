@@ -10,7 +10,7 @@
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Be+Vietnam+Pro:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap">
 <link rel="icon" type="image/png" href="img/favicon.png">
-<link rel="stylesheet" href="css/app.css?v=20261215b">
+<link rel="stylesheet" href="css/app.css?v=20261215c">
 </head>
 <body>
 <div class="app">
@@ -178,7 +178,7 @@
       const code = x.c.code, d = x.last - x.first, avgM = days.map((dd) => { const m = dd.slice(0, 8) + "01", r = monthRate(m, code); return r.rate; });
       CHARTS.push({ id: "fxC" + code, days, series: [{ name: code, color: colOf(code), vals: x.vals }], ref: { name: "Tỷ giá áp dụng tháng", vals: avgM }, fmt: R,
         tip: (i) => [[code, colOf(code), x.vals[i] == null ? "chưa có số" : R(x.vals[i]) + " VNĐ"], ["Áp dụng tháng", "dash", avgM[i] == null ? "–" : R(avgM[i])]] });
-      const dl = Math.abs(d) < .005 ? `<span class="delta flat">= đầu kỳ</span>` : `<span class="delta flat"><span>${d > 0 ? "▲ tăng" : "▼ giảm"} ${R(Math.abs(d))} (${pctT(d / x.first).replace(/^[+−]/, "")})</span> <span class="muted">so với đầu kỳ</span></span>`;
+      const dl = Math.abs(d) < .005 ? `<span class="delta flat">= đầu kỳ</span>` : `<span class="delta ${d > 0 ? "fxup" : "fxdn"}"><span>${d > 0 ? "▲ tăng" : "▼ giảm"} ${R(Math.abs(d))} (${pctT(d / x.first).replace(/^[+−]/, "")})</span> <span class="muted">so với đầu kỳ</span></span>`;
       return `<div class="card fxcard"><div class="fxhead"><div><div class="fxname"><i style="background:${colOf(code)}"></i>${esc(code)} · ${esc(x.c.name)}</div>
           <div class="fxbig">${R(x.last)} <span class="fxu">VNĐ</span></div><div class="sub2">${x.lastDay === today ? "Hôm nay" : "Ngày " + fmtD(x.lastDay)} · ${dl}</div></div>
           <dl class="fxstats"><div><dt>Thấp nhất</dt><dd>${R(x.min)}</dd></div><div><dt>Cao nhất</dt><dd>${R(x.max)}</dd></div><div><dt>Bình quân kỳ</dt><dd>${R(x.avg)}</dd></div></dl></div>
@@ -242,7 +242,7 @@
     const formula = "Tỷ giá áp dụng tháng = tổng tỷ giá các ngày ÷ số ngày trong tháng (tháng " + mLabel(m) + " có " + nDays(m) + " ngày). Khi chưa nhập đủ ngày, số hiện ra là tạm tính = tổng ÷ số ngày đã nhập. Cuối tháng, nhập đủ ngày rồi bấm Chốt để cố định tỷ giá áp dụng.";
     const tiles = `<div class="kpis kpis4 cfk">${cs.map((c, i) => { const r = RT[c.code], p = PV[c.code];
       const d = r.rate != null && p.rate != null ? r.rate - p.rate : null;
-      const dl = d == null ? "" : Math.abs(d) < .005 ? `<span class="delta flat">= tháng trước</span>` : `<span class="delta flat"><span>${d > 0 ? "▲ tăng" : "▼ giảm"} ${R(Math.abs(d))} (${(Math.abs(d) / p.rate * 100).toFixed(1).replace(".", ",")}%)</span> <span class="muted">so với tháng trước</span></span>`;
+      const dl = d == null ? "" : Math.abs(d) < .005 ? `<span class="delta flat">= tháng trước</span>` : `<span class="delta ${d > 0 ? "fxup" : "fxdn"}"><span>${d > 0 ? "▲ tăng" : "▼ giảm"} ${R(Math.abs(d))} (${(Math.abs(d) / p.rate * 100).toFixed(1).replace(".", ",")}%)</span> <span class="muted">so với tháng trước</span></span>`;
       const st = r.closed ? `<span class="pill p-good">✓ Đã chốt ${fmtD(String(r.closed.closed_at).slice(0, 10))}</span>` : r.n ? `<span class="pill p-warn">Tạm tính · ${N(r.n)}/${N(r.nd)} ngày</span>` : `<span class="pill p-mute">Chưa nhập</span>`;
       return `<div class="kpi ${["k-net", "k-thu", "k-ton", "k-chi"][i % 4]}${i === 0 ? " primary" : ""}"><div class="l">${esc(c.code)} · ${esc(c.name)} ${i === 0 ? tip(formula) : ""}</div><div class="v">${R(r.rate)}<span class="fxu"> VNĐ</span></div><div class="n">${st}</div><div class="n">${dl}</div></div>`; }).join("")}</div>`;
 
@@ -277,7 +277,7 @@
     const rows = days.slice().reverse().map((d) => { const w = wd(d), last = DAILY.filter((x) => x.day === d).sort((a, b) => String(b.updated_at).localeCompare(String(a.updated_at)))[0];
       return `<tr${w === 0 || w === 6 ? ' class="fxwk"' : ""}><td class="l">${CAN_EDIT && !cs.every((c) => closed(m, c.code)) ? `<button type="button" class="lnk" data-day="${d}" aria-label="Nhập / sửa tỷ giá ngày ${fmtD(d)}">${fmtD(d)}</button>` : fmtD(d)} <span class="muted">${WD[w]}</span></td>
         ${cs.map((c) => { const v = rateOf(d, c.code), pv = prevRate(d, c.code), ch = v != null && pv != null ? v - pv : null;
-          return `<td>${v == null ? '<span class="pill p-warn">Chưa nhập</span>' : `<b>${R(v)}</b>${ch && Math.abs(ch) >= .005 ? `<div class="sub2">${ch > 0 ? "▲" : "▼"} ${R(Math.abs(ch))}</div>` : ""}`}</td>`; }).join("")}
+          return `<td>${v == null ? '<span class="pill p-warn">Chưa nhập</span>' : `<b>${R(v)}</b>${ch && Math.abs(ch) >= .005 ? `<div class="sub2 ${ch > 0 ? "fxup" : "fxdn"}">${ch > 0 ? "▲" : "▼"} ${R(Math.abs(ch))}</div>` : ""}`}</td>`; }).join("")}
         <td class="l"><span class="muted">${(() => { const ns = [...new Set(DAILY.filter((x) => x.day === d).map((x) => x.updated_by_name).filter(Boolean))]; return ns.map((n) => n === AUTO ? "Vietcombank (tự động)" : esc(n)).join(", "); })()}</span></td></tr>`; }).join("");
     const foot = `<tfoot><tr><td class="l">Tổng tỷ giá</td>${cs.map((c) => `<td>${RT[c.code].n ? R(RT[c.code].total) : "–"}</td>`).join("")}<td></td></tr>
       <tr><td class="l">Số ngày đã nhập</td>${cs.map((c) => { const r = RT[c.code]; return `<td>${N(r.n)} / ${N(r.nd)}</td>`; }).join("")}<td></td></tr>
