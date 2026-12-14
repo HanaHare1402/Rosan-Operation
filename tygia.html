@@ -113,6 +113,8 @@
     if (k) return { rate: +k.rate, n, nd, total, closed: k, full: true };
     return { rate: n ? total / (n === nd ? nd : n) : null, n, nd, total, closed: null, full: n === nd };
   }
+  // Ô chọn tháng: luôn có 12 tháng gần nhất (để nhập bù tháng chưa có số) + mọi tháng đã có tỷ giá.
+  const monthsSel = () => { const s = new Set(months()); for (let i = 0; i < 12; i++) s.add(mAdd(curMonth, -i)); return [...s].sort(); };
   const months = () => { const s = new Set(DAILY.map((x) => x.day.slice(0, 7) + "-01")); CLOSE.forEach((x) => s.add(x.month)); s.add(curMonth); return [...s].filter((m) => m <= curMonth).sort(); };
   const lastDay = (m) => m === curMonth ? today : mEnd(m) < today ? mEnd(m) : today;
   const daysOf = (m) => { const out = []; for (let d = m, e = lastDay(m); d <= e; d = dayAdd(d, 1)) out.push(d); return out; };
@@ -120,10 +122,10 @@
 
   // ---------- vẽ ----------
   function paint() {
-    const ms = months();
+    const ms = monthsSel();
     if (!ms.includes(MON)) MON = curMonth;
     $("#bar").innerHTML = dbErr || loading || tab === "bd" ? "" : `<div class="stkbar"><label class="sr-only" for="fxMon">Tháng</label>
-      <select id="fxMon">${ms.slice().reverse().map((m) => `<option value="${m}" ${m === MON ? "selected" : ""}>Tháng ${mLabel(m)}${m === curMonth ? " (tháng này)" : ""}</option>`).join("")}</select>
+      <select id="fxMon">${ms.slice().reverse().map((m) => `<option value="${m}" ${m === MON ? "selected" : ""}>Tháng ${mLabel(m)}${m === curMonth ? " (tháng này)" : months().includes(m) ? "" : " · chưa có số"}</option>`).join("")}</select>
       ${MON === curMonth ? `<span class="muted">Tạm tính đến ${fmtD(today)}</span>` : ""}</div>`;
     $("#tabs").innerHTML = dbErr || loading || TABS().length < 2 ? "" : TABS().map(([k, l]) => `<button type="button" role="tab" data-tab="${k}" class="${tab === k ? "on" : ""}" aria-selected="${tab === k}">${l}</button>`).join("");
     $("#fresh").innerHTML = loading ? '<span class="muted">Đang tải…</span>' : loadedAt ? `<span class="muted">Cập nhật ${pad(loadedAt.getHours())}:${pad(loadedAt.getMinutes())}</span><button type="button" class="ibtn sm" id="reload" aria-label="Tải lại" title="Tải lại">${Shell.icon("refresh")}</button>` : "";
