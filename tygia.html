@@ -279,8 +279,7 @@
         ${cs.map((c) => { const v = rateOf(d, c.code), pv = prevRate(d, c.code), ch = v != null && pv != null ? v - pv : null;
           return `<td>${v == null ? '<span class="pill p-warn">Chưa nhập</span>' : `<b>${R(v)}</b>${ch && Math.abs(ch) >= .005 ? `<div class="sub2 ${ch > 0 ? "fxup" : "fxdn"}">${ch > 0 ? "▲" : "▼"} ${R(Math.abs(ch))}</div>` : ""}`}</td>`; }).join("")}
         <td class="l"><span class="muted">${(() => { const ns = [...new Set(DAILY.filter((x) => x.day === d).map((x) => x.updated_by_name).filter(Boolean))]; return ns.map((n) => n === AUTO ? "Vietcombank (tự động)" : esc(n)).join(", "); })()}</span></td></tr>`; }).join("");
-    const foot = `<tfoot><tr><td class="l">Tổng tỷ giá</td>${cs.map((c) => `<td>${RT[c.code].n ? R(RT[c.code].total) : "–"}</td>`).join("")}<td></td></tr>
-      <tr><td class="l">Số ngày đã nhập</td>${cs.map((c) => { const r = RT[c.code]; return `<td>${N(r.n)} / ${N(r.nd)}</td>`; }).join("")}<td></td></tr>
+    const foot = `<tfoot><tr><td class="l">Số ngày đã nhập</td>${cs.map((c) => { const r = RT[c.code]; return `<td>${N(r.n)} / ${N(r.nd)}</td>`; }).join("")}<td></td></tr>
       <tr class="fxavg"><td class="l"><b>Tỷ giá áp dụng tháng</b> ${tip(formula)}</td>${cs.map((c) => { const r = RT[c.code]; return `<td><b>${R(r.rate)}</b><div class="sub2">${r.closed ? "Đã chốt" : r.n ? "Tạm tính" : ""}</div></td>`; }).join("")}<td></td></tr></tfoot>`;
     const table = `<div class="card">${head}${days.length ? `<div class="tw"><table class="fxtab"><thead><tr><th class="l">Ngày</th>${cs.map((c) => `<th>${esc(c.code)}</th>`).join("")}<th class="l">Người nhập</th></tr></thead><tbody>${rows}</tbody>${foot}</table></div>`
       : Shell.empty("inbox", "Tháng này chưa bắt đầu", "Chưa tới ngày nào của tháng để nhập tỷ giá.", "")}</div>`;
