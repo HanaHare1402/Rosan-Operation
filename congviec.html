@@ -10,7 +10,7 @@
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Be+Vietnam+Pro:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap">
 <link rel="icon" type="image/png" href="img/favicon.png">
-<link rel="stylesheet" href="css/app.css?v=20261214d">
+<link rel="stylesheet" href="css/app.css?v=20261214e">
 </head>
 <body>
 <div class="app">
@@ -159,6 +159,7 @@
     $("#dlSec").innerHTML = [...new Set(TASKS.map((t) => t.section).filter(Boolean))].map((s) => `<option value="${esc(s)}">`).join("");
     const keep = document.activeElement && document.activeElement.id;
     $("#view").innerHTML = view();
+    if ($("#kTrend")) drawTrend();
     if (keep === "kQ") { const e = $("#kQ"); if (e) { e.focus(); e.setSelectionRange(e.value.length, e.value.length); } }
   }
   function view() {
@@ -201,7 +202,7 @@
       ${dashboard(m, ps)}
       <div class="card"><div class="cardhead"><div><h2>Kết quả từng người</h2><p class="hint">Bấm tên để xem danh sách việc. Xếp loại: từ 90 điểm Xuất sắc, 75 Tốt, 60 Đạt, dưới 60 Cần cải thiện.</p></div></div>
       <div class="tw"><table><thead><tr><th class="l">Người</th><th>Việc xong / tổng</th><th>Hoàn thành ${tip("Việc đã xong / việc đã đến hạn, có hệ số theo mức ưu tiên.")}</th><th>Đúng hạn ${tip("Việc xong không trễ hạn / việc đã đến hạn.")}</th><th>Quản lý đánh giá ${tip("Điểm chất lượng quản lý chấm (1–5) cho việc đã xong, quy ra %. Chưa chấm việc nào thì điểm KPI chỉ tính các phần còn lại. Dòng nhỏ bên dưới là điểm nhân sự tự đánh giá để đối chiếu.")}</th><th>Điểm KPI ${tip(kpiFormula() + ", thang 100.")}</th></tr></thead><tbody>${rows}</tbody></table></div></div>
-      ${lateCard}${histCard}`;
+      ${lateCard}${histCard}${trendCard(m)}`;
   }
 
   // ---------- biểu đồ (dashboard) ----------
@@ -226,27 +227,58 @@
     const card2 = `<div class="card"><h2>Tình trạng công việc ${tip("Số việc theo trạng thái của từng người (không tính việc huỷ). Số bên phải: việc xong / tổng việc.")}</h2>
       <div class="klegend">${ST4.map(([k, l, col]) => `<span><i style="background:${col}"></i>${l} <b>${N(T[k])}</b> <span class="muted">${T.n ? P(T[k] / T.n) : ""}</span></span>`).join("")}</div>
       ${stack(T, "Cả nhóm")}<div style="height:14px"></div>${sRows}</div>`;
-    // 3) Xu hướng các tháng: 3 đường cùng thang 0–100.
-    const ms = months().filter((x) => x <= m).slice(-6);
-    let card3 = "";
-    if (ms.length >= 2) {
-      const ser = ms.map((x) => teamOf(x)), lines = [["kpi", "Điểm KPI bình quân", "var(--accent)", 2.6], ["done", "Tỷ lệ hoàn thành", "var(--info)", 1.6], ["time", "Tỷ lệ đúng hạn", "var(--warn)", 1.6]];
-      const W = 720, H = 230, L = 40, Rr = 24, Tp = 14, B = 30, iw = W - L - Rr, ih = H - Tp - B, x = (i) => L + (ms.length === 1 ? iw / 2 : i * iw / (ms.length - 1)), y = (v) => Tp + ih - v * ih;
-      let g = "";
-      [0, .25, .5, .75, 1].forEach((v) => { g += `<line x1="${L}" x2="${W - Rr}" y1="${y(v)}" y2="${y(v)}" stroke="var(--line)"/><text x="${L - 8}" y="${y(v) + 4}" text-anchor="end" font-size="11" fill="var(--muted)">${v * 100}</text>`; });
-      ms.forEach((mm, i) => { g += `<text x="${x(i)}" y="${H - 8}" text-anchor="middle" font-size="11" fill="var(--muted)">${mLabel(mm)}${mm === curMonth ? "*" : ""}</text>`; });
-      for (const [k, l, col, sw] of lines) {
-        const pts = ser.map((r, i) => r[k] == null ? null : [x(i), y(r[k]), r[k], ms[i]]).filter(Boolean);
-        if (pts.length > 1) g += `<polyline points="${pts.map((p) => p[0].toFixed(1) + "," + p[1].toFixed(1)).join(" ")}" fill="none" stroke="${col}" stroke-width="${sw}" stroke-linejoin="round"/>`;
-        g += pts.map((p) => `<circle cx="${p[0].toFixed(1)}" cy="${p[1].toFixed(1)}" r="${k === "kpi" ? 4.5 : 3.5}" fill="var(--panel)" stroke="${col}" stroke-width="2"><title>${l} tháng ${mLabel(p[3])}: ${k === "kpi" ? S(p[2]) + " điểm" : P(p[2])}</title></circle>`).join("");
-        const lp = pts[pts.length - 1]; if (k === "kpi" && lp) g += `<text x="${lp[0]}" y="${lp[1] + 20}" text-anchor="middle" font-size="12" font-weight="700" fill="var(--accent-ink)">${S(lp[2])}</text>`;
-      }
-      card3 = `<div class="card"><h2>Xu hướng qua các tháng ${tip("Điểm KPI bình quân, tỷ lệ hoàn thành và tỷ lệ đúng hạn của cả nhóm, cùng thang 0–100. Rê chuột / chạm vào điểm để xem số. Dấu * là tháng đang diễn ra (tạm tính).")}</h2>
-        <svg class="chart" viewBox="0 0 ${W} ${H}" role="img" aria-label="Xu hướng điểm KPI, tỷ lệ hoàn thành và đúng hạn qua ${ms.length} tháng">${g}</svg>
-        <div class="chart-legend">${lines.map(([, l, col, sw]) => `<span><i class="sw" style="background:${col};height:${sw > 2 ? 4 : 3}px;vertical-align:3px"></i>${l}</span>`).join("")}</div></div>`;
-    }
-    return `<div class="grid2 even kdash">${card1}${card2}</div>${card3}`;
+    return `<div class="grid2 even kdash">${card1}${card2}</div>`;
   }
+
+  // 3) Xu hướng qua các tháng: vẽ sau khi trang hiện (đo đúng độ rộng khung) để chữ và nét giữ kích thước thật.
+  const TL = [["kpi", "Điểm KPI bình quân", "var(--accent)"], ["done", "Tỷ lệ hoàn thành", "var(--info)"], ["time", "Tỷ lệ đúng hạn", "var(--warn)"]];
+  let TREND = null;
+  function trendCard(m) {
+    const ms = months().filter((x) => x <= m).slice(-12);
+    if (ms.length < 2) { TREND = null; return ""; }
+    TREND = { ms, ser: ms.map((x) => teamOf(x)) };
+    return `<div class="card ktrend"><div class="cardhead"><div><h2>Xu hướng qua các tháng ${tip("Điểm KPI bình quân, tỷ lệ hoàn thành và tỷ lệ đúng hạn của cả nhóm theo tháng (tối đa 12 tháng). Rê chuột hoặc chạm vào một tháng để xem số. Tháng đang diễn ra là số tạm tính.")}</h2></div>
+      <div class="klegend" style="margin:0">${TL.map(([k, l, c]) => `<span><i style="background:${c};height:${k === "kpi" ? 4 : 3}px;width:16px;border-radius:2px"></i>${l}</span>`).join("")}</div></div>
+      <div class="ktw" id="kTrend"></div><div class="kttip" id="kTTip" role="status" hidden></div></div>`;
+  }
+  function drawTrend() {
+    const box = $("#kTrend"); if (!box || !TREND) return;
+    const { ms, ser } = TREND, W = Math.max(280, box.clientWidth), H = W < 520 ? 220 : 280, n = ms.length;
+    const L = 40, R = W < 520 ? 44 : 64, T = 18, B = 30, iw = W - L - R, ih = H - T - B, pad = n <= 3 ? Math.min(60, iw / 6) : 14;
+    const vals = ser.flatMap((r) => TL.map(([k]) => r[k])).filter((v) => v != null);
+    let lo = Math.min(...vals, .75), step = .25;
+    for (const st of [.05, .1, .2, .25]) { const l2 = Math.floor((lo - .02) / st) * st; if ((1 - l2) / st <= 5) { step = st; lo = Math.max(0, l2); break; } }
+    const x = (i) => L + pad + (n === 1 ? (iw - 2 * pad) / 2 : i * (iw - 2 * pad) / (n - 1)), y = (v) => T + ih - (v - lo) / (1 - lo) * ih;
+    let g = "";
+    for (let v = lo; v <= 1.0001; v += step) g += `<line x1="${L}" x2="${W - R}" y1="${y(v).toFixed(1)}" y2="${y(v).toFixed(1)}" stroke="var(--line)" ${v > lo + 1e-6 ? 'stroke-dasharray="2 4"' : ""}/><text x="${L - 8}" y="${(y(v) + 4).toFixed(1)}" text-anchor="end" class="kax">${Math.round(v * 100)}</text>`;
+    if (lo < .75) g += `<text x="${W - R + 6}" y="${(y(.75) + 4).toFixed(1)}" class="kax">Tốt</text><line x1="${L}" x2="${W - R}" y1="${y(.75).toFixed(1)}" y2="${y(.75).toFixed(1)}" stroke="var(--line-2)" stroke-dasharray="6 4"/>`;
+    const every = Math.ceil(n / Math.max(2, Math.floor(iw / 70)));
+    ms.forEach((mm, i) => { if (i % every === 0 || i === n - 1) g += `<text x="${x(i).toFixed(1)}" y="${H - 8}" text-anchor="middle" class="kax">${"T" + +mm.slice(5, 7) + "/" + mm.slice(2, 4)}${mm === curMonth ? "*" : ""}</text>`; });
+    const ends = [];
+    TL.forEach(([k, l, c], li) => {
+      const pts = ser.map((r, i) => r[k] == null ? null : [x(i), y(r[k]), r[k]]).filter(Boolean); if (!pts.length) return;
+      const d = pts.map((p, i) => (i ? "L" : "M") + p[0].toFixed(1) + " " + p[1].toFixed(1)).join(" ");
+      if (k === "kpi" && pts.length > 1) g += `<path d="${d} L${pts[pts.length - 1][0].toFixed(1)} ${T + ih} L${pts[0][0].toFixed(1)} ${T + ih} Z" fill="var(--accent)" opacity=".10"/>`;
+      g += `<path d="${d}" fill="none" stroke="${c}" stroke-width="${k === "kpi" ? 2.75 : 1.75}" stroke-linejoin="round" stroke-linecap="round"/>`;
+      g += pts.map((p) => `<circle cx="${p[0].toFixed(1)}" cy="${p[1].toFixed(1)}" r="${k === "kpi" ? 4 : 3}" fill="${c}" stroke="var(--panel)" stroke-width="2"/>`).join("");
+      const lp = pts[pts.length - 1]; ends.push({ y: lp[1], x: lp[0], t: k === "kpi" ? S(lp[2]) : P(lp[2]).replace(",0%", "%"), c, k });
+    });
+    ends.sort((a, b) => a.y - b.y); for (let i = 1; i < ends.length; i++) if (ends[i].y - ends[i - 1].y < 15) ends[i].y = ends[i - 1].y + 15;
+    g += ends.map((e) => `<text x="${(e.x + 9).toFixed(1)}" y="${(e.y + 4).toFixed(1)}" class="kend" fill="${e.c}" ${e.k === "kpi" ? 'font-weight="700"' : ""}>${e.t}</text>`).join("");
+    const cw = n === 1 ? iw : (iw - 2 * pad) / (n - 1);
+    g += `<line id="kTG" x1="0" x2="0" y1="${T}" y2="${T + ih}" stroke="var(--muted)" stroke-width="1" visibility="hidden"/>`;
+    g += ms.map((mm, i) => { const r = ser[i]; return `<rect class="kthit" data-i="${i}" x="${(x(i) - cw / 2).toFixed(1)}" y="${T}" width="${cw.toFixed(1)}" height="${ih}" fill="transparent" tabindex="0" aria-label="Tháng ${mLabel(mm)}: điểm KPI ${S(r.kpi)}, hoàn thành ${P(r.done)}, đúng hạn ${P(r.time)}"/>`; }).join("");
+    box.innerHTML = `<svg width="${W}" height="${H}" viewBox="0 0 ${W} ${H}" role="img" aria-label="Xu hướng điểm KPI, tỷ lệ hoàn thành và đúng hạn qua ${n} tháng">${g}</svg>`;
+    const tipEl = $("#kTTip"), gl = box.querySelector("#kTG");
+    const show = (i) => { const r = ser[i], mm = ms[i], px = x(i);
+      gl.setAttribute("x1", px); gl.setAttribute("x2", px); gl.setAttribute("visibility", "visible");
+      tipEl.innerHTML = `<b>Tháng ${mLabel(mm)}</b>${mm === curMonth ? ' <span class="muted">· tạm tính</span>' : ""}${TL.map(([k, l, c]) => `<div><i style="background:${c}"></i>${l}<b>${r[k] == null ? "–" : k === "kpi" ? S(r[k]) : P(r[k])}</b></div>`).join("")}<div class="muted" style="margin-top:2px">${N(r.nd)} / ${N(r.n)} việc xong · ${N(r.over)} quá hạn</div>`;
+      tipEl.hidden = false; const bw = box.clientWidth, tw = tipEl.offsetWidth; tipEl.style.left = Math.min(Math.max(0, px + box.offsetLeft + 14 > box.offsetLeft + bw - tw ? px - tw - 14 + box.offsetLeft : px + 14 + box.offsetLeft), box.offsetLeft + bw - tw) + "px"; tipEl.style.top = (box.offsetTop + T) + "px"; };
+    const hide = () => { tipEl.hidden = true; gl.setAttribute("visibility", "hidden"); };
+    box.querySelectorAll(".kthit").forEach((r) => { const i = +r.dataset.i; r.addEventListener("pointerenter", () => show(i)); r.addEventListener("focus", () => show(i)); r.addEventListener("click", () => show(i)); r.addEventListener("blur", hide); });
+    box.querySelector("svg").addEventListener("pointerleave", hide);
+  }
+  let rzT; window.addEventListener("resize", () => { clearTimeout(rzT); rzT = setTimeout(drawTrend, 150); });
 
   function filtered() {
     const q = FL.q.trim().toLowerCase();
