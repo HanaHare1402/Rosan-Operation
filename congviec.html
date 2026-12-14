@@ -10,7 +10,7 @@
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Be+Vietnam+Pro:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap">
 <link rel="icon" type="image/png" href="img/favicon.png">
-<link rel="stylesheet" href="css/app.css?v=20261214a">
+<link rel="stylesheet" href="css/app.css?v=20261214b">
 </head>
 <body>
 <div class="app">
@@ -68,7 +68,7 @@
 
   // ---------- trạng thái ----------
   let IS_MGR = false, CAN_READ = false, PEOPLE = [], TASKS = [], CFG = { w_done: 40, w_time: 30, w_qual: 30, p_high: 2, p_mid: 1, p_low: 1 }, ACCS = null;
-  let dbErr = "", loading = true, loadedAt = null, IMP = null, busy = "";
+  let HAS_SELF = false, dbErr = "", loading = true, loadedAt = null, IMP = null, busy = "";
   const TABS = () => [["tq", "Tổng quan"], ["kh", "Kế hoạch tháng"], ...(IS_MGR ? [["cd", "Nhân sự & cách tính"]] : [])];
   let tab = location.hash.slice(1) || "tq";
   let MON = store.get("kpi_month", curMonth);
@@ -93,6 +93,8 @@
         sb.from("kpi_config").select("*").maybeSingle(),
       ]);
       PEOPLE = pp; TASKS = tt; if (cf && cf.data) CFG = cf.data;
+      // Cột "tự đánh giá" có từ file SQL 20261214010000; chưa chạy thì ẩn cột này, trang vẫn dùng được.
+      HAS_SELF = TASKS.length ? "self_quality" in TASKS[0] : !(await sb.from("kpi_tasks").select("self_quality").limit(1)).error;
       dbErr = ""; loadedAt = new Date();
     } catch (e) { dbErr = isMissing(e) ? "sql" : (e.message || String(e)); }
     loading = false;
@@ -105,24 +107,25 @@
 
   // ---------- tính điểm ----------
   // Việc "đã đến hạn" = đã xong, hoặc hạn (không có hạn thì cuối tháng) đã qua tính đến hôm nay / cuối tháng. Việc huỷ không tính.
-  // Hoàn thành = việc xong / việc đến hạn; Đúng hạn = việc xong không trễ hạn / việc đến hạn; Chất lượng = điểm 1–5 quản lý chấm ÷ 5.
+  // Hoàn thành = việc xong / việc đến hạn; Đúng hạn = việc xong không trễ hạn / việc đến hạn; Quản lý đánh giá = điểm 1–5 quản lý chấm ÷ 5.
+  // Tự đánh giá = điểm người phụ trách tự chấm ÷ 5 (trọng số mặc định 0%: chỉ để so với điểm quản lý).
   // Mỗi việc nhân hệ số theo mức ưu tiên. Điểm KPI = trung bình có trọng số của 3 phần (phần chưa có số thì bỏ, chia lại trọng số).
   const PW = (t) => t.priority === "Cao" ? +CFG.p_high || 1 : t.priority === "Thấp" ? +CFG.p_low || 1 : +CFG.p_mid || 1;
   const asOf = (m) => m === curMonth ? today : mEnd(m) < today ? mEnd(m) : today;
   const isLate = (t) => t.status !== "done" && t.status !== "cancel" && (t.deadline || mEnd(t.month)) < asOf(t.month);
   function calc(list, m) {
     const asof = asOf(m), end = mEnd(m);
-    let n = 0, nd = 0, over = 0, sw = 0, dw = 0, tw = 0, qw = 0, qs = 0, nq = 0;
+    let n = 0, nd = 0, over = 0, sw = 0, dw = 0, tw = 0, qw = 0, qs = 0, nq = 0, sqw = 0, sqs = 0, nsq = 0;
     for (const t of list) {
       if (t.status === "cancel") continue; n++;
       const w = PW(t), dl = t.deadline || end, done = t.status === "done";
       if (done) nd++;
       if (!done && dl >= asof) continue;          // chưa đến hạn
       sw += w;
-      if (done) { dw += w; if (!t.done_day || t.done_day <= dl) tw += w; if (t.quality) { qw += w; qs += w * t.quality; nq++; } } else over++;
+      if (done) { dw += w; if (!t.done_day || t.done_day <= dl) tw += w; if (t.quality) { qw += w; qs += w * t.quality; nq++; } if (t.self_quality) { sqw += w; sqs += w * t.self_quality; nsq++; } } else over++;
     }
-    const r = { n, nd, over, nq, due: sw, done: sw ? dw / sw : null, time: sw ? tw / sw : null, qual: qw ? qs / (qw * 5) : null };
-    const parts = [[+CFG.w_done, r.done], [+CFG.w_time, r.time], [+CFG.w_qual, r.qual]].filter(([w, v]) => w > 0 && v != null);
+    const r = { n, nd, over, nq, nsq, self: sqw ? sqs / (sqw * 5) : null, due: sw, done: sw ? dw / sw : null, time: sw ? tw / sw : null, qual: qw ? qs / (qw * 5) : null };
+    const parts = [[+CFG.w_done, r.done], [+CFG.w_time, r.time], [+CFG.w_qual, r.qual], [+CFG.w_self || 0, r.self]].filter(([w, v]) => w > 0 && v != null);
     const W = parts.reduce((s, [w]) => s + w, 0);
     r.kpi = W ? parts.reduce((s, [w, v]) => s + w * v, 0) / W : null;
     return r;
@@ -132,6 +135,7 @@
     return ids.map((id) => ({ id, name: id ? pName(id) : "Chưa giao", r: calc(list.filter((t) => (t.person_id || "") === id), m) }))
       .sort((a, b) => (a.id ? 0 : 1) - (b.id ? 0 : 1) || ((byId(a.id) || {}).sort || 0) - ((byId(b.id) || {}).sort || 0) || a.name.localeCompare(b.name, "vi"));
   }
+  const kpiFormula = () => `${CFG.w_done}% hoàn thành + ${CFG.w_time}% đúng hạn + ${CFG.w_qual}% quản lý đánh giá` + (+CFG.w_self ? ` + ${CFG.w_self}% tự đánh giá` : "");
   const avg = (arr) => { const v = arr.filter((x) => x != null); return v.length ? v.reduce((s, x) => s + x, 0) / v.length : null; };
   function teamOf(m) { const ps = people(m).filter((p) => p.id), r = calc(monTasks(m), m); r.kpi = avg(ps.map((p) => p.r.kpi)); return r; }
 
@@ -173,7 +177,7 @@
     const PvP = Pv ? Object.fromEntries(people(prevM).map((p) => [p.id, p.r])) : {};
     const tile = (cls, l, v, sub, h) => `<div class="kpi ${cls}"><div class="l">${l} ${tip(h)}</div><div class="v">${v}</div><div class="n">${sub || ""}</div></div>`;
     const tiles = `<div class="kpis kpis4 cfk">
-      ${tile("primary k-net", "Điểm KPI bình quân", T.kpi == null ? "–" : S(T.kpi), delta(T.kpi, Pv && Pv.kpi, false, "pt") || grade(T.kpi), `Trung bình điểm KPI (thang 100) của những người có việc trong tháng. Điểm mỗi người = ${CFG.w_done}% hoàn thành + ${CFG.w_time}% đúng hạn + ${CFG.w_qual}% chất lượng.`)}
+      ${tile("primary k-net", "Điểm KPI bình quân", T.kpi == null ? "–" : S(T.kpi), delta(T.kpi, Pv && Pv.kpi, false, "pt") || grade(T.kpi), `Trung bình điểm KPI (thang 100) của những người có việc trong tháng. Điểm mỗi người = ${kpiFormula()}.`)}
       ${tile("k-thu", "Tỷ lệ hoàn thành", P(T.done), delta(T.done, Pv && Pv.done), "Việc đã xong / việc đã đến hạn (hạn đã qua hoặc đã xong). Việc quan trọng (Cao) tính hệ số " + CFG.p_high + ". Việc huỷ không tính.")}
       ${tile("k-ton", "Tỷ lệ đúng hạn", P(T.time), delta(T.time, Pv && Pv.time), "Việc xong không trễ hạn / việc đã đến hạn. Việc quá hạn chưa xong cũng kéo tỷ lệ này xuống.")}
       ${tile("k-chi", "Việc quá hạn", N(T.over), delta(T.over, Pv && Pv.over, true, "n") || `trên ${N(T.n)} việc của tháng`, "Việc chưa xong mà đã qua hạn (không có hạn thì tính hạn là cuối tháng).")}</div>`;
@@ -181,7 +185,7 @@
     const rows = ps.map((p) => { const r = p.r, pv = PvP[p.id];
       return `<tr><td class="l"><button type="button" class="lnk" data-who="${esc(p.id || "none")}" aria-label="Xem việc của ${esc(p.name)}">${esc(p.name)}</button></td>
         <td>${N(r.nd)} / ${N(r.n)}${r.over ? `<div class="sub2"><span class="neg">${N(r.over)} quá hạn</span></div>` : ""}</td><td>${P(r.done)}</td><td>${P(r.time)}</td>
-        <td>${r.qual == null ? `<span class="muted">chưa chấm</span>` : P(r.qual)}${r.nq ? `<div class="sub2 muted">${N(r.nq)} việc đã chấm</div>` : ""}</td>
+        <td>${r.qual == null ? `<span class="muted">chưa chấm</span>` : P(r.qual)}${r.nq ? `<div class="sub2 muted">${N(r.nq)} việc đã chấm</div>` : ""}${HAS_SELF ? `<div class="sub2">Tự đánh giá: ${r.self == null ? "chưa chấm" : P(r.self)}</div>` : ""}</td>
         <td><b>${S(r.kpi)}</b> ${p.id ? grade(r.kpi) : ""}${pv ? `<div class="sub2">${delta(r.kpi, pv.kpi, false, "pt")}</div>` : ""}</td></tr>`; }).join("");
     const lateCard = `<div class="card"><div class="cardhead"><div><h2>Việc cần chú ý</h2><p class="hint">Việc đã qua hạn mà chưa xong, hạn sớm nhất ở trên.</p></div>${late.length > 8 ? `<button type="button" class="lnk" data-late>Xem cả ${N(late.length)} việc</button>` : ""}</div>
       ${late.length ? `<div class="tw"><table><thead><tr><th class="l">Việc</th><th class="l">Người</th><th>Hạn</th></tr></thead><tbody>${late.slice(0, 8).map((t) => `<tr><td class="l"><button type="button" class="lnk" data-open="${t.id}" style="text-align:left">${esc(t.title)}</button></td><td class="l">${esc(pName(t.person_id))}</td><td class="neg">${fmtD(t.deadline || mEnd(t.month))}</td></tr>`).join("")}</tbody></table></div>`
@@ -195,7 +199,7 @@
       <tr class="tot"><td class="l"><b>Bình quân</b></td>${hist.map((h) => `<td><b>${S(h.t)}</b></td>`).join("")}</tr></tbody></table></div></div>`;
     return `<div class="bctitle"><h2>Kết quả công việc tháng ${mLabel(m)}</h2><p>${m === curMonth ? "Tạm tính đến " + fmtD(today) : "Cả tháng"} · ${N(ps.filter((p) => p.id).length)} người · ${N(monTasks(m).length)} việc</p></div>${tiles}
       <div class="card"><div class="cardhead"><div><h2>Kết quả từng người</h2><p class="hint">Bấm tên để xem danh sách việc. Xếp loại: từ 90 điểm Xuất sắc, 75 Tốt, 60 Đạt, dưới 60 Cần cải thiện.</p></div></div>
-      <div class="tw"><table><thead><tr><th class="l">Người</th><th>Việc xong / tổng</th><th>Hoàn thành ${tip("Việc đã xong / việc đã đến hạn, có hệ số theo mức ưu tiên.")}</th><th>Đúng hạn ${tip("Việc xong không trễ hạn / việc đã đến hạn.")}</th><th>Chất lượng ${tip("Điểm quản lý chấm (1–5) cho việc đã xong, quy ra %. Chưa chấm việc nào thì điểm KPI chỉ tính 2 phần còn lại.")}</th><th>Điểm KPI ${tip(`${CFG.w_done}% hoàn thành + ${CFG.w_time}% đúng hạn + ${CFG.w_qual}% chất lượng, thang 100.`)}</th></tr></thead><tbody>${rows}</tbody></table></div></div>
+      <div class="tw"><table><thead><tr><th class="l">Người</th><th>Việc xong / tổng</th><th>Hoàn thành ${tip("Việc đã xong / việc đã đến hạn, có hệ số theo mức ưu tiên.")}</th><th>Đúng hạn ${tip("Việc xong không trễ hạn / việc đã đến hạn.")}</th><th>Quản lý đánh giá ${tip("Điểm chất lượng quản lý chấm (1–5) cho việc đã xong, quy ra %. Chưa chấm việc nào thì điểm KPI chỉ tính các phần còn lại. Dòng nhỏ bên dưới là điểm nhân sự tự đánh giá để đối chiếu.")}</th><th>Điểm KPI ${tip(kpiFormula() + ", thang 100.")}</th></tr></thead><tbody>${rows}</tbody></table></div></div>
       ${lateCard}${histCard}`;
   }
 
@@ -223,16 +227,24 @@
     const secs = []; for (const t of list) { const s = t.section || "Việc khác"; let g = secs.find((x) => x.s === s); if (!g) secs.push(g = { s, items: [] }); g.items.push(t); }
     const me = myPerson();
     const row = (t) => { const o = lastOut(t), mine = me && t.person_id === me.id;
-      return `<tr><td class="l" style="min-width:220px;max-width:360px"><button type="button" class="lnk" data-open="${t.id}" style="text-align:left;padding-left:0">${esc(t.title)}</button>
+      return `<tr><td class="l" style="min-width:220px;max-width:340px"><button type="button" class="lnk" data-open="${t.id}" style="text-align:left;padding-left:0">${esc(t.title)}</button>
           <div class="sub2 muted">${esc(t.freq)} · ${t.priority === "Cao" ? '<b>Ưu tiên cao</b>' : "Ưu tiên " + esc(t.priority.toLowerCase())}</div></td>
         <td class="l">${esc(pName(t.person_id))}${mine ? ' <span class="pill p-info">Của bạn</span>' : ""}</td>
-        <td>${fmtD(t.deadline)}${t.done_day ? `<div class="sub2 muted">xong ${fmtD(t.done_day)}</div>` : ""}</td>
-        <td>${stPill(t)}${t.quality ? `<div class="sub2 muted">Chất lượng ${t.quality}/5</div>` : ""}</td>
-        <td class="l" style="min-width:180px;max-width:300px">${o ? `<span class="muted">${o[0]}:</span> ${esc(o[1].length > 110 ? o[1].slice(0, 110) + "…" : o[1])}` : '<span class="muted">Chưa báo cáo</span>'}</td>
+        <td>${stPill(t)}<div class="sub2 muted">Hạn ${fmtD(t.deadline)}</div>${t.done_day ? `<div class="sub2 muted">Xong ${fmtD(t.done_day)}</div>` : ""}</td>
+        <td class="l" style="min-width:160px;max-width:240px">${o ? `<span class="muted">${o[0]}:</span> ${esc(o[1].length > 110 ? o[1].slice(0, 110) + "…" : o[1])}` : '<span class="muted">Chưa báo cáo</span>'}</td>
+        ${HAS_SELF ? `<td>${scoreCell(t, "self_quality", canEdit(t))}</td>` : ""}<td>${scoreCell(t, "quality", IS_MGR)}</td>
         <td class="actions">${canEdit(t) ? `<button type="button" class="btn ghost sm" data-open="${t.id}">${IS_MGR ? "Sửa" : "Báo cáo"}</button>` : ""}</td></tr>`; };
-    return bar + `<div class="card"><p class="hint keep" style="margin-bottom:10px">${N(list.length)} việc${list.length < all.length ? ` (lọc từ ${N(all.length)})` : ""} · bấm tên việc để xem chi tiết${IS_MGR ? ", sửa và chấm chất lượng" : canEdit(list.find(canEdit)) ? " và ghi kết quả từng tuần cho việc của bạn" : ""}.</p>
-      <div class="tw"><table class="ktab"><thead><tr><th class="l">Việc</th><th class="l">Người phụ trách</th><th>Hạn</th><th>Trạng thái</th><th class="l">Kết quả gần nhất</th><th><span class="sr-only">Thao tác</span></th></tr></thead><tbody>
-      ${secs.map((g) => `<tr class="grp"><td class="l" colspan="6"><b>${esc(g.s)}</b> <span class="muted">· ${N(g.items.length)} việc</span></td></tr>${g.items.map(row).join("")}`).join("")}</tbody></table></div></div>`;
+    return bar + `<div class="card"><p class="hint keep" style="margin-bottom:10px">${N(list.length)} việc${list.length < all.length ? ` (lọc từ ${N(all.length)})` : ""} · bấm tên việc để xem chi tiết${IS_MGR ? ", sửa và chấm điểm" : canEdit(list.find(canEdit)) ? " và ghi kết quả, tự đánh giá việc của bạn" : ""}.</p>
+      <div class="tw"><table class="ktab"><thead><tr><th class="l">Việc</th><th class="l">Người phụ trách</th><th>Trạng thái · hạn</th><th class="l">Kết quả gần nhất</th>${HAS_SELF ? `<th>Tự đánh giá ${tip("Người phụ trách tự chấm việc của mình, thang 1–5: 1 Kém, 2 Chưa đạt, 3 Đạt, 4 Tốt, 5 Xuất sắc. Chọn ngay trong ô.")}</th>` : ""}<th>Quản lý đánh giá ${tip("Quản lý chấm chất lượng, thang 1–5. Điểm này vào phần Quản lý đánh giá của điểm KPI.")}</th><th><span class="sr-only">Thao tác</span></th></tr></thead><tbody>
+      ${secs.map((g) => `<tr class="grp"><td class="l" colspan="${HAS_SELF ? 7 : 6}"><b>${esc(g.s)}</b> <span class="muted">· ${N(g.items.length)} việc</span></td></tr>${g.items.map(row).join("")}`).join("")}</tbody></table></div></div>`;
+  }
+
+  // Ô điểm 1–5: chọn ngay trong bảng nếu có quyền, không thì hiện chữ.
+  const QSHORT = { 1: "Kém", 2: "Chưa đạt", 3: "Đạt", 4: "Tốt", 5: "Xuất sắc" };
+  function scoreCell(t, col, edit) {
+    const v = t[col], lbl = col === "quality" ? "Quản lý đánh giá" : "Tự đánh giá";
+    if (!edit) return v ? `<b>${v}</b>/5 <span class="muted">${QSHORT[v]}</span>` : '<span class="muted">–</span>';
+    return `<select class="ksc" data-score="${col}" data-id="${t.id}" aria-label="${lbl}: ${esc(t.title)}"><option value="">–</option>${[1, 2, 3, 4, 5].map((k) => `<option value="${k}" ${k === v ? "selected" : ""}>${k} · ${QSHORT[k]}</option>`).join("")}</select>`;
   }
 
   // ---------- form việc ----------
@@ -252,15 +264,16 @@
         ${area("kdTarget", "Kết quả cần đạt", v.target, 2).replace("<label>", '<label style="grid-column:1/-1">')}</div>`
       : `<div class="kros">${txt("Phần hành", v.section)}${txt("Người phụ trách", pName(v.person_id))}${txt("Tần suất · ưu tiên", v.freq + " · " + v.priority)}${txt("Hạn", fmtD(v.deadline))}${txt("Kết quả cần đạt", v.target)}</div>`;
     const weeks = [0, 1, 2, 3, 4].map((i) => ro ? txt(`Kết quả tuần ${i + 1}`, (v.weeks || [])[i]) : area("kdW" + i, `Kết quả tuần ${i + 1}`, (v.weeks || [])[i], 2)).join("");
-    const rep = ro ? `<div class="kros">${txt("Trạng thái", STATUS[v.status][0])}${txt("Ngày hoàn thành", fmtD(v.done_day))}${weeks}${txt("Kết quả tháng", v.result)}${txt("Ghi chú", v.note)}${txt("Chất lượng", v.quality ? QUAL[v.quality] : "")}</div>`
+    const rep = ro ? `<div class="kros">${txt("Trạng thái", STATUS[v.status][0])}${txt("Ngày hoàn thành", fmtD(v.done_day))}${weeks}${txt("Kết quả tháng", v.result)}${txt("Ghi chú", v.note)}${HAS_SELF ? txt("Tự đánh giá", v.self_quality ? QUAL[v.self_quality] : "") : ""}${txt("Quản lý đánh giá", v.quality ? QUAL[v.quality] : "")}</div>`
       : `<div class="form">
         <label>Trạng thái<select id="kdSt">${Object.entries(STATUS).filter(([k]) => mgr || k !== "cancel" || v.status === "cancel").map(([k, [l]]) => `<option value="${k}" ${k === v.status ? "selected" : ""}>${l}</option>`).join("")}</select></label>
         <label>Ngày hoàn thành<input type="date" id="kdDone" value="${v.done_day || ""}"></label>
-        ${mgr ? `<label><span>Chất lượng ${tip("Quản lý chấm khi việc đã xong: 1 Kém, 2 Chưa đạt, 3 Đạt yêu cầu, 4 Tốt, 5 Xuất sắc. Dùng cho phần Chất lượng của điểm KPI.")}</span><select id="kdQ"><option value="">Chưa chấm</option>${Object.entries(QUAL).map(([k, l]) => `<option value="${k}" ${+k === v.quality ? "selected" : ""}>${l}</option>`).join("")}</select></label>` : ""}
+        ${HAS_SELF ? `<label><span>Tự đánh giá ${tip("Người phụ trách tự chấm: 1 Kém, 2 Chưa đạt, 3 Đạt yêu cầu, 4 Tốt, 5 Xuất sắc.")}</span><select id="kdSQ"><option value="">Chưa chấm</option>${Object.entries(QUAL).map(([k, l]) => `<option value="${k}" ${+k === v.self_quality ? "selected" : ""}>${l}</option>`).join("")}</select></label>` : ""}
+        ${mgr ? `<label><span>Quản lý đánh giá ${tip("Quản lý chấm khi việc đã xong: 1 Kém, 2 Chưa đạt, 3 Đạt yêu cầu, 4 Tốt, 5 Xuất sắc. Dùng cho phần Quản lý đánh giá của điểm KPI.")}</span><select id="kdQ"><option value="">Chưa chấm</option>${Object.entries(QUAL).map(([k, l]) => `<option value="${k}" ${+k === v.quality ? "selected" : ""}>${l}</option>`).join("")}</select></label>` : ""}
         </div><div class="kweeks">${weeks}</div><div class="form">${area("kdRes", "Kết quả tháng", v.result, 2)}${area("kdNote", "Ghi chú", v.note, 2)}</div>`;
     d.innerHTML = `<form method="dialog" novalidate>
       <div class="pwhead"><span class="pwico" aria-hidden="true">${Shell.icon("task")}</span><div><h2 id="kdT">${t ? (ro ? "Chi tiết việc" : mgr ? "Sửa việc" : "Báo cáo việc") : "Thêm việc"} · tháng ${mLabel(v.month)}</h2>
-        <p class="hint keep">${t ? (ro ? esc(t.title) : mgr ? "Sửa kế hoạch, ghi kết quả và chấm chất lượng." : esc(t.title)) : "Việc mới của tháng " + mLabel(v.month) + "."}${t && t.updated_by_name ? ` <span class="muted">· Sửa lần cuối: ${esc(t.updated_by_name)}</span>` : ""}</p></div>
+        <p class="hint keep">${t ? (ro ? esc(t.title) : mgr ? "Sửa kế hoạch, ghi kết quả và chấm điểm." : esc(t.title)) : "Việc mới của tháng " + mLabel(v.month) + "."}${t && t.updated_by_name ? ` <span class="muted">· Sửa lần cuối: ${esc(t.updated_by_name)}</span>` : ""}</p></div>
         <button class="icon-btn" type="button" data-kclose aria-label="Đóng">${Shell.icon("x")}</button></div>
       ${plan}<h3 class="ksub">Báo cáo</h3>${rep}
       ${v.link ? `<p class="hint keep" style="margin:0">Tài liệu: <a href="${/^https?:\/\//.test(v.link) ? esc(v.link) : "#"}" target="_blank" rel="noopener">${esc(v.link)}</a></p>` : ""}
@@ -285,10 +298,10 @@
       const msg = d.querySelector("#kdMsg"), val = (s) => { const x = d.querySelector(s); return x ? x.value : undefined; };
       const row = { status: val("#kdSt"), done_day: val("#kdDone") || null, weeks: [0, 1, 2, 3, 4].map((i) => (val("#kdW" + i) || "").trim()), result: val("#kdRes").trim(), note: val("#kdNote").trim() };
       while (row.weeks.length && !row.weeks[row.weeks.length - 1]) row.weeks.pop();
+      if (HAS_SELF) row.self_quality = val("#kdSQ") ? +val("#kdSQ") : null;
       if (mgr) Object.assign(row, { title: val("#kdTitle").trim(), section: val("#kdSec").trim(), person_id: val("#kdWho") || null, freq: val("#kdFreq"), priority: val("#kdPrio"), deadline: val("#kdDl") || null, target: val("#kdTarget").trim(), quality: val("#kdQ") ? +val("#kdQ") : null });
       const bad = mgr && !row.title ? "Nhập tên việc." : row.status === "done" && !row.done_day ? "Việc đã hoàn thành thì cần ngày hoàn thành." : row.done_day && row.done_day.slice(0, 4) < "2020" ? "Ngày hoàn thành chưa đúng." : "";
       if (bad) { msg.className = "msg neg"; msg.textContent = bad; return; }
-      if (row.status !== "done" && mgr && row.quality) row.quality = row.quality;    // vẫn giữ điểm nếu quản lý chấm trước
       const btn = d.querySelector("#kdSave"); btn.disabled = true; btn.textContent = "Đang lưu…";
       let res;
       if (t) res = await sb.from("kpi_tasks").update(row).eq("id", t.id).select().maybeSingle();
@@ -409,15 +422,15 @@
   function exportXlsx() {
     if (!window.XLSX) return Shell.toast("Đang tải bộ ghi Excel, thử lại sau vài giây.", { err: true });
     const m = MON, list = monTasks(m), aoa = [[`KẾ HOẠCH & BÁO CÁO CÔNG VIỆC THÁNG ${mLabel(m)}`], [],
-      ["STT", "Việc", "Tần suất", "Ưu tiên", "Người phụ trách", "Hạn", "Kết quả cần đạt", "Ghi chú", "Kết quả tuần 1", "Kết quả tuần 2", "Kết quả tuần 3", "Kết quả tuần 4", "Kết quả tuần 5", "Kết quả tháng", "Ngày hoàn thành", "Trạng thái", "Chất lượng (1–5)"]];
+      ["STT", "Việc", "Tần suất", "Ưu tiên", "Người phụ trách", "Hạn", "Kết quả cần đạt", "Ghi chú", "Kết quả tuần 1", "Kết quả tuần 2", "Kết quả tuần 3", "Kết quả tuần 4", "Kết quả tuần 5", "Kết quả tháng", "Ngày hoàn thành", "Trạng thái", "Tự đánh giá (1–5)", "Quản lý đánh giá (1–5)"]];
     let sec = null, k = 0;
     for (const t of list) { if ((t.section || "") !== sec) { sec = t.section || ""; aoa.push(["", sec || "Việc khác"]); }
-      aoa.push([++k, t.title, t.freq, t.priority, pName(t.person_id), fmtD(t.deadline), t.target, t.note, ...[0, 1, 2, 3, 4].map((i) => (t.weeks || [])[i] || ""), t.result, t.done_day ? fmtD(t.done_day) : "", isLate(t) ? "Quá hạn" : STATUS[t.status][0], t.quality || ""]); }
-    const ps = people(m), kp = [[`ĐIỂM KPI THÁNG ${mLabel(m)}${m === curMonth ? " (tạm tính đến " + fmtD(today) + ")" : ""}`], [`Điểm = ${CFG.w_done}% hoàn thành + ${CFG.w_time}% đúng hạn + ${CFG.w_qual}% chất lượng; hệ số ưu tiên Cao ${CFG.p_high}, Trung bình ${CFG.p_mid}, Thấp ${CFG.p_low}`], [],
-      ["Người", "Số việc", "Đã xong", "Quá hạn", "Hoàn thành (%)", "Đúng hạn (%)", "Chất lượng (%)", "Điểm KPI", "Xếp loại"],
-      ...ps.map((p) => { const r = p.r, f = (v) => v == null ? "" : Math.round(v * 1000) / 10; return [p.name, r.n, r.nd, r.over, f(r.done), f(r.time), f(r.qual), f(r.kpi), p.id && GRADE(r.kpi) ? GRADE(r.kpi)[0] : ""]; })];
+      aoa.push([++k, t.title, t.freq, t.priority, pName(t.person_id), fmtD(t.deadline), t.target, t.note, ...[0, 1, 2, 3, 4].map((i) => (t.weeks || [])[i] || ""), t.result, t.done_day ? fmtD(t.done_day) : "", isLate(t) ? "Quá hạn" : STATUS[t.status][0], t.self_quality || "", t.quality || ""]); }
+    const ps = people(m), kp = [[`ĐIỂM KPI THÁNG ${mLabel(m)}${m === curMonth ? " (tạm tính đến " + fmtD(today) + ")" : ""}`], [`Điểm = ${kpiFormula()}; hệ số ưu tiên Cao ${CFG.p_high}, Trung bình ${CFG.p_mid}, Thấp ${CFG.p_low}`], [],
+      ["Người", "Số việc", "Đã xong", "Quá hạn", "Hoàn thành (%)", "Đúng hạn (%)", "Tự đánh giá (%)", "Quản lý đánh giá (%)", "Điểm KPI", "Xếp loại"],
+      ...ps.map((p) => { const r = p.r, f = (v) => v == null ? "" : Math.round(v * 1000) / 10; return [p.name, r.n, r.nd, r.over, f(r.done), f(r.time), f(r.self), f(r.qual), f(r.kpi), p.id && GRADE(r.kpi) ? GRADE(r.kpi)[0] : ""]; })];
     const wb = XLSX.utils.book_new(), w1 = XLSX.utils.aoa_to_sheet(aoa), w2 = XLSX.utils.aoa_to_sheet(kp);
-    w1["!cols"] = [6, 46, 12, 11, 18, 11, 40, 30, 30, 30, 30, 30, 30, 34, 14, 13, 10].map((w) => ({ wch: w })); w2["!cols"] = [22, 9, 9, 9, 14, 13, 14, 10, 14].map((w) => ({ wch: w }));
+    w1["!cols"] = [6, 46, 12, 11, 18, 11, 40, 30, 30, 30, 30, 30, 30, 34, 14, 13, 12, 14].map((w) => ({ wch: w })); w2["!cols"] = [22, 9, 9, 9, 14, 13, 14, 16, 10, 14].map((w) => ({ wch: w }));
     XLSX.utils.book_append_sheet(wb, w1, `Tháng ${m.slice(5, 7)}-${m.slice(0, 4)}`); XLSX.utils.book_append_sheet(wb, w2, "Điểm KPI");
     XLSX.writeFile(wb, `ke-hoach-cong-viec-${m.slice(0, 7)}.xlsx`);
   }
@@ -432,18 +445,19 @@
       <td><input type="checkbox" data-pact="${p.id}" ${p.active ? "checked" : ""} aria-label="${esc(p.name)} đang làm việc"></td>
       <td>${N(cnt(p.id))}</td>
       <td class="actions">${cnt(p.id) ? "" : `<button type="button" class="lnk danger" data-pdel="${p.id}">Xoá</button>`}</td></tr>`).join("");
-    const sum = (+CFG.w_done || 0) + (+CFG.w_time || 0) + (+CFG.w_qual || 0);
+    const sum = (+CFG.w_done || 0) + (+CFG.w_time || 0) + (+CFG.w_qual || 0) + (+CFG.w_self || 0), selfCfg = "w_self" in CFG;
     return `<div class="card"><div class="cardhead"><div><h2>Nhân sự</h2><p class="hint">Người được giao việc. Gắn tài khoản đăng nhập để người đó tự ghi kết quả việc của mình. <b>Quản lý</b> được tạo, sửa việc và chấm chất lượng.</p></div></div>
       ${mgrLinked ? "" : '<div class="msg muted">Chưa ai được đánh dấu quản lý (có gắn tài khoản), nên hiện mọi tài khoản Kế toán đều có quyền quản lý. Hãy gắn tài khoản của cậu và tích ô Quản lý.</div>'}
       ${PEOPLE.length ? `<div class="tw"><table><thead><tr><th class="l">Tên</th><th class="l">Tài khoản đăng nhập</th><th>Quản lý</th><th>Đang làm việc ${tip("Bỏ tích khi người này nghỉ: không giao được việc mới, vẫn giữ lịch sử và điểm các tháng trước.")}</th><th>Số việc</th><th><span class="sr-only">Thao tác</span></th></tr></thead><tbody>${rows}</tbody></table></div>` : Shell.empty("users", "Chưa có ai", "Thêm người ở ô dưới, hoặc tải file kế hoạch để tự thêm theo cột PIC.", "")}
       <div class="stkbar" style="margin-top:12px"><label class="sr-only" for="pNew">Tên người mới</label><input type="text" id="pNew" placeholder="Tên người mới (như cột PIC)" maxlength="80"><button type="button" class="btn ghost sm" id="pAdd">${Shell.icon("plus")} Thêm người</button></div></div>
       <div class="card"><h2>Cách tính điểm KPI</h2>
-      <p class="hint keep">Mỗi tháng, mỗi người có 3 phần, đều tính trên các việc <b>đã đến hạn</b> (đã xong, hoặc hạn đã qua; việc không có hạn thì hạn là cuối tháng). Việc huỷ không tính. Mỗi việc nhân hệ số theo mức ưu tiên.</p>
-      <ul class="hint" style="margin-top:-6px"><li><b>Hoàn thành</b> = việc đã xong ÷ việc đã đến hạn.</li><li><b>Đúng hạn</b> = việc xong trước hoặc đúng hạn ÷ việc đã đến hạn.</li><li><b>Chất lượng</b> = điểm quản lý chấm (1–5) của việc đã xong ÷ 5. Chưa chấm việc nào thì bỏ phần này, chia lại trọng số cho 2 phần kia.</li></ul>
+      <p class="hint keep">Mỗi tháng, mỗi người có các phần sau, đều tính trên các việc <b>đã đến hạn</b> (đã xong, hoặc hạn đã qua; việc không có hạn thì hạn là cuối tháng). Việc huỷ không tính. Mỗi việc nhân hệ số theo mức ưu tiên.</p>
+      <ul class="hint" style="margin-top:-6px"><li><b>Hoàn thành</b> = việc đã xong ÷ việc đã đến hạn.</li><li><b>Đúng hạn</b> = việc xong trước hoặc đúng hạn ÷ việc đã đến hạn.</li><li><b>Quản lý đánh giá</b> = điểm chất lượng quản lý chấm (1–5) của việc đã xong ÷ 5.</li>${selfCfg ? "<li><b>Tự đánh giá</b> = điểm người phụ trách tự chấm (1–5) của việc đã xong ÷ 5. Để trọng số 0% nếu chỉ muốn xem để đối chiếu với điểm quản lý.</li>" : ""}<li>Phần nào chưa có điểm (chưa chấm việc nào) thì bỏ phần đó, chia lại trọng số cho các phần còn lại.</li></ul>
       <div class="form kset">
         <label>Trọng số Hoàn thành (%)<input type="number" id="cfD" min="0" max="100" step="1" value="${CFG.w_done}"></label>
         <label>Trọng số Đúng hạn (%)<input type="number" id="cfT" min="0" max="100" step="1" value="${CFG.w_time}"></label>
-        <label>Trọng số Chất lượng (%)<input type="number" id="cfQ" min="0" max="100" step="1" value="${CFG.w_qual}"></label>
+        <label>Trọng số Quản lý đánh giá (%)<input type="number" id="cfQ" min="0" max="100" step="1" value="${CFG.w_qual}"></label>
+        ${selfCfg ? `<label>Trọng số Tự đánh giá (%)<input type="number" id="cfS" min="0" max="100" step="1" value="${+CFG.w_self || 0}"></label>` : ""}
         <label>Hệ số việc ưu tiên Cao<input type="number" id="cfH" min="0.1" step="0.5" value="${CFG.p_high}"></label>
         <label>Hệ số việc Trung bình<input type="number" id="cfM" min="0.1" step="0.5" value="${CFG.p_mid}"></label>
         <label>Hệ số việc Thấp<input type="number" id="cfL" min="0.1" step="0.5" value="${CFG.p_low}"></label></div>
@@ -485,7 +499,9 @@
       Shell.toast(`Đã xoá ${p.name}.`, { undo: async () => { await sb.from("kpi_people").insert({ id: p.id, name: p.name, user_id: p.user_id, manager: p.manager, active: p.active, sort: p.sort }); load(); } }); return load(); }
     if (b.id === "cfSave") {
       const g = (s) => +$(s).value, row = { w_done: g("#cfD"), w_time: g("#cfT"), w_qual: g("#cfQ"), p_high: g("#cfH"), p_mid: g("#cfM"), p_low: g("#cfL") }, msg = $("#cfMsg");
-      const bad = [row.w_done, row.w_time, row.w_qual].some((x) => !(x >= 0 && x <= 100)) ? "Trọng số phải từ 0 đến 100." : row.w_done + row.w_time + row.w_qual !== 100 ? `Tổng 3 trọng số phải bằng 100% (đang là ${row.w_done + row.w_time + row.w_qual}%).` : [row.p_high, row.p_mid, row.p_low].some((x) => !(x > 0)) ? "Hệ số ưu tiên phải lớn hơn 0." : "";
+      if ($("#cfS")) row.w_self = g("#cfS");
+      const ws = [row.w_done, row.w_time, row.w_qual, row.w_self || 0], wsum = ws.reduce((a, x) => a + x, 0);
+      const bad = ws.some((x) => !(x >= 0 && x <= 100)) ? "Trọng số phải từ 0 đến 100." : wsum !== 100 ? `Tổng các trọng số phải bằng 100% (đang là ${wsum}%).` : [row.p_high, row.p_mid, row.p_low].some((x) => !(x > 0)) ? "Hệ số ưu tiên phải lớn hơn 0." : "";
       if (bad) { msg.className = "msg neg"; msg.textContent = bad; return; }
       const { error } = await sb.from("kpi_config").update({ ...row, updated_at: new Date().toISOString() }).eq("id", 1);
       if (error) { msg.className = "msg neg"; msg.textContent = "Chưa lưu được: " + error.message; return; }
@@ -501,6 +517,14 @@
     if (t.dataset.isheet != null) { IMP.sheets[+t.dataset.isheet].on = t.checked; return paint(); }
     if (t.dataset.irep != null) { IMP.sheets[+t.dataset.irep].replace = t.checked; return paint(); }
     if (t.id === "iAssign") { IMP.assign = t.value; return; }
+    if (t.dataset.score) {
+      const task = TASKS.find((x) => x.id == t.dataset.id), col = t.dataset.score, v = t.value ? +t.value : null, old = task[col];
+      t.disabled = true;
+      const { error } = await sb.from("kpi_tasks").update({ [col]: v }).eq("id", task.id);
+      t.disabled = false;
+      if (error) { t.value = old || ""; return Shell.toast("Chưa lưu được điểm: " + error.message, { err: true }); }
+      task[col] = v; Shell.toast((col === "quality" ? "Đã lưu điểm quản lý đánh giá" : "Đã lưu điểm tự đánh giá") + (v ? `: ${v}/5.` : " (bỏ chấm).")); return;
+    }
     if (t.dataset.pname) { const n = norm(t.value), p = byId(t.dataset.pname); if (!n) { t.value = p.name; return Shell.toast("Tên không được để trống.", { err: true }); } if (n !== p.name) return updPerson(p.id, { name: n }, "Đã đổi tên."); }
     if (t.dataset.pacc) return updPerson(t.dataset.pacc, { user_id: t.value || null }, t.value ? "Đã gắn tài khoản." : "Đã bỏ gắn tài khoản.");
     if (t.dataset.pmgr) { const p = byId(t.dataset.pmgr);
