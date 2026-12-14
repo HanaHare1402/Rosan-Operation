@@ -1453,3 +1453,11 @@ table.ktab td.l .lnk{display:inline;text-align:left;padding-left:0;white-space:n
 .kttip div.muted{display:block}
 .kttip i{width:10px;height:10px;border-radius:2px;display:inline-block}
 .kttip b{color:var(--ink);font-variant-numeric:tabular-nums}
+/* Kế hoạch công việc: mục tiêu đo được + kết quả thực tế */
+table.ktab .kres{display:inline-flex;align-items:center;gap:6px}
+table.ktab input.kact-in{width:88px;min-height:32px;padding:4px 8px;font-size:12.5px;text-align:right;font-variant-numeric:tabular-nums}
+table.ktab .kout{margin-top:4px}
+.kdlg .kgprev{margin:-2px 0 0}
+.kdlg .kgprev .pill{vertical-align:1px}
+.kdlg .form.kgoal{grid-template-columns:minmax(0,2fr) minmax(0,1.5fr) minmax(0,1fr) minmax(0,1fr)}
+@media (max-width:600px){.kdlg .form.kgoal{grid-template-columns:minmax(0,1fr) minmax(0,1fr)}}

@@ -10,7 +10,7 @@
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Be+Vietnam+Pro:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap">
 <link rel="icon" type="image/png" href="img/favicon.png">
-<link rel="stylesheet" href="css/app.css?v=20261214e">
+<link rel="stylesheet" href="css/app.css?v=20261214f">
 </head>
 <body>
 <div class="app">
@@ -68,7 +68,7 @@
 
   // ---------- trạng thái ----------
   let IS_MGR = false, CAN_READ = false, PEOPLE = [], TASKS = [], CFG = { w_done: 40, w_time: 30, w_qual: 30, p_high: 2, p_mid: 1, p_low: 1 }, ACCS = null;
-  let HAS_SELF = false, dbErr = "", loading = true, loadedAt = null, IMP = null, busy = "";
+  let HAS_SELF = false, HAS_GOAL = false, dbErr = "", loading = true, loadedAt = null, IMP = null, busy = "";
   const TABS = () => [["tq", "Tổng quan"], ["kh", "Kế hoạch tháng"], ...(IS_MGR ? [["cd", "Nhân sự & cách tính"]] : [])];
   let tab = location.hash.slice(1) || "tq";
   let MON = store.get("kpi_month", curMonth);
@@ -95,6 +95,8 @@
       PEOPLE = pp; TASKS = tt; if (cf && cf.data) CFG = cf.data;
       // Cột "tự đánh giá" có từ file SQL 20261214010000; chưa chạy thì ẩn cột này, trang vẫn dùng được.
       HAS_SELF = TASKS.length ? "self_quality" in TASKS[0] : !(await sb.from("kpi_tasks").select("self_quality").limit(1)).error;
+      // Mục tiêu đo được + kết quả thực tế có từ file SQL 20261214020000; chưa chạy thì giữ cột "Kết quả gần nhất" như cũ.
+      HAS_GOAL = TASKS.length ? "goal_value" in TASKS[0] : !(await sb.from("kpi_tasks").select("goal_value").limit(1)).error;
       dbErr = ""; loadedAt = new Date();
     } catch (e) { dbErr = isMissing(e) ? "sql" : (e.message || String(e)); }
     loading = false;
@@ -103,6 +105,28 @@
     paint();
   }
   const months = () => [...new Set(TASKS.map((t) => t.month))].sort();
+
+  // ---------- mục tiêu đo được ----------
+  // Đọc số người dùng gõ: "30", "30,5", "1.500.000", "73 000 000", "30%". Không đọc được thì trả NaN.
+  function numIn(raw) {
+    let x = String(raw == null ? "" : raw).replace(/[\s%₫]/g, "").replace(/(vnđ|vnd|đ)$/i, "");
+    if (!x) return null;
+    if (x.includes(".") && x.includes(",")) x = x.lastIndexOf(",") > x.lastIndexOf(".") ? x.replace(/\./g, "").replace(",", ".") : x.replace(/,/g, "");
+    else if (x.includes(",")) x = /^-?\d{1,3}(,\d{3}){2,}$/.test(x) ? x.replace(/,/g, "") : x.replace(",", ".");   // dấu phẩy là phần thập phân (30,5)
+    else if (/^-?\d{1,3}(\.\d{3})+$/.test(x)) x = x.replace(/\./g, "");
+    return /^-?\d+(\.\d+)?$/.test(x) ? +x : NaN;
+  }
+  const numOut = (v) => v == null ? "" : new Intl.NumberFormat("vi-VN", { maximumFractionDigits: 2 }).format(+v);
+  const OPS = { ge: ["≥", "Tối thiểu (≥)"], le: ["≤", "Tối đa (≤)"], eq: ["=", "Đúng bằng (=)"] };
+  const UNITS = ["%", "đơn", "việc", "ngày", "lần", "file", "sản phẩm", "VNĐ", "Peso", "USD"];
+  const withUnit = (v, u) => numOut(v) + (u ? (u === "%" ? "%" : " " + u) : "");
+  const hasGoal = (t) => !!(t && t.goal_metric && t.goal_metric.trim() && t.goal_value != null);
+  const goalText = (t) => hasGoal(t) ? `${t.goal_metric.trim()} ${(OPS[t.goal_op] || OPS.ge)[0]} ${withUnit(t.goal_value, t.goal_unit)}` : "";
+  // true = đạt, false = chưa đạt, null = chưa có mục tiêu hoặc chưa điền kết quả.
+  const goalMet = (t) => !hasGoal(t) || t.actual == null ? null : t.goal_op === "le" ? +t.actual <= +t.goal_value : t.goal_op === "eq" ? Math.abs(t.actual - t.goal_value) < 1e-9 : +t.actual >= +t.goal_value;
+  const metPill = (t) => { const g = goalMet(t); return g == null ? "" : g ? '<span class="pill p-good">✓ Đạt</span>' : '<span class="pill p-bad">✗ Chưa đạt</span>'; };
+  // Kế hoạch từ tháng này trở đi bắt buộc có mục tiêu; tháng cũ (nhập từ file) không bắt.
+  const needGoal = (t) => HAS_GOAL && t && t.status !== "cancel" && t.month >= curMonth && !hasGoal(t);
   const monTasks = (m) => TASKS.filter((t) => t.month === m);
 
   // ---------- tính điểm ----------
@@ -183,9 +207,10 @@
       ${tile("k-ton", "Tỷ lệ đúng hạn", P(T.time), delta(T.time, Pv && Pv.time), "Việc xong không trễ hạn / việc đã đến hạn. Việc quá hạn chưa xong cũng kéo tỷ lệ này xuống.")}
       ${tile("k-chi", "Việc quá hạn", N(T.over), delta(T.over, Pv && Pv.over, true, "n") || `trên ${N(T.n)} việc của tháng`, "Việc chưa xong mà đã qua hạn (không có hạn thì tính hạn là cuối tháng).")}</div>`;
     const late = monTasks(m).filter(isLate).sort((a, b) => (a.deadline || "").localeCompare(b.deadline || ""));
-    const rows = ps.map((p) => { const r = p.r, pv = PvP[p.id];
+    const goalOf = (id) => { const l = monTasks(m).filter((t) => (t.person_id || "") === id && t.status !== "cancel" && hasGoal(t)); return [l.filter((t) => goalMet(t) === true).length, l.length]; };
+    const rows = ps.map((p) => { const r = p.r, pv = PvP[p.id], [ga, gn] = HAS_GOAL ? goalOf(p.id) : [0, 0];
       return `<tr><td class="l"><button type="button" class="lnk" data-who="${esc(p.id || "none")}" aria-label="Xem việc của ${esc(p.name)}">${esc(p.name)}</button></td>
-        <td>${N(r.nd)} / ${N(r.n)}${r.over ? `<div class="sub2"><span class="neg">${N(r.over)} quá hạn</span></div>` : ""}</td><td>${P(r.done)}</td><td>${P(r.time)}</td>
+        <td>${N(r.nd)} / ${N(r.n)}${r.over ? `<div class="sub2"><span class="neg">${N(r.over)} quá hạn</span></div>` : ""}${gn ? `<div class="sub2 muted">Đạt mục tiêu ${N(ga)} / ${N(gn)}</div>` : ""}</td><td>${P(r.done)}</td><td>${P(r.time)}</td>
         <td>${r.qual == null ? `<span class="muted">chưa chấm</span>` : P(r.qual)}${r.nq ? `<div class="sub2 muted">${N(r.nq)} việc đã chấm</div>` : ""}${HAS_SELF ? `<div class="sub2">Tự đánh giá: ${r.self == null ? "chưa chấm" : P(r.self)}</div>` : ""}</td>
         <td><b>${S(r.kpi)}</b> ${p.id ? grade(r.kpi) : ""}${pv ? `<div class="sub2">${delta(r.kpi, pv.kpi, false, "pt")}</div>` : ""}</td></tr>`; }).join("");
     const lateCard = `<div class="card"><div class="cardhead"><div><h2>Việc cần chú ý</h2><p class="hint">Việc đã qua hạn mà chưa xong, hạn sớm nhất ở trên.</p></div>${late.length > 8 ? `<button type="button" class="lnk" data-late>Xem cả ${N(late.length)} việc</button>` : ""}</div>
@@ -201,7 +226,7 @@
     return `<div class="bctitle"><h2>Kết quả công việc tháng ${mLabel(m)}</h2><p>${m === curMonth ? "Tạm tính đến " + fmtD(today) : "Cả tháng"} · ${N(ps.filter((p) => p.id).length)} người · ${N(monTasks(m).length)} việc</p></div>${tiles}
       ${dashboard(m, ps)}
       <div class="card"><div class="cardhead"><div><h2>Kết quả từng người</h2><p class="hint">Bấm tên để xem danh sách việc. Xếp loại: từ 90 điểm Xuất sắc, 75 Tốt, 60 Đạt, dưới 60 Cần cải thiện.</p></div></div>
-      <div class="tw"><table><thead><tr><th class="l">Người</th><th>Việc xong / tổng</th><th>Hoàn thành ${tip("Việc đã xong / việc đã đến hạn, có hệ số theo mức ưu tiên.")}</th><th>Đúng hạn ${tip("Việc xong không trễ hạn / việc đã đến hạn.")}</th><th>Quản lý đánh giá ${tip("Điểm chất lượng quản lý chấm (1–5) cho việc đã xong, quy ra %. Chưa chấm việc nào thì điểm KPI chỉ tính các phần còn lại. Dòng nhỏ bên dưới là điểm nhân sự tự đánh giá để đối chiếu.")}</th><th>Điểm KPI ${tip(kpiFormula() + ", thang 100.")}</th></tr></thead><tbody>${rows}</tbody></table></div></div>
+      <div class="tw"><table><thead><tr><th class="l">Người</th><th>Việc xong / tổng ${HAS_GOAL ? tip("Dòng Đạt mục tiêu: số việc có kết quả thực tế đạt mục tiêu / số việc đã đặt mục tiêu (không tính việc huỷ).") : ""}</th><th>Hoàn thành ${tip("Việc đã xong / việc đã đến hạn, có hệ số theo mức ưu tiên.")}</th><th>Đúng hạn ${tip("Việc xong không trễ hạn / việc đã đến hạn.")}</th><th>Quản lý đánh giá ${tip("Điểm chất lượng quản lý chấm (1–5) cho việc đã xong, quy ra %. Chưa chấm việc nào thì điểm KPI chỉ tính các phần còn lại. Dòng nhỏ bên dưới là điểm nhân sự tự đánh giá để đối chiếu.")}</th><th>Điểm KPI ${tip(kpiFormula() + ", thang 100.")}</th></tr></thead><tbody>${rows}</tbody></table></div></div>
       ${lateCard}${histCard}${trendCard(m)}`;
   }
 
@@ -284,7 +309,7 @@
     const q = FL.q.trim().toLowerCase();
     return monTasks(MON).filter((t) => (!FL.who || (FL.who === "none" ? !t.person_id : t.person_id === FL.who))
       && (!FL.st || (FL.st === "late" ? isLate(t) : FL.st === "open" ? t.status !== "done" && t.status !== "cancel" : t.status === FL.st))
-      && (!q || [t.title, t.target, t.note, t.result, t.section, ...(t.weeks || [])].join(" ").toLowerCase().includes(q)));
+      && (!q || [t.title, t.target, t.goal_metric, t.note, t.result, t.section, ...(t.weeks || [])].join(" ").toLowerCase().includes(q)));
   }
   const lastOut = (t) => { const w = (t.weeks || []).map((x, i) => [i, x]).filter(([, x]) => x && x.trim()); return t.result ? ["Kết quả tháng", t.result] : w.length ? [`Tuần ${w[w.length - 1][0] + 1}`, w[w.length - 1][1]] : null; };
   function vPlan() {
@@ -303,17 +328,32 @@
     if (!list.length) return bar + `<div class="card">${Shell.empty("inbox", all.length ? "Không có việc khớp bộ lọc" : "Tháng này chưa có việc", all.length ? "Bỏ bớt bộ lọc để xem thêm." : IS_MGR ? "Thêm việc hoặc tạo kế hoạch từ tháng trước." : "Quản lý chưa giao việc cho tháng này.", all.length ? '<button type="button" class="btn ghost sm" id="kClr">Bỏ lọc</button>' : "")}</div>`;
     const secs = []; for (const t of list) { const s = t.section || "Việc khác"; let g = secs.find((x) => x.s === s); if (!g) secs.push(g = { s, items: [] }); g.items.push(t); }
     const me = myPerson();
-    const row = (t) => { const o = lastOut(t), mine = me && t.person_id === me.id;
+    const cut = (x, n) => x.length > n ? x.slice(0, n) + "…" : x;
+    const outLine = (t, n) => { const o = lastOut(t); return o ? `<span class="muted">${o[0]}:</span> ${esc(cut(o[1], n))}` : ""; };
+    const goalCell = (t) => hasGoal(t) ? `<b>${esc(goalText(t))}</b>${canEdit(t) ? `<div class="sub2"><button type="button" class="lnk" data-open="${t.id}" data-goal aria-label="Sửa mục tiêu: ${esc(t.title)}">Sửa mục tiêu</button></div>` : ""}`
+      : `${needGoal(t) ? '<span class="pill p-warn">! Chưa có mục tiêu</span>' : '<span class="muted">Chưa có mục tiêu</span>'}${canEdit(t) ? `<div class="sub2"><button type="button" class="lnk" data-open="${t.id}" data-goal aria-label="Đặt mục tiêu: ${esc(t.title)}">Đặt mục tiêu</button></div>` : ""}`;
+    const resCell = (t) => {
+      const o = outLine(t, 60), sub = o ? `<div class="sub2 kout">${o}</div>` : "";
+      if (!hasGoal(t)) return `<span class="muted">${canEdit(t) ? "Đặt mục tiêu trước" : "–"}</span>${sub}`;
+      if (!canEdit(t)) return `${t.actual == null ? '<span class="muted">Chưa điền</span>' : `<b>${esc(withUnit(t.actual, t.goal_unit))}</b>`} ${metPill(t)}${sub}`;
+      return `<span class="kres"><input type="text" inputmode="decimal" class="kact-in" data-actual="${t.id}" value="${esc(numOut(t.actual))}" placeholder="Điền số" aria-label="Kết quả thực tế: ${esc(t.title)} (mục tiêu ${esc(goalText(t))})" autocomplete="off">${t.goal_unit ? `<span class="muted">${esc(t.goal_unit)}</span>` : ""}</span> <span data-met="${t.id}">${metPill(t)}</span>${sub}`;
+    };
+    const row = (t) => { const mine = me && t.person_id === me.id;
       return `<tr><td class="l" style="min-width:220px;max-width:340px"><button type="button" class="lnk" data-open="${t.id}" style="text-align:left;padding-left:0">${esc(t.title)}</button>
+          <div class="sub2">${esc(pName(t.person_id))}${mine ? ' <span class="pill p-info">Của bạn</span>' : ""}</div>
           <div class="sub2 muted">${esc(t.freq)} · ${t.priority === "Cao" ? '<b>Ưu tiên cao</b>' : "Ưu tiên " + esc(t.priority.toLowerCase())}</div></td>
-        <td class="l">${esc(pName(t.person_id))}${mine ? ' <span class="pill p-info">Của bạn</span>' : ""}</td>
         <td>${stPill(t)}<div class="sub2 muted">Hạn ${fmtD(t.deadline)}</div>${t.done_day ? `<div class="sub2 muted">Xong ${fmtD(t.done_day)}</div>` : ""}</td>
-        <td class="l" style="min-width:160px;max-width:240px">${o ? `<span class="muted">${o[0]}:</span> ${esc(o[1].length > 110 ? o[1].slice(0, 110) + "…" : o[1])}` : '<span class="muted">Chưa báo cáo</span>'}</td>
+        ${HAS_GOAL ? `<td class="l" style="min-width:150px;max-width:220px">${goalCell(t)}</td><td class="l" style="min-width:150px;max-width:230px">${resCell(t)}</td>`
+          : `<td class="l" style="min-width:160px;max-width:240px">${outLine(t, 110) || '<span class="muted">Chưa báo cáo</span>'}</td>`}
         ${HAS_SELF ? `<td>${scoreCell(t, "self_quality", canEdit(t))}</td>` : ""}<td>${scoreCell(t, "quality", IS_MGR)}</td>
         <td class="actions">${canEdit(t) ? `<button type="button" class="btn ghost sm" data-open="${t.id}">${IS_MGR ? "Sửa" : "Báo cáo"}</button>` : ""}</td></tr>`; };
+    const nCol = 4 + (HAS_GOAL ? 2 : 1) + (HAS_SELF ? 1 : 0), miss = HAS_GOAL ? list.filter(needGoal).length : 0;
+    const head = HAS_GOAL ? `<th class="l">Mục tiêu ${tip("Kết quả đo được cần đạt, gồm chỉ số, điều kiện và con số. VD: Tỷ lệ hoàn ≤ 30%, Đối soát ≥ 100%. Người phụ trách hoặc quản lý đặt khi lên kế hoạch; việc từ tháng này trở đi bắt buộc phải có.")}</th><th class="l">Kết quả ${tip("Số thực tế đạt được, người phụ trách điền ngay trong ô (gõ 30 hoặc 30,5). Trang tự so với mục tiêu: Tối thiểu (≥) đạt khi kết quả từ mục tiêu trở lên; Tối đa (≤), VD tỷ lệ hoàn, đạt khi kết quả không vượt mục tiêu.")}</th>`
+      : `<th class="l">Kết quả gần nhất</th>`;
     return bar + `<div class="card"><p class="hint keep" style="margin-bottom:10px">${N(list.length)} việc${list.length < all.length ? ` (lọc từ ${N(all.length)})` : ""} · bấm tên việc để xem chi tiết${IS_MGR ? ", sửa và chấm điểm" : canEdit(list.find(canEdit)) ? " và ghi kết quả, tự đánh giá việc của bạn" : ""}.</p>
-      <div class="tw"><table class="ktab"><thead><tr><th class="l">Việc</th><th class="l">Người phụ trách</th><th>Trạng thái · hạn</th><th class="l">Kết quả gần nhất</th>${HAS_SELF ? `<th>Tự đánh giá ${tip("Người phụ trách tự chấm việc của mình, thang 1–5: 1 Kém, 2 Chưa đạt, 3 Đạt, 4 Tốt, 5 Xuất sắc. Chọn ngay trong ô.")}</th>` : ""}<th>Quản lý đánh giá ${tip("Quản lý chấm chất lượng, thang 1–5. Điểm này vào phần Quản lý đánh giá của điểm KPI.")}</th><th><span class="sr-only">Thao tác</span></th></tr></thead><tbody>
-      ${secs.map((g) => `<tr class="grp"><td class="l" colspan="${HAS_SELF ? 7 : 6}"><b>${esc(g.s)}</b> <span class="muted">· ${N(g.items.length)} việc</span></td></tr>${g.items.map(row).join("")}`).join("")}</tbody></table></div></div>`;
+      ${miss ? `<div class="msg warn" style="margin:0 0 10px">${N(miss)} việc chưa có mục tiêu đo được. Bấm <b>Đặt mục tiêu</b> ở từng việc, VD "Tỷ lệ hoàn ≤ 30%".</div>` : ""}
+      <div class="tw"><table class="ktab"><thead><tr><th class="l">Việc · người phụ trách</th><th>Trạng thái · hạn</th>${head}${HAS_SELF ? `<th>Tự đánh giá ${tip("Người phụ trách tự chấm việc của mình, thang 1–5: 1 Kém, 2 Chưa đạt, 3 Đạt, 4 Tốt, 5 Xuất sắc. Chọn ngay trong ô.")}</th>` : ""}<th>Quản lý đánh giá ${tip("Quản lý chấm chất lượng, thang 1–5. Điểm này vào phần Quản lý đánh giá của điểm KPI.")}</th><th><span class="sr-only">Thao tác</span></th></tr></thead><tbody>
+      ${secs.map((g) => `<tr class="grp"><td class="l" colspan="${nCol}"><b>${esc(g.s)}</b> <span class="muted">· ${N(g.items.length)} việc</span></td></tr>${g.items.map(row).join("")}`).join("")}</tbody></table></div></div>`;
   }
 
   // Ô điểm 1–5: chọn ngay trong bảng nếu có quyền, không thì hiện chữ.
@@ -325,9 +365,9 @@
   }
 
   // ---------- form việc ----------
-  function openTask(id) {
+  function openTask(id, focusGoal) {
     const t = id ? TASKS.find((x) => x.id == id) : null, mgr = IS_MGR, own = canEdit(t), ro = !mgr && !own;
-    const v = t || { month: MON, section: FL.sec || "", title: "", freq: "Hàng tháng", priority: "Trung bình", person_id: FL.who && FL.who !== "none" ? FL.who : "", deadline: mEnd(MON), target: "", note: "", weeks: [], result: "", link: "", done_day: null, status: "todo", quality: null };
+    const v = t || { month: MON, section: FL.sec || "", title: "", freq: "Hàng tháng", priority: "Trung bình", person_id: FL.who && FL.who !== "none" ? FL.who : "", deadline: mEnd(MON), target: "", note: "", weeks: [], result: "", link: "", done_day: null, status: "todo", quality: null, goal_metric: "", goal_op: "ge", goal_value: null, goal_unit: "", actual: null };
     const d = document.createElement("dialog"); d.className = "pwdlg kdlg"; d.setAttribute("aria-labelledby", "kdT");
     const txt = (lbl, val) => `<div class="kro"><span>${lbl}</span><div>${val ? esc(val).replace(/\n/g, "<br>") : '<span class="muted">–</span>'}</div></div>`;
     const area = (id2, lbl, val, rows) => `<label>${lbl}<textarea id="${id2}" rows="${rows || 2}">${esc(val || "")}</textarea></label>`;
@@ -339,12 +379,22 @@
         <label>Mức ưu tiên<select id="kdPrio">${PRIO.map((f) => `<option ${f === v.priority ? "selected" : ""}>${f}</option>`).join("")}</select></label>
         <label>Hạn hoàn thành<input type="date" id="kdDl" value="${v.deadline || ""}"></label>
         ${area("kdTarget", "Kết quả cần đạt", v.target, 2).replace("<label>", '<label style="grid-column:1/-1">')}</div>`
-      : `<div class="kros">${txt("Phần hành", v.section)}${txt("Người phụ trách", pName(v.person_id))}${txt("Tần suất · ưu tiên", v.freq + " · " + v.priority)}${txt("Hạn", fmtD(v.deadline))}${txt("Kết quả cần đạt", v.target)}</div>`;
+      : `<div class="kros">${txt("Phần hành", v.section)}${txt("Người phụ trách", pName(v.person_id))}${txt("Tần suất · ưu tiên", v.freq + " · " + v.priority)}${txt("Hạn", fmtD(v.deadline))}${txt("Kết quả cần đạt", v.target)}${HAS_GOAL && ro ? txt("Mục tiêu", goalText(v)) : ""}</div>`;
+    const metrics = [...new Set(TASKS.map((x) => (x.goal_metric || "").trim()).filter(Boolean))].sort((a, b) => a.localeCompare(b, "vi")).slice(0, 80);
+    const goalF = !HAS_GOAL || ro ? "" : `<h3 class="ksub">Mục tiêu đo được ${tip("Mỗi việc cần một con số để đo kết quả. Chỉ số: đo cái gì (VD Tỷ lệ hoàn). Điều kiện: Tối thiểu (≥) khi càng cao càng tốt, Tối đa (≤) khi càng thấp càng tốt như tỷ lệ hoàn, Đúng bằng (=) khi phải khớp. Mục tiêu: con số cần đạt. Đơn vị: %, đơn, ngày…")}</h3>
+      <div class="form kgoal">
+        <label>Chỉ số<input type="text" id="kdGM" list="dlMetric" maxlength="120" value="${esc(v.goal_metric || "")}" placeholder="VD: Tỷ lệ hoàn"></label>
+        <label>Điều kiện<select id="kdGO">${Object.entries(OPS).map(([k, [, l]]) => `<option value="${k}" ${k === (v.goal_op || "ge") ? "selected" : ""}>${l}</option>`).join("")}</select></label>
+        <label>Mục tiêu<input type="text" inputmode="decimal" id="kdGV" value="${esc(numOut(v.goal_value))}" placeholder="VD: 30" autocomplete="off"></label>
+        <label>Đơn vị<input type="text" id="kdGU" list="dlUnit" maxlength="20" value="${esc(v.goal_unit || "")}" placeholder="VD: %"></label></div>
+      <p class="hint keep kgprev" id="kdGP" aria-live="polite"></p>
+      <datalist id="dlUnit">${UNITS.map((u) => `<option value="${esc(u)}">`).join("")}</datalist><datalist id="dlMetric">${metrics.map((x) => `<option value="${esc(x)}">`).join("")}</datalist>`;
     const weeks = [0, 1, 2, 3, 4].map((i) => ro ? txt(`Kết quả tuần ${i + 1}`, (v.weeks || [])[i]) : area("kdW" + i, `Kết quả tuần ${i + 1}`, (v.weeks || [])[i], 2)).join("");
-    const rep = ro ? `<div class="kros">${txt("Trạng thái", STATUS[v.status][0])}${txt("Ngày hoàn thành", fmtD(v.done_day))}${weeks}${txt("Kết quả tháng", v.result)}${txt("Ghi chú", v.note)}${HAS_SELF ? txt("Tự đánh giá", v.self_quality ? QUAL[v.self_quality] : "") : ""}${txt("Quản lý đánh giá", v.quality ? QUAL[v.quality] : "")}</div>`
+    const rep = ro ? `<div class="kros">${txt("Trạng thái", STATUS[v.status][0])}${txt("Ngày hoàn thành", fmtD(v.done_day))}${weeks}${HAS_GOAL ? txt("Kết quả thực tế", v.actual == null ? "" : withUnit(v.actual, v.goal_unit) + (goalMet(v) == null ? "" : goalMet(v) ? " · Đạt mục tiêu" : " · Chưa đạt mục tiêu")) : ""}${txt("Kết quả tháng", v.result)}${txt("Ghi chú", v.note)}${HAS_SELF ? txt("Tự đánh giá", v.self_quality ? QUAL[v.self_quality] : "") : ""}${txt("Quản lý đánh giá", v.quality ? QUAL[v.quality] : "")}</div>`
       : `<div class="form">
         <label>Trạng thái<select id="kdSt">${Object.entries(STATUS).filter(([k]) => mgr || k !== "cancel" || v.status === "cancel").map(([k, [l]]) => `<option value="${k}" ${k === v.status ? "selected" : ""}>${l}</option>`).join("")}</select></label>
         <label>Ngày hoàn thành<input type="date" id="kdDone" value="${v.done_day || ""}"></label>
+        ${HAS_GOAL ? `<label><span>Kết quả thực tế ${tip("Con số đạt được, cùng đơn vị với mục tiêu. VD mục tiêu Tỷ lệ hoàn ≤ 30% thì điền 28 nếu tỷ lệ hoàn thực tế là 28%.")}</span><input type="text" inputmode="decimal" id="kdAct" value="${esc(numOut(v.actual))}" placeholder="Điền số" autocomplete="off"></label>` : ""}
         ${HAS_SELF ? `<label><span>Tự đánh giá ${tip("Người phụ trách tự chấm: 1 Kém, 2 Chưa đạt, 3 Đạt yêu cầu, 4 Tốt, 5 Xuất sắc.")}</span><select id="kdSQ"><option value="">Chưa chấm</option>${Object.entries(QUAL).map(([k, l]) => `<option value="${k}" ${+k === v.self_quality ? "selected" : ""}>${l}</option>`).join("")}</select></label>` : ""}
         ${mgr ? `<label><span>Quản lý đánh giá ${tip("Quản lý chấm khi việc đã xong: 1 Kém, 2 Chưa đạt, 3 Đạt yêu cầu, 4 Tốt, 5 Xuất sắc. Dùng cho phần Quản lý đánh giá của điểm KPI.")}</span><select id="kdQ"><option value="">Chưa chấm</option>${Object.entries(QUAL).map(([k, l]) => `<option value="${k}" ${+k === v.quality ? "selected" : ""}>${l}</option>`).join("")}</select></label>` : ""}
         </div><div class="kweeks">${weeks}</div><div class="form">${area("kdRes", "Kết quả tháng", v.result, 2)}${area("kdNote", "Ghi chú", v.note, 2)}</div>`;
@@ -352,12 +402,21 @@
       <div class="pwhead"><span class="pwico" aria-hidden="true">${Shell.icon("task")}</span><div><h2 id="kdT">${t ? (ro ? "Chi tiết việc" : mgr ? "Sửa việc" : "Báo cáo việc") : "Thêm việc"} · tháng ${mLabel(v.month)}</h2>
         <p class="hint keep">${t ? (ro ? esc(t.title) : mgr ? "Sửa kế hoạch, ghi kết quả và chấm điểm." : esc(t.title)) : "Việc mới của tháng " + mLabel(v.month) + "."}${t && t.updated_by_name ? ` <span class="muted">· Sửa lần cuối: ${esc(t.updated_by_name)}</span>` : ""}</p></div>
         <button class="icon-btn" type="button" data-kclose aria-label="Đóng">${Shell.icon("x")}</button></div>
-      ${plan}<h3 class="ksub">Báo cáo</h3>${rep}
+      ${plan}${goalF}<h3 class="ksub">Báo cáo</h3>${rep}
       ${v.link ? `<p class="hint keep" style="margin:0">Tài liệu: <a href="${/^https?:\/\//.test(v.link) ? esc(v.link) : "#"}" target="_blank" rel="noopener">${esc(v.link)}</a></p>` : ""}
       <div class="msg" id="kdMsg" role="alert"></div>
       <div class="kact">${t && mgr ? '<button type="button" class="lnk danger" id="kdDel">Xoá việc</button>' : ""}<span class="grow"></span><button type="button" class="btn ghost" data-kclose>${ro ? "Đóng" : "Huỷ"}</button>${ro ? "" : '<button type="submit" class="btn" id="kdSave">Lưu</button>'}</div></form>`;
     document.body.appendChild(d); d.showModal();
     const close = () => { d.close(); d.remove(); };
+    const gp = d.querySelector("#kdGP");
+    if (gp) {   // xem trước mục tiêu và đạt / chưa đạt khi đang gõ
+      const prev = () => { const g = { goal_metric: d.querySelector("#kdGM").value, goal_op: d.querySelector("#kdGO").value, goal_value: numIn(d.querySelector("#kdGV").value), goal_unit: d.querySelector("#kdGU").value.trim() };
+        const a = d.querySelector("#kdAct") ? numIn(d.querySelector("#kdAct").value) : null; g.actual = a == null || isNaN(a) ? null : a;
+        if (g.goal_value != null && isNaN(g.goal_value)) { gp.innerHTML = '<span class="neg">Mục tiêu phải là con số, VD 30 hoặc 30,5.</span>'; return; }
+        gp.innerHTML = hasGoal(g) ? `Mục tiêu: <b>${esc(goalText(g))}</b>${g.actual != null ? ` · kết quả ${esc(withUnit(g.actual, g.goal_unit))} ${metPill(g)}` : ""}` : '<span class="muted">Điền chỉ số và con số mục tiêu, VD: Tỷ lệ hoàn · Tối đa (≤) · 30 · %.</span>'; };
+      ["#kdGM", "#kdGO", "#kdGV", "#kdGU", "#kdAct"].forEach((q) => { const x = d.querySelector(q); if (x) x.addEventListener("input", prev); });
+      prev(); if (focusGoal) d.querySelector("#kdGM").focus();
+    }
     d.addEventListener("cancel", (e) => { e.preventDefault(); close(); });
     d.querySelectorAll("[data-kclose]").forEach((b) => b.onclick = close);
     const st = d.querySelector("#kdSt"), dn = d.querySelector("#kdDone");
@@ -376,8 +435,15 @@
       const row = { status: val("#kdSt"), done_day: val("#kdDone") || null, weeks: [0, 1, 2, 3, 4].map((i) => (val("#kdW" + i) || "").trim()), result: val("#kdRes").trim(), note: val("#kdNote").trim() };
       while (row.weeks.length && !row.weeks[row.weeks.length - 1]) row.weeks.pop();
       if (HAS_SELF) row.self_quality = val("#kdSQ") ? +val("#kdSQ") : null;
+      let gbad = "";
+      if (HAS_GOAL) {
+        const gv = numIn(val("#kdGV")), ac = numIn(val("#kdAct"));
+        Object.assign(row, { goal_metric: val("#kdGM").trim(), goal_op: val("#kdGO"), goal_value: gv, goal_unit: val("#kdGU").trim(), actual: ac });
+        gbad = Number.isNaN(gv) ? "Mục tiêu phải là con số, VD 30 hoặc 30,5." : Number.isNaN(ac) ? "Kết quả thực tế phải là con số, VD 28 hoặc 28,5." : row.goal_metric && gv == null ? "Điền con số mục tiêu (VD 30)." : !row.goal_metric && gv != null ? "Điền tên chỉ số của mục tiêu (VD Tỷ lệ hoàn)."
+          : !hasGoal(row) && row.status !== "cancel" && v.month >= curMonth ? "Việc cần có mục tiêu đo được: điền Chỉ số và con số Mục tiêu, VD Tỷ lệ hoàn · Tối đa (≤) · 30 · %." : ac != null && !hasGoal(row) ? "Đặt mục tiêu trước khi điền kết quả thực tế." : "";
+      }
       if (mgr) Object.assign(row, { title: val("#kdTitle").trim(), section: val("#kdSec").trim(), person_id: val("#kdWho") || null, freq: val("#kdFreq"), priority: val("#kdPrio"), deadline: val("#kdDl") || null, target: val("#kdTarget").trim(), quality: val("#kdQ") ? +val("#kdQ") : null });
-      const bad = mgr && !row.title ? "Nhập tên việc." : row.status === "done" && !row.done_day ? "Việc đã hoàn thành thì cần ngày hoàn thành." : row.done_day && row.done_day.slice(0, 4) < "2020" ? "Ngày hoàn thành chưa đúng." : "";
+      const bad = mgr && !row.title ? "Nhập tên việc." : gbad ? gbad : row.status === "done" && !row.done_day ? "Việc đã hoàn thành thì cần ngày hoàn thành." : row.done_day && row.done_day.slice(0, 4) < "2020" ? "Ngày hoàn thành chưa đúng." : "";
       if (bad) { msg.className = "msg neg"; msg.textContent = bad; return; }
       const btn = d.querySelector("#kdSave"); btn.disabled = true; btn.textContent = "Đang lưu…";
       let res;
@@ -395,7 +461,7 @@
     if (!list.length) return Shell.toast("Tháng này không có việc lặp lại hay việc dở dang để chép.", { err: true });
     if (!confirm(`Tạo kế hoạch tháng ${mLabel(dst)} với ${list.length} việc: các việc lặp lại (hằng ngày / tuần / tháng / quý) và việc phát sinh chưa xong của tháng ${mLabel(src)}.\nHạn được dời sang tháng ${mLabel(dst)}; trạng thái, kết quả và điểm chất lượng để trống.`)) return;
     const shift = (dl) => { if (!dl) return null; if (dl === srcEnd) return dstEnd; const day = Math.min(+dl.slice(8, 10), +dstEnd.slice(8, 10)); return dst.slice(0, 8) + pad(day); };
-    const rows = list.map((t, i) => ({ month: dst, section: t.section, title: t.title, freq: t.freq, priority: t.priority, person_id: t.person_id, deadline: t.freq === "Phát sinh" && t.deadline && t.deadline > srcEnd ? t.deadline : shift(t.deadline), target: t.target, link: t.link, status: "todo", sort: i + 1 }));
+    const rows = list.map((t, i) => ({ month: dst, section: t.section, title: t.title, freq: t.freq, priority: t.priority, person_id: t.person_id, deadline: t.freq === "Phát sinh" && t.deadline && t.deadline > srcEnd ? t.deadline : shift(t.deadline), target: t.target, link: t.link, status: "todo", sort: i + 1, ...(HAS_GOAL ? { goal_metric: t.goal_metric || "", goal_op: t.goal_op || "ge", goal_value: t.goal_value, goal_unit: t.goal_unit || "" } : {}) }));
     const { data, error } = await sb.from("kpi_tasks").insert(rows).select("id");
     if (error) return Shell.toast("Chưa tạo được: " + error.message, { err: true });
     MON = dst; store.set("kpi_month", MON); tab = "kh"; await load();
@@ -499,15 +565,15 @@
   function exportXlsx() {
     if (!window.XLSX) return Shell.toast("Đang tải bộ ghi Excel, thử lại sau vài giây.", { err: true });
     const m = MON, list = monTasks(m), aoa = [[`KẾ HOẠCH & BÁO CÁO CÔNG VIỆC THÁNG ${mLabel(m)}`], [],
-      ["STT", "Việc", "Tần suất", "Ưu tiên", "Người phụ trách", "Hạn", "Kết quả cần đạt", "Ghi chú", "Kết quả tuần 1", "Kết quả tuần 2", "Kết quả tuần 3", "Kết quả tuần 4", "Kết quả tuần 5", "Kết quả tháng", "Ngày hoàn thành", "Trạng thái", "Tự đánh giá (1–5)", "Quản lý đánh giá (1–5)"]];
+      ["STT", "Việc", "Tần suất", "Ưu tiên", "Người phụ trách", "Hạn", "Kết quả cần đạt", "Ghi chú", "Kết quả tuần 1", "Kết quả tuần 2", "Kết quả tuần 3", "Kết quả tuần 4", "Kết quả tuần 5", "Kết quả tháng", "Ngày hoàn thành", "Trạng thái", "Mục tiêu", "Kết quả thực tế", "Đạt mục tiêu", "Tự đánh giá (1–5)", "Quản lý đánh giá (1–5)"]];
     let sec = null, k = 0;
     for (const t of list) { if ((t.section || "") !== sec) { sec = t.section || ""; aoa.push(["", sec || "Việc khác"]); }
-      aoa.push([++k, t.title, t.freq, t.priority, pName(t.person_id), fmtD(t.deadline), t.target, t.note, ...[0, 1, 2, 3, 4].map((i) => (t.weeks || [])[i] || ""), t.result, t.done_day ? fmtD(t.done_day) : "", isLate(t) ? "Quá hạn" : STATUS[t.status][0], t.self_quality || "", t.quality || ""]); }
+      aoa.push([++k, t.title, t.freq, t.priority, pName(t.person_id), fmtD(t.deadline), t.target, t.note, ...[0, 1, 2, 3, 4].map((i) => (t.weeks || [])[i] || ""), t.result, t.done_day ? fmtD(t.done_day) : "", isLate(t) ? "Quá hạn" : STATUS[t.status][0], goalText(t), t.actual == null ? "" : +t.actual, goalMet(t) == null ? "" : goalMet(t) ? "Đạt" : "Chưa đạt", t.self_quality || "", t.quality || ""]); }
     const ps = people(m), kp = [[`ĐIỂM KPI THÁNG ${mLabel(m)}${m === curMonth ? " (tạm tính đến " + fmtD(today) + ")" : ""}`], [`Điểm = ${kpiFormula()}; hệ số ưu tiên Cao ${CFG.p_high}, Trung bình ${CFG.p_mid}, Thấp ${CFG.p_low}`], [],
       ["Người", "Số việc", "Đã xong", "Quá hạn", "Hoàn thành (%)", "Đúng hạn (%)", "Tự đánh giá (%)", "Quản lý đánh giá (%)", "Điểm KPI", "Xếp loại"],
       ...ps.map((p) => { const r = p.r, f = (v) => v == null ? "" : Math.round(v * 1000) / 10; return [p.name, r.n, r.nd, r.over, f(r.done), f(r.time), f(r.self), f(r.qual), f(r.kpi), p.id && GRADE(r.kpi) ? GRADE(r.kpi)[0] : ""]; })];
     const wb = XLSX.utils.book_new(), w1 = XLSX.utils.aoa_to_sheet(aoa), w2 = XLSX.utils.aoa_to_sheet(kp);
-    w1["!cols"] = [6, 46, 12, 11, 18, 11, 40, 30, 30, 30, 30, 30, 30, 34, 14, 13, 12, 14].map((w) => ({ wch: w })); w2["!cols"] = [22, 9, 9, 9, 14, 13, 14, 16, 10, 14].map((w) => ({ wch: w }));
+    w1["!cols"] = [6, 46, 12, 11, 18, 11, 40, 30, 30, 30, 30, 30, 30, 34, 14, 13, 28, 12, 11, 12, 14].map((w) => ({ wch: w })); w2["!cols"] = [22, 9, 9, 9, 14, 13, 14, 16, 10, 14].map((w) => ({ wch: w }));
     XLSX.utils.book_append_sheet(wb, w1, `Tháng ${m.slice(5, 7)}-${m.slice(0, 4)}`); XLSX.utils.book_append_sheet(wb, w2, "Điểm KPI");
     XLSX.writeFile(wb, `ke-hoach-cong-viec-${m.slice(0, 7)}.xlsx`);
   }
@@ -556,7 +622,7 @@
     if (b.id === "reload" || b.id === "reload2") return load();
     if (b.dataset.who) { FL.who = b.dataset.who; FL.st = ""; tab = "kh"; history.replaceState(null, "", "#kh"); return paint(); }
     if (b.hasAttribute("data-late")) { FL.who = ""; FL.st = "late"; tab = "kh"; history.replaceState(null, "", "#kh"); return paint(); }
-    if (b.dataset.open) return openTask(b.dataset.open);
+    if (b.dataset.open) return openTask(b.dataset.open, b.hasAttribute("data-goal"));
     if (b.hasAttribute("data-add")) return openTask(null);
     if (b.id === "kClr") { FL.who = FL.st = FL.q = ""; return paint(); }
     if (b.id === "newMon") return newMonth();
@@ -594,6 +660,20 @@
     if (t.dataset.isheet != null) { IMP.sheets[+t.dataset.isheet].on = t.checked; return paint(); }
     if (t.dataset.irep != null) { IMP.sheets[+t.dataset.irep].replace = t.checked; return paint(); }
     if (t.id === "iAssign") { IMP.assign = t.value; return; }
+    if (t.dataset.actual) {   // kết quả thực tế điền ngay trong bảng
+      const task = TASKS.find((x) => x.id == t.dataset.actual), v = numIn(t.value), old = task.actual;
+      if (Number.isNaN(v)) { Shell.toast(`"${t.value}" chưa phải con số. Gõ số, VD 28 hoặc 28,5.`, { err: true }); t.value = numOut(old); return t.focus(); }
+      if (v === old || (v == null && old == null)) { t.value = numOut(v); return; }
+      t.disabled = true;
+      const { error } = await sb.from("kpi_tasks").update({ actual: v }).eq("id", task.id);
+      t.disabled = false;
+      if (error) { t.value = numOut(old); return Shell.toast("Chưa lưu được kết quả: " + error.message, { err: true }); }
+      task.actual = v; t.value = numOut(v);
+      const pill = document.querySelector(`[data-met="${task.id}"]`); if (pill) pill.innerHTML = metPill(task);
+      const g = goalMet(task);
+      return Shell.toast(v == null ? "Đã xoá kết quả." : `Đã lưu kết quả ${withUnit(v, task.goal_unit)} · ${g ? "đạt" : "chưa đạt"} mục tiêu ${goalText(task)}.`, { undo: async () => {
+        const { error: e2 } = await sb.from("kpi_tasks").update({ actual: old }).eq("id", task.id); if (e2) return Shell.toast("Chưa hoàn tác được: " + e2.message, { err: true }); task.actual = old; paint(); } });
+    }
     if (t.dataset.score) {
       const task = TASKS.find((x) => x.id == t.dataset.id), col = t.dataset.score, v = t.value ? +t.value : null, old = task[col];
       t.disabled = true;
