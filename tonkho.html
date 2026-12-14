@@ -10,7 +10,7 @@
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Be+Vietnam+Pro:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap">
 <link rel="icon" type="image/png" href="img/favicon.png">
-<link rel="stylesheet" href="css/app.css?v=20261215c">
+<link rel="stylesheet" href="css/app.css?v=20261216a">
 </head>
 <body>
 <div class="app">
@@ -204,7 +204,7 @@
 
   // ===== Báo cáo tổng hợp tồn kho cho kế toán: đầu kỳ – nhập – xuất – cuối kỳ (số lượng và giá trị) =====
   // Lùi từ tồn hiện tại: cuối kỳ = tồn hiện tại − phát sinh sau kỳ; đầu kỳ = cuối kỳ − phát sinh trong kỳ.
-  const BC = { preset: "month", from: "", to: "", wh: "all", q: "", val: true, key: "", rows: null, notes: [], loading: false, prog: "", err: "" };
+  const BC = { mode: "th", sel: "", page: 0, L: { key: "", map: null, loading: false, prog: "", err: "" }, open: new Set(), ord: new Map(), preset: "month", from: "", to: "", wh: "all", q: "", val: true, key: "", rows: null, notes: [], loading: false, prog: "", err: "" };
   const bcRange = () => {
     const d = new Date(), y = d.getFullYear(), m = d.getMonth();
     if (BC.preset === "month") return [isoD(new Date(y, m, 1)), today];
@@ -277,13 +277,16 @@
     const [py, pm] = from.split("-").map(Number);
     const perTxt = BC.preset === "month" || BC.preset === "last" ? `Tháng ${pm} năm ${py}` : BC.preset === "quarter" ? `Quý ${Math.floor((pm - 1) / 3) + 1} năm ${py}` : `Từ ngày ${fmtD(from)} đến ngày ${fmtD(to)}`;
     const whTxt = BC.wh === "all" ? "Tất cả kho" : whName(BC.wh);
-    const bar = `<div class="stkbar">${seg}${BC.preset === "custom" ? `<label class="sr-only" for="bcFrom">Từ ngày</label><input type="date" id="bcFrom" value="${esc(from)}" max="${today}"><label class="sr-only" for="bcTo">Đến ngày</label><input type="date" id="bcTo" value="${esc(to)}" max="${today}">` : ""}
+    const mseg = `<div class="seg" role="group" aria-label="Cách xem báo cáo">${[["th", "Tổng hợp"], ["ct", "Sổ chi tiết"]].map(([k, l]) => `<button type="button" data-bcmode="${k}" class="${BC.mode === k ? "on" : ""}" aria-pressed="${BC.mode === k}">${l}</button>`).join("")}</div>`;
+    const ct = BC.mode === "ct";
+    const bar = `<div class="stkbar">${mseg}${seg}${BC.preset === "custom" ? `<label class="sr-only" for="bcFrom">Từ ngày</label><input type="date" id="bcFrom" value="${esc(from)}" max="${today}"><label class="sr-only" for="bcTo">Đến ngày</label><input type="date" id="bcTo" value="${esc(to)}" max="${today}">` : ""}
       <label class="sr-only" for="bcWh">Kho</label><select id="bcWh"><option value="all">Tất cả kho</option>${whs.map((w) => `<option value="${esc(w.id)}" ${w.id === BC.wh ? "selected" : ""}>${esc(w.name)}</option>`).join("")}</select>
       <input type="search" id="bcq" placeholder="Tìm mã hoặc tên hàng" value="${esc(BC.q)}" aria-label="Tìm mã hoặc tên hàng"><span class="grow"></span>
       <label style="display:inline-flex;gap:6px;align-items:center"><input type="checkbox" id="bcVal" ${BC.val ? "checked" : ""}> Hiện giá trị</label>
-      ${bcFiltered() ? '<button type="button" class="btn ghost sm" id="bcClear">Xoá lọc cột</button>' : ""}<button type="button" class="btn ghost sm" id="bcReset" title="Đưa độ rộng các cột về mặc định">Cột mặc định</button><button type="button" class="btn ghost sm" id="bcExport" ${BC.rows && BC.rows.length ? "" : "disabled"}>Tải Excel</button></div>`;
-    const head = `<div class="bctitle"><h2>Tổng hợp tồn kho ${tip("Đầu kỳ + Nhập mua + Nhập hoàn − Xuất kho ± Xử lý chênh lệch = Cuối kỳ. Nhập mua: phiếu nhập và hàng chuyển từ kho khác đến. Nhập hoàn: hàng khách hoàn về kho. Xuất kho: hàng gửi đi (đơn vị vận chuyển) và chuyển sang kho khác. Xử lý chênh lệch: số điều chỉnh khi duyệt kiểm kho (dương = thừa, tăng tồn; âm = thiếu, giảm tồn). Giá trị = số lượng × giá vốn hiện tại của mã (ở Quản trị → Giá vốn).")}</h2><p>Kho: ${esc(whTxt)}, ${perTxt}</p></div>`;
+      ${!ct && bcFiltered() ? '<button type="button" class="btn ghost sm" id="bcClear">Xoá lọc cột</button>' : ""}${ct ? "" : '<button type="button" class="btn ghost sm" id="bcReset" title="Đưa độ rộng các cột về mặc định">Cột mặc định</button>'}<button type="button" class="btn ghost sm" id="bcExport" ${BC.rows && BC.rows.length ? "" : "disabled"}>Tải Excel</button></div>`;
+    const head = `<div class="bctitle"><h2>${ct ? "Sổ chi tiết vật tư hàng hoá" : "Tổng hợp tồn kho"} ${tip("Đầu kỳ + Nhập mua + Nhập hoàn − Xuất kho ± Xử lý chênh lệch = Cuối kỳ. Nhập mua: phiếu nhập và hàng chuyển từ kho khác đến. Nhập hoàn: hàng khách hoàn về kho. Xuất kho: hàng gửi đi (đơn vị vận chuyển) và chuyển sang kho khác. Xử lý chênh lệch: số điều chỉnh khi duyệt kiểm kho (dương = thừa, tăng tồn; âm = thiếu, giảm tồn). Giá trị = số lượng × giá vốn hiện tại của mã (ở Quản trị → Giá vốn).")}</h2><p>Kho: ${esc(whTxt)}, ${perTxt}</p></div>`;
     const notes = BC.notes.map((n) => `<div class="msg muted">${n}</div>`).join("");
+    if (ct && !BC.err && !BC.loading && BC.rows) return vLedger(bar, whTxt, perTxt, notes);
     if (BC.err) return `${bar}<div class="card">${head}<div class="msg neg" role="status">${BC.err}</div></div>`;
     if (BC.loading || !BC.rows) return `${bar}<div class="card">${head}<p class="muted" role="status">Đang tính báo cáo… ${esc(BC.prog)}</p><div class="skel" style="height:12px"></div><div class="skel" style="height:12px"></div></div>`;
     const rows = bcView(), v = BC.val, many = BC.wh === "all" && whs.length > 1;
@@ -304,7 +307,7 @@
     const colgroup = `<colgroup>${colKeys.map((k) => `<col data-col="${k}" style="width:${BC.w[k]}px">`).join("")}</colgroup>`;
     const thead = (v ? `<tr><th class="l" rowspan="2">Mã hàng${fb("code", "mã hàng")}${rz("code", "Mã hàng")}</th><th class="l" rowspan="2">Tên hàng${fb("name", "tên hàng")}${rz("name", "Tên hàng")}</th>${grp.map(([, g]) => `<th colspan="2" style="text-align:center">${g}</th>`).join("")}</tr><tr>${grp.map(([k, g]) => `<th>Số lượng${fb(k, "số lượng " + g.toLowerCase())}${rz(k, g + " số lượng")}</th><th>Giá trị${rz(k + "V", g + " giá trị")}</th>`).join("")}</tr>`
       : `<tr><th class="l">Mã hàng${fb("code", "mã hàng")}${rz("code", "Mã hàng")}</th><th class="l">Tên hàng${fb("name", "tên hàng")}${rz("name", "Tên hàng")}</th>${grp.map(([k, g]) => `<th>${g}${fb(k, g.toLowerCase())}${rz(k, g)}</th>`).join("")}</tr>`) + frow;
-    const LIM = 300, body = rows.slice(0, LIM).map((r) => `<tr><td class="l"><b>${esc(r.code)}</b>${many ? `<div class="sub2">${esc(whName(r.wh))}</div>` : ""}</td><td class="l" style="white-space:normal">${esc(r.name)}</td>${grp.map(([k]) => pair(r[k], r.cost)).join("")}</tr>`).join("");
+    const LIM = 300, body = rows.slice(0, LIM).map((r) => `<tr class="bcrow" data-bcrow="${esc(r.wh + "|" + r.pk)}" tabindex="0" title="Bấm để xem sổ chi tiết của mã này"><td class="l"><b>${esc(r.code)}</b>${many ? `<div class="sub2">${esc(whName(r.wh))}</div>` : ""}</td><td class="l" style="white-space:normal">${esc(r.name)}</td>${grp.map(([k]) => pair(r[k], r.cost)).join("")}</tr>`).join("");
     const tp = (k) => `<td><b>${Q(T[k])}</b></td>${v ? `<td><b>${M(T[k + "V"])}</b></td>` : ""}`;
     const foot = `<tr><td class="l" colspan="2"><b>Tổng cộng</b> <span class="muted">${N(rows.length)} dòng</span></td>${grp.map(([k]) => tp(k)).join("")}</tr>`;
     // Lưu ý về số liệu gom vào một dòng, bấm mới mở: không chiếm chỗ của bảng.
@@ -324,6 +327,114 @@
     const ws = XLSX.utils.json_to_sheet(data); ws["!cols"] = Object.keys(data[0]).map((k) => ({ wch: k === "Tên hàng" ? 40 : k === "Mã hàng" || k === "Tên kho" ? 24 : 18 }));
     const wb = XLSX.utils.book_new(); XLSX.utils.book_append_sheet(wb, ws, "Tong hop ton kho");
     XLSX.writeFile(wb, `tong-hop-ton-kho-${from}-den-${to}.xlsx`);
+  }
+
+  // ===== Sổ chi tiết vật tư hàng hoá (giống MISA): từng dòng phát sinh của từng mã, tồn chạy theo dòng =====
+  // Đầu kỳ / đơn giá lấy từ bảng Tổng hợp (cùng kỳ, cùng kho) nên tồn cuối của sổ luôn khớp bảng Tổng hợp.
+  const LK = { nhap: [1, "Nhập kho"], chuyen_den: [1, "Chuyển kho đến"], hoan: [1, "Nhập hàng hoàn"], dc_cong: [1, "Điều chỉnh tăng (kiểm kho)"],
+    ban: [-1, "Xuất bán – gửi hàng"], chuyen_di: [-1, "Chuyển kho đi"], dc_tru: [-1, "Điều chỉnh giảm (kiểm kho)"] };
+  const LORD = ["nhap", "chuyen_den", "hoan", "dc_cong", "ban", "chuyen_di", "dc_tru"];
+  async function loadLedger() {
+    const key = BC.key; if (!BC.rows || BC.L.key === key) return;
+    BC.L = { key, map: null, loading: true, prog: "", err: "" };
+    const [from, to] = bcRange(), end = addDay(to, 1), map = new Map();
+    const whs = activeWH().filter((w) => (BC.wh === "all" || w.id === BC.wh) && asOf(w.id) && end > asOf(w.id));
+    try {
+      for (const w of whs) {
+        const base = asOf(w.id); let a = from < base ? base : from; const chunks = [];
+        while (a < end) { const [y, mo] = a.split("-").map(Number), nx = isoD(new Date(y, mo, 1)), b = nx < end ? nx : end; chunks.push([a, b]); a = b; }
+        let i = 0;
+        for (const [c1, c2] of chunks) {
+          BC.L.prog = `${w.name}: ${++i} / ${chunks.length}`; if (tab === "bc") paint();
+          const { data, error } = await sb.rpc("stock_ledger", { p_wh: w.id, p_from: c1, p_to: c2 }); if (error) throw error;
+          if (BC.L.key !== key) return;
+          (data || []).forEach((x) => { const k = w.id + "|" + x.pk; if (!map.has(k)) map.set(k, []); map.get(k).push(Object.assign(x, { wh: w.id, qty: +x.qty || 0 })); });
+        }
+      }
+      map.forEach((l) => l.sort((x, y) => x.day.localeCompare(y.day) || LORD.indexOf(x.kind) - LORD.indexOf(y.kind) || (x.id || 0) - (y.id || 0)));
+      BC.L.map = map;
+    } catch (x) { BC.L.err = /stock_ledger|schema cache|function/i.test(x.message || "") ? "Chưa có hàm sổ chi tiết trên database: admin chạy file SQL 20261216000000_stock_ledger.sql trên Supabase (bảng Tổng hợp vẫn xem được bình thường)." : "Chưa lấy được sổ chi tiết: " + esc(x.message || String(x)) + ". Thử chọn kỳ ngắn hơn hoặc một kho."; }
+    BC.L.loading = false; BC.L.prog = ""; if (tab === "bc") paint();
+  }
+  // Các mã đưa vào sổ: theo ô tìm (hoặc mã vừa bấm ở Tổng hợp), chỉ mã có phát sinh trong kỳ.
+  function ledGroups() {
+    const sel = BC.sel, base = sel ? (BC.rows || []).filter((r) => r.wh + "|" + r.pk === sel) : bcView();
+    return base.map((r) => ({ r, lines: (BC.L.map && BC.L.map.get(r.wh + "|" + r.pk)) || [] })).filter((g) => sel || g.lines.length);
+  }
+  const ledDesc = (x) => { const k = LK[x.kind] || [0, x.kind]; let t = k[1];
+    if (x.other) t += (x.kind === "chuyen_den" ? " từ " : " sang ") + x.other;
+    if (x.note) t += " · " + x.note; return t; };
+  const ledDoc = (x) => x.kind === "ban" ? "Đơn gửi" : x.kind === "hoan" ? "Đơn hoàn" : "PK" + String(x.id || "").padStart(5, "0");
+  function vLedger(bar, whTxt, perTxt, notes) {
+    loadLedger();
+    const ttl = `<div class="bctitle"><h2>Sổ chi tiết vật tư hàng hoá ${tip("Mỗi mã hàng: dòng Số dư đầu kỳ, sau đó từng phát sinh theo ngày, cột Tồn cộng dồn sau mỗi dòng. Phiếu kho (nhập, chuyển, điều chỉnh) mỗi phiếu một dòng. Đơn POS gửi đi và hoàn về gom theo ngày, bấm “n đơn” để xem từng đơn. Ngày của đơn: ngày gửi hàng / ngày bấm “Đã hoàn” trên POS. Giá trị = số lượng × giá vốn hiện tại của mã.")}</h2><p>Kho: ${esc(whTxt)}, ${perTxt}</p></div>`;
+    const selR = BC.sel && (BC.rows || []).find((r) => r.wh + "|" + r.pk === BC.sel);
+    const crumbs = `<nav class="crumbs" aria-label="Đường dẫn"><button type="button" class="lnk" data-bcmode="th">Tổng hợp tồn kho</button><span aria-hidden="true">›</span>${selR ? `<button type="button" class="lnk" id="ledAll">Sổ chi tiết</button><span aria-hidden="true">›</span><span>${esc(selR.code)}</span>` : "<span>Sổ chi tiết</span>"}</nav>`;
+    if (BC.L.err) return `${bar}${crumbs}<div class="card">${ttl}<div class="msg neg" role="status">${BC.L.err}</div></div>`;
+    if (BC.L.loading || !BC.L.map) return `${bar}${crumbs}<div class="card">${ttl}<p class="muted" role="status">Đang lấy từng dòng phát sinh… ${esc(BC.L.prog)}</p><div class="skel" style="height:12px"></div><div class="skel" style="height:12px"></div></div>`;
+    const v = BC.val, gs = ledGroups(), PER = 20, pages = Math.max(1, Math.ceil(gs.length / PER));
+    if (BC.page >= pages) BC.page = pages - 1;
+    const many = BC.wh === "all" && activeWH().length > 1, ncol = 3 + (v ? 6 : 3);
+    const qn = (x) => x ? `${x < 0 ? "−" : ""}${Q(Math.abs(x))}` : "";
+    const vv = (x, c) => c == null || !x ? "" : `${x < 0 ? "−" : ""}${M(Math.abs(x * c))}`;
+    const cell = (x, c, cls) => `<td class="${cls || ""}">${qn(x)}</td>${v ? `<td class="${cls || ""}">${vv(x, c)}</td>` : ""}`;
+    const tcell = (x, c) => `<td class="${x < 0 ? "neg" : ""}"><b>${x ? (x < 0 ? "−" : "") + Q(Math.abs(x)) : "0"}</b></td>${v ? `<td class="${x < 0 ? "neg" : ""}"><b>${c == null ? "–" : (x < 0 ? "−" : "") + M(Math.abs(x * c))}</b></td>` : ""}`;
+    let tin = 0, tout = 0, tinV = 0, toutV = 0, tclose = 0, tcloseV = 0;
+    gs.forEach(({ r, lines }) => { const c = r.cost; lines.forEach((x) => { const sg = (LK[x.kind] || [0])[0]; if (sg > 0) { tin += x.qty; tinV += c == null ? 0 : x.qty * c; } else { tout += x.qty; toutV += c == null ? 0 : x.qty * c; } }); tclose += r.close; tcloseV += c == null ? 0 : r.close * c; });
+    const body = gs.slice(BC.page * PER, BC.page * PER + PER).map(({ r, lines }) => {
+      const c = r.cost, gin = lines.reduce((t, x) => t + ((LK[x.kind] || [0])[0] > 0 ? x.qty : 0), 0), gout = lines.reduce((t, x) => t + ((LK[x.kind] || [0])[0] < 0 ? x.qty : 0), 0);
+      let bal = r.open;
+      const rowsH = lines.map((x) => {
+        const sg = (LK[x.kind] || [0])[0]; bal += sg * x.qty;
+        const ok = [r.wh, r.pk, x.day, x.kind].join("|"), isOrd = x.kind === "ban" || x.kind === "hoan", op = BC.open.has(ok);
+        const more = isOrd ? ` · <button type="button" class="lnk" data-lord="${esc(ok)}" aria-expanded="${op}">${N(x.n || 0)} đơn</button>` : x.by ? ` <span class="muted">· ${esc(x.by)}</span>` : "";
+        let sub = "";
+        if (op) { const o = BC.ord.get(ok);
+          sub = !o || o.loading ? `<tr class="ledsub"><td></td><td colspan="${ncol - 1}" class="l muted">Đang lấy danh sách đơn…</td></tr>`
+            : o.err ? `<tr class="ledsub"><td></td><td colspan="${ncol - 1}" class="l neg">${o.err}</td></tr>`
+            : !o.list.length ? `<tr class="ledsub"><td></td><td colspan="${ncol - 1}" class="l muted">Không thấy đơn.</td></tr>`
+            : o.list.map((d) => `<tr class="ledsub"><td></td><td class="l">${esc(d.id)}</td><td class="l" style="white-space:normal">Mã vận đơn ${esc(d.tracking || "–")}</td>${sg > 0 ? cell(+d.qty, c) + cell(0, c) : cell(0, c) + cell(+d.qty, c)}${cell(0, c)}</tr>`).join(""); }
+        return `<tr><td class="l">${fmtD(x.day)}</td><td class="l">${esc(ledDoc(x))}</td><td class="l" style="white-space:normal">${esc(ledDesc(x))}${more}</td>${sg > 0 ? cell(x.qty, c) + cell(0, c) : cell(0, c) + cell(x.qty, c)}<td class="${bal < 0 ? "neg" : ""}">${bal < 0 ? "−" : ""}${Q(Math.abs(bal))}</td>${v ? `<td class="${bal < 0 ? "neg" : ""}">${c == null ? "–" : (bal < 0 ? "−" : "") + M(Math.abs(bal * c))}</td>` : ""}</tr>${sub}`;
+      }).join("");
+      const gh = `<tr class="grp"><td class="l" colspan="3" style="white-space:normal"><b>${esc(r.code)}</b> · ${esc(r.name)}<div class="sub2">${many ? esc(whName(r.wh)) + " · " : ""}Đơn giá ${c == null ? "chưa có giá vốn" : M(c)} · ${N(lines.length)} dòng phát sinh</div></td>${tcell(gin, c)}${tcell(gout, c)}${tcell(r.close, c)}</tr>`;
+      const op = `<tr><td class="l"></td><td class="l"></td><td class="l"><b>Số dư đầu kỳ</b></td>${cell(0, c)}${cell(0, c)}<td><b>${r.open < 0 ? "−" : ""}${Q(Math.abs(r.open))}</b></td>${v ? `<td><b>${c == null ? "–" : (r.open < 0 ? "−" : "") + M(Math.abs(r.open * c))}</b></td>` : ""}</tr>`;
+      const none = !lines.length ? `<tr><td></td><td></td><td class="l muted" colspan="${ncol - 2}">Kỳ này mã không có phát sinh.</td></tr>` : "";
+      return gh + op + rowsH + none;
+    }).join("");
+    const nIdle = (BC.sel ? [] : bcView()).length - gs.length;
+    const cols = `<colgroup><col style="width:96px"><col style="width:92px"><col style="width:250px">${(v ? [80, 110, 80, 110, 80, 115] : [90, 90, 100]).map((w) => `<col style="width:${w}px">`).join("")}</colgroup>`;
+    const thead = v ? `<tr><th class="l" rowspan="2">Ngày</th><th class="l" rowspan="2">Chứng từ</th><th class="l" rowspan="2">Diễn giải</th><th colspan="2" style="text-align:center">Nhập</th><th colspan="2" style="text-align:center">Xuất</th><th colspan="2" style="text-align:center">Tồn</th></tr><tr><th>Số lượng</th><th>Giá trị</th><th>Số lượng</th><th>Giá trị</th><th>Số lượng</th><th>Giá trị</th></tr>`
+      : `<tr><th class="l">Ngày</th><th class="l">Chứng từ</th><th class="l">Diễn giải</th><th>Nhập</th><th>Xuất</th><th>Tồn</th></tr>`;
+    const tw = (v ? 1013 : 718);
+    const foot = `<tr><td class="l" colspan="3"><b>Tổng cộng</b> <span class="muted">${N(gs.length)} mã</span></td><td><b>${Q(tin)}</b></td>${v ? `<td><b>${M(tinV)}</b></td>` : ""}<td><b>${Q(tout)}</b></td>${v ? `<td><b>${M(toutV)}</b></td>` : ""}<td><b>${tclose < 0 ? "−" : ""}${Q(Math.abs(tclose))}</b></td>${v ? `<td><b>${tcloseV < 0 ? "−" : ""}${M(Math.abs(tcloseV))}</b></td>` : ""}</tr>`;
+    const pager = pages > 1 ? `<div class="formrow" style="margin-top:10px;justify-content:flex-end;align-items:center"><span class="muted">Mã ${N(BC.page * PER + 1)}–${N(Math.min(gs.length, BC.page * PER + PER))} / ${N(gs.length)}</span><button type="button" class="btn ghost sm" data-ledpg="-1" ${BC.page ? "" : "disabled"}>Trang trước</button><button type="button" class="btn ghost sm" data-ledpg="1" ${BC.page < pages - 1 ? "" : "disabled"}>Trang sau</button></div>` : "";
+    const empty = !gs.length ? Shell.empty("inbox", "Không có phát sinh", BC.q ? "Không có mã nào khớp ô tìm có phát sinh trong kỳ. Thử bỏ ô tìm hoặc đổi kỳ." : "Kỳ này không có nhập, xuất nào ở kho đang chọn.", "") : "";
+    const nNote = BC.notes.length;
+    return `${bar}${crumbs}<div class="card">${ttl}${nNote ? `<details class="rznote"><summary>${N(nNote)} lưu ý về số liệu</summary>${notes}</details>` : ""}
+      ${empty || `<div class="tw rzbox"><table class="rztab ledtab" id="tLed" style="width:${tw}px">${cols}<thead>${thead}</thead><tbody>${body}</tbody><tfoot>${foot}</tfoot></table></div>${pager}`}
+      ${nIdle > 0 ? `<p class="hint keep" style="margin-top:10px">${N(nIdle)} mã chỉ có tồn, không có phát sinh trong kỳ nên không hiện trong sổ (xem ở Tổng hợp).</p>` : ""}</div>`;
+  }
+  async function loadOrders(ok) {
+    const [wh, pkk, day, kind] = ok.split("|"); BC.ord.set(ok, { loading: true }); paint();
+    const { data, error } = await sb.rpc("stock_ledger_orders", { p_wh: wh, p_pk: pkk, p_day: day, p_kind: kind });
+    BC.ord.set(ok, error ? { err: /stock_ledger_orders|schema cache|function/i.test(error.message || "") ? "Chưa có hàm xem đơn trên database: admin chạy file SQL 20261216000000_stock_ledger.sql." : "Chưa lấy được danh sách đơn: " + esc(error.message), list: [] } : { list: data || [] });
+    paint();
+  }
+  function exportLedger() {
+    if (typeof XLSX === "undefined") { Shell.toast("Không tải được thư viện Excel. Tải lại trang rồi thử lại.", { err: 1 }); return; }
+    const gs = ledGroups(); if (!gs.length) return; const [from, to] = bcRange(), out = [];
+    const V = (x, c) => c == null ? "" : Math.round(x * c);
+    gs.forEach(({ r, lines }) => {
+      const c = r.cost, b = { "Tên kho": whName(r.wh), "Mã hàng": r.code, "Tên hàng": r.name };
+      let bal = r.open;
+      out.push({ ...b, "Ngày": "", "Số chứng từ": "", "Diễn giải": "Số dư đầu kỳ", "Đơn giá": c == null ? "" : c, "Nhập - Số lượng": "", "Nhập - Giá trị": "", "Xuất - Số lượng": "", "Xuất - Giá trị": "", "Tồn - Số lượng": bal, "Tồn - Giá trị": V(bal, c) });
+      lines.forEach((x) => { const sg = (LK[x.kind] || [0])[0]; bal += sg * x.qty;
+        out.push({ ...b, "Ngày": fmtD(x.day), "Số chứng từ": ledDoc(x), "Diễn giải": ledDesc(x) + (x.kind === "ban" || x.kind === "hoan" ? ` (${x.n || 0} đơn)` : ""), "Đơn giá": c == null ? "" : c,
+          "Nhập - Số lượng": sg > 0 ? x.qty : "", "Nhập - Giá trị": sg > 0 ? V(x.qty, c) : "", "Xuất - Số lượng": sg < 0 ? x.qty : "", "Xuất - Giá trị": sg < 0 ? V(x.qty, c) : "", "Tồn - Số lượng": bal, "Tồn - Giá trị": V(bal, c) }); });
+    });
+    const ws = XLSX.utils.json_to_sheet(out); ws["!cols"] = Object.keys(out[0]).map((k) => ({ wch: k === "Tên hàng" || k === "Diễn giải" ? 40 : k === "Mã hàng" || k === "Tên kho" ? 24 : 14 }));
+    const wb = XLSX.utils.book_new(); XLSX.utils.book_append_sheet(wb, ws, "So chi tiet");
+    XLSX.writeFile(wb, `so-chi-tiet-vat-tu-hang-hoa-${from}-den-${to}.xlsx`);
   }
 
   // ===== Tồn kho =====
@@ -1155,7 +1266,12 @@
     }
     if (e.target.closest("#kTpl")) { readKiem(); await loadKnown(); return downloadTpl(kiem.wh); }
     if (e.target.closest("#kSave")) return saveCount();
-    if (e.target.closest("#bcExport")) return exportBc();
+    if (e.target.closest("#bcExport")) return BC.mode === "ct" ? exportLedger() : exportBc();
+    const bm = e.target.closest("[data-bcmode]"); if (bm) { BC.mode = bm.dataset.bcmode; BC.sel = ""; BC.page = 0; return paint(); }
+    if (e.target.closest("#ledAll")) { BC.sel = ""; BC.page = 0; return paint(); }
+    const lp = e.target.closest("[data-ledpg]"); if (lp) { BC.page += +lp.dataset.ledpg; paint(); const t = $("#tLed"); if (t) t.closest(".tw").scrollTop = 0; return; }
+    const lo = e.target.closest("[data-lord]"); if (lo) { const k = lo.dataset.lord; if (BC.open.has(k)) BC.open.delete(k); else { BC.open.add(k); if (!BC.ord.has(k) || BC.ord.get(k).err) { loadOrders(k); } } paint(); const b = document.querySelector(`[data-lord="${CSS.escape(k)}"]`); if (b) b.focus(); return; }
+    const br = e.target.closest("[data-bcrow]"); if (br && !e.target.closest("button,a,input,select")) { BC.mode = "ct"; BC.sel = br.dataset.bcrow; BC.page = 0; return paint(); }
     if (e.target.closest("#bcClear")) { Object.keys(BC.f).forEach((k) => { BC.f[k] = ""; }); BC.fopen = false; return paint(); }
     const fo = e.target.closest("[data-bcfo]"); if (fo) { const k = fo.dataset.bcfo, shown = BC.fopen || bcFiltered();
       if (shown && !bcFiltered() && BC.fcol === k) { BC.fopen = false; BC.fcol = ""; paint(); const b = document.querySelector(`[data-bcfo="${k}"]`); if (b) b.focus(); return; }
@@ -1209,12 +1325,12 @@
     if (e.target.closest("#cCancel")) { cfgEdit = null; return paint(); }
     if (arm && !e.target.closest("[data-delmove],[data-delcount],[data-deladj],#mgAll,#mgManForm,#revOk,#revWd")) { const n = $("#revNote"); if (n && rev) rev.note = n.value; arm = null; paint(); }
   });
-  document.addEventListener("keydown", (e) => { if ((e.key === "Enter" || (e.key === " " && e.target.matches && e.target.matches(".whcard"))) && e.target.matches && e.target.matches("tr[data-pk], .whcard")) { e.preventDefault(); e.target.click(); } });
+  document.addEventListener("keydown", (e) => { if ((e.key === "Enter" || (e.key === " " && e.target.matches && e.target.matches(".whcard"))) && e.target.matches && e.target.matches("tr[data-pk], tr[data-bcrow], .whcard")) { e.preventDefault(); e.target.click(); } });
   document.addEventListener("input", (e) => {
     if (e.target.id === "mgFrom" || e.target.id === "mgTo") { mgMan[e.target.id === "mgFrom" ? "from" : "to"] = e.target.value; if (arm === "mgman") { arm = null; mgMan.err = ""; paint(); } return; }
     if (e.target.id === "stq") { S.q = e.target.value; S.page = 0; paint(); return; }
     if (e.target.id === "pq") { pQ = e.target.value; paint(); return; }
-    if (e.target.id === "bcq") { BC.q = e.target.value; paint(); return; }
+    if (e.target.id === "bcq") { BC.q = e.target.value; BC.page = 0; paint(); return; }
     if (e.target.dataset && e.target.dataset.bcf && e.target.tagName === "INPUT") { BC.f[e.target.dataset.bcf] = e.target.value; paint(); return; }
     if (e.target.id === "kitq") { kitQ = e.target.value; paint(); return; }
     if (form && e.target.closest(".mline")) { readForm(); document.querySelectorAll(".mline").forEach((r, i) => { const h = document.getElementById("mh" + i); if (h) h.innerHTML = lineHint(form.lines[i]); }); }
