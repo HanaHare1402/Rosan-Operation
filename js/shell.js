@@ -51,8 +51,9 @@
   const NAV = [
     ["", [["tongquan", "Tổng quan", "home"]]],
     ["Vận hành", [["team", "Team", "users"], ["nhansu", "Nhân viên", "user"], ["sanpham", "Sản phẩm", "box"], ["donhang", "Đơn hàng", "receipt"], ["chiphi", "Chi phí ads", "pen"],
-      ["kpi", "KPI", "target"], ["canhbao", "Cảnh báo", "bell", "alertCnt"], ["tonkho", "Kho hàng", "warehouse"], ["congviec", "Kế hoạch công việc", "task"]]],
+      ["kpi", "KPI", "target"], ["canhbao", "Cảnh báo", "bell", "alertCnt"], ["tonkho", "Kho hàng", "warehouse"]]],
     ["Báo cáo", [["kqkd", "Kết quả kinh doanh", "chart"], ["bc", "Nhập xuất tồn", "list"], ["dongtien", "Dòng tiền", "coins"]]],
+    ["Công việc", [["congviec", "Kế hoạch công việc", "task"]]],
   ];
   const BC_ROLES = ["admin", "lanh_dao", "quan_ly", "ke_toan"], WHCFG_ROLES = ["admin", "quan_ly"];
   // Các mục của trang Cài đặt, chia nhóm: [khoá, nhãn, mô tả, đường dẫn, id số đỏ].
