@@ -241,7 +241,9 @@
           const close = now - (flIn(x.aft) - flOut(x.aft)), nin = flIn(x.per), nout = flOut(x.per), open = close - nin + nout;
           if (!open && !nin && !nout && !close) return;
           const c = cost.has(x.pk) ? cost.get(x.pk) : null;
-          out.push({ wh: w.id, pk: x.pk, code: (r && r.code) || x.code || x.pk, name: (r && r.name) || x.name || "", open, nin, nout, close, cost: c, per: x.per });
+          // Tách cột như sổ kế toán: Nhập mua (phiếu nhập + chuyển đến), Nhập hoàn, Xuất kho (gửi đi + chuyển đi), Xử lý chênh lệch (điều chỉnh tăng − giảm khi kiểm kho).
+          const p = x.per, mua = p.nhap + p.chuyen_den, hoan = p.hoan, xuat = p.ban + p.chuyen_di, cl = p.dc_cong - p.dc_tru;
+          out.push({ wh: w.id, pk: x.pk, code: (r && r.code) || x.code || x.pk, name: (r && r.name) || x.name || "", open, nin, nout, mua, hoan, xuat, cl, close, cost: c, per: x.per });
         });
       }
       BC.rows = out.sort((a, b) => a.wh.localeCompare(b.wh) || String(a.code).localeCompare(String(b.code))); BC.notes = notes;
@@ -249,14 +251,16 @@
     BC.loading = false; BC.prog = ""; if (tab === "bc") paint();
   }
   // Lọc theo từng cột: mã / tên chứa chữ; cột số lượng theo điều kiện. Độ rộng cột kéo được, nhớ trên máy.
-  BC.f = { code: "", name: "", open: "", nin: "", nout: "", close: "" };
-  const BCW0 = { code: 170, name: 260, open: 110, openV: 130, nin: 110, ninV: 130, nout: 110, noutV: 130, close: 110, closeV: 130 };
+  // Các nhóm cột số của báo cáo (Đầu kỳ + Nhập mua + Nhập hoàn − Xuất kho ± Xử lý chênh lệch = Cuối kỳ).
+  const BCG = [["open", "Đầu kỳ"], ["mua", "Nhập mua"], ["hoan", "Nhập hoàn"], ["xuat", "Xuất kho"], ["cl", "Xử lý chênh lệch"], ["close", "Cuối kỳ"]];
+  BC.f = { code: "", name: "", open: "", mua: "", hoan: "", xuat: "", cl: "", close: "" };
+  const BCW0 = { code: 170, name: 240, open: 100, openV: 120, mua: 100, muaV: 120, hoan: 100, hoanV: 120, xuat: 100, xuatV: 120, cl: 110, clV: 120, close: 100, closeV: 120 };
   BC.w = (() => { try { return Object.assign({}, BCW0, JSON.parse(store.get("bc_w", "{}"))); } catch (e) { return Object.assign({}, BCW0); } })();
   const numOk = (v, c) => !c || (c === "nz" ? v !== 0 : c === "neg" ? v < 0 : c === "pos" ? v > 0 : v === 0);
   const bcFiltered = () => Object.values(BC.f).some(Boolean);
   const bcView = () => { const q = pk(BC.q), f = BC.f, fc = pk(f.code), fn = pk(f.name);
     return (BC.rows || []).filter((r) => (!q || pk(r.code).includes(q) || pk(r.name).includes(q)) && (!fc || pk(r.code).includes(fc)) && (!fn || pk(r.name).includes(fn))
-      && numOk(r.open, f.open) && numOk(r.nin, f.nin) && numOk(r.nout, f.nout) && numOk(r.close, f.close)); };
+      && BCG.every(([k]) => numOk(r[k], f[k]))); };
   // Tìm không ra mã: nếu mã có trong kho nhưng cả kỳ đều 0 (không tồn, không phát sinh) thì nói rõ vì sao bị ẩn.
   function bcMissHint() {
     const q = pk(BC.q); if (!q) return "Không có mã nào khớp điều kiện lọc.";
@@ -278,18 +282,18 @@
       <input type="search" id="bcq" placeholder="Tìm mã hoặc tên hàng" value="${esc(BC.q)}" aria-label="Tìm mã hoặc tên hàng"><span class="grow"></span>
       <label style="display:inline-flex;gap:6px;align-items:center"><input type="checkbox" id="bcVal" ${BC.val ? "checked" : ""}> Hiện giá trị</label>
       ${bcFiltered() ? '<button type="button" class="btn ghost sm" id="bcClear">Xoá lọc cột</button>' : ""}<button type="button" class="btn ghost sm" id="bcReset" title="Đưa độ rộng các cột về mặc định">Cột mặc định</button><button type="button" class="btn ghost sm" id="bcExport" ${BC.rows && BC.rows.length ? "" : "disabled"}>Tải Excel</button></div>`;
-    const head = `<div class="bctitle"><h2>Tổng hợp tồn kho ${tip("Đầu kỳ + Nhập kho − Xuất kho = Cuối kỳ. Nhập kho gồm phiếu nhập, chuyển đến, hàng hoàn về, điều chỉnh tăng. Xuất kho gồm hàng gửi đi, chuyển đi, điều chỉnh giảm. Giá trị = số lượng × giá vốn hiện tại của mã (ở Quản trị → Giá vốn).")}</h2><p>Kho: ${esc(whTxt)}, ${perTxt}</p></div>`;
+    const head = `<div class="bctitle"><h2>Tổng hợp tồn kho ${tip("Đầu kỳ + Nhập mua + Nhập hoàn − Xuất kho ± Xử lý chênh lệch = Cuối kỳ. Nhập mua: phiếu nhập và hàng chuyển từ kho khác đến. Nhập hoàn: hàng khách hoàn về kho. Xuất kho: hàng gửi đi (đơn vị vận chuyển) và chuyển sang kho khác. Xử lý chênh lệch: số điều chỉnh khi duyệt kiểm kho (dương = thừa, tăng tồn; âm = thiếu, giảm tồn). Giá trị = số lượng × giá vốn hiện tại của mã (ở Quản trị → Giá vốn).")}</h2><p>Kho: ${esc(whTxt)}, ${perTxt}</p></div>`;
     const notes = BC.notes.map((n) => `<div class="msg muted">${n}</div>`).join("");
     if (BC.err) return `${bar}<div class="card">${head}<div class="msg neg" role="status">${BC.err}</div></div>`;
     if (BC.loading || !BC.rows) return `${bar}<div class="card">${head}<p class="muted" role="status">Đang tính báo cáo… ${esc(BC.prog)}</p><div class="skel" style="height:12px"></div><div class="skel" style="height:12px"></div></div>`;
     const rows = bcView(), v = BC.val, many = BC.wh === "all" && whs.length > 1;
     if (!BC.rows.length) return `${bar}<div class="card">${head}${notes}${Shell.empty("inbox", "Kỳ này chưa có số", "Không có tồn và không có phát sinh trong kỳ đã chọn.", "")}</div>`;
-    const T = rows.reduce((t, r) => { ["open", "nin", "nout", "close"].forEach((k) => { t[k] += r[k]; t[k + "V"] += r.cost == null ? 0 : r[k] * r.cost; }); return t; }, { open: 0, nin: 0, nout: 0, close: 0, openV: 0, ninV: 0, noutV: 0, closeV: 0 });
+    const T = rows.reduce((t, r) => { BCG.forEach(([k]) => { t[k] += r[k]; t[k + "V"] += r.cost == null ? 0 : r[k] * r.cost; }); return t; }, Object.fromEntries(BCG.flatMap(([k]) => [[k, 0], [k + "V", 0]])));
     const noCost = rows.filter((r) => r.cost == null && (r.open || r.close || r.nin || r.nout)).length;
     const qn = (x) => x ? `<span class="${x < 0 ? "neg" : ""}">${x < 0 ? "−" : ""}${Q(Math.abs(x))}</span>` : '<span class="z">–</span>';
     const vn = (x, c) => c == null ? '<span class="muted">–</span>' : x ? `<span class="${x < 0 ? "neg" : ""}">${M(x * c)}</span>` : '<span class="z">–</span>';
     const pair = (x, c) => `<td>${qn(x)}</td>${v ? `<td>${vn(x, c)}</td>` : ""}`;
-    const grp = [["open", "Đầu kỳ"], ["nin", "Nhập kho"], ["nout", "Xuất kho"], ["close", "Cuối kỳ"]];
+    const grp = BCG;
     const colKeys = ["code", "name"].concat(...grp.map(([k]) => v ? [k, k + "V"] : [k])), tw = colKeys.reduce((t, k) => t + BC.w[k], 0);
     const rz = (k, label) => `<span class="colrz" role="separator" aria-orientation="vertical" tabindex="0" data-rz="${k}" aria-label="Đổi độ rộng cột ${label}: kéo, hoặc dùng phím mũi tên trái / phải" title="Kéo để đổi độ rộng cột"></span>`;
     const fsel = (k, label) => `<select id="bcf_${k}" data-bcf="${k}" aria-label="Lọc ${label}">${[["", "Tất cả"], ["nz", "Khác 0"], ["pos", "Lớn hơn 0"], ["neg", "Âm"], ["zero", "Bằng 0"]].map(([c, l]) => `<option value="${c}" ${BC.f[k] === c ? "selected" : ""}>${l}</option>`).join("")}</select>`;
@@ -300,22 +304,21 @@
     const colgroup = `<colgroup>${colKeys.map((k) => `<col data-col="${k}" style="width:${BC.w[k]}px">`).join("")}</colgroup>`;
     const thead = (v ? `<tr><th class="l" rowspan="2">Mã hàng${fb("code", "mã hàng")}${rz("code", "Mã hàng")}</th><th class="l" rowspan="2">Tên hàng${fb("name", "tên hàng")}${rz("name", "Tên hàng")}</th>${grp.map(([, g]) => `<th colspan="2" style="text-align:center">${g}</th>`).join("")}</tr><tr>${grp.map(([k, g]) => `<th>Số lượng${fb(k, "số lượng " + g.toLowerCase())}${rz(k, g + " số lượng")}</th><th>Giá trị${rz(k + "V", g + " giá trị")}</th>`).join("")}</tr>`
       : `<tr><th class="l">Mã hàng${fb("code", "mã hàng")}${rz("code", "Mã hàng")}</th><th class="l">Tên hàng${fb("name", "tên hàng")}${rz("name", "Tên hàng")}</th>${grp.map(([k, g]) => `<th>${g}${fb(k, g.toLowerCase())}${rz(k, g)}</th>`).join("")}</tr>`) + frow;
-    const LIM = 300, body = rows.slice(0, LIM).map((r) => `<tr><td class="l"><b>${esc(r.code)}</b>${many ? `<div class="sub2">${esc(whName(r.wh))}</div>` : ""}</td><td class="l" style="white-space:normal">${esc(r.name)}</td>${pair(r.open, r.cost)}${pair(r.nin, r.cost)}${pair(r.nout, r.cost)}${pair(r.close, r.cost)}</tr>`).join("");
+    const LIM = 300, body = rows.slice(0, LIM).map((r) => `<tr><td class="l"><b>${esc(r.code)}</b>${many ? `<div class="sub2">${esc(whName(r.wh))}</div>` : ""}</td><td class="l" style="white-space:normal">${esc(r.name)}</td>${grp.map(([k]) => pair(r[k], r.cost)).join("")}</tr>`).join("");
     const tp = (k) => `<td><b>${Q(T[k])}</b></td>${v ? `<td><b>${M(T[k + "V"])}</b></td>` : ""}`;
-    const foot = `<tr><td class="l" colspan="2"><b>Tổng cộng</b> <span class="muted">${N(rows.length)} dòng</span></td>${tp("open")}${tp("nin")}${tp("nout")}${tp("close")}</tr>`;
+    const foot = `<tr><td class="l" colspan="2"><b>Tổng cộng</b> <span class="muted">${N(rows.length)} dòng</span></td>${grp.map(([k]) => tp(k)).join("")}</tr>`;
     // Lưu ý về số liệu gom vào một dòng, bấm mới mở: không chiếm chỗ của bảng.
     const nNote = BC.notes.length + (noCost && v ? 1 : 0);
     const noteBox = nNote ? `<details class="rznote"><summary>${N(nNote)} lưu ý về số liệu${noCost && v ? ` · ${N(noCost)} mã chưa có giá vốn` : ""}</summary>${noCost && v ? `<div class="msg warn">${N(noCost)} mã chưa có giá vốn nên chưa tính được giá trị (cột giá trị để “–”). Bổ sung ở Quản trị → Giá vốn.</div>` : ""}${notes}</details>` : "";
     return `${bar}<div class="card">${head}${noteBox}
-      <div class="tw rzbox"><table class="rztab" id="tBc" style="width:${tw}px">${colgroup}<thead>${thead}</thead><tbody>${body || `<tr><td class="l muted" colspan="${v ? 10 : 6}">${bcMissHint()}</td></tr>`}</tbody><tfoot>${foot}</tfoot></table></div>
+      <div class="tw rzbox"><table class="rztab" id="tBc" style="width:${tw}px">${colgroup}<thead>${thead}</thead><tbody>${body || `<tr><td class="l muted" colspan="${2 + grp.length * (v ? 2 : 1)}">${bcMissHint()}</td></tr>`}</tbody><tfoot>${foot}</tfoot></table></div>
       ${rows.length > LIM ? `<p class="hint keep" style="margin-top:10px">Hiện ${N(LIM)} / ${N(rows.length)} dòng (tổng cộng tính đủ mọi dòng). Tìm theo mã / tên, hoặc tải Excel để xem đủ.</p>` : ""}</div>`;
   }
   function exportBc() {
     if (typeof XLSX === "undefined") { Shell.toast("Không tải được thư viện Excel. Tải lại trang rồi thử lại.", { err: 1 }); return; }
     const rows = bcView(); if (!rows.length) return; const [from, to] = bcRange(), val = (x, c) => c == null ? "" : Math.round(x * c);
     const data = rows.map((r) => ({ "Tên kho": whName(r.wh), "Mã hàng": r.code, "Tên hàng": r.name, "Giá vốn": r.cost == null ? "" : r.cost,
-      "Đầu kỳ - Số lượng": r.open, "Đầu kỳ - Giá trị": val(r.open, r.cost), "Nhập kho - Số lượng": r.nin, "Nhập kho - Giá trị": val(r.nin, r.cost),
-      "Xuất kho - Số lượng": r.nout, "Xuất kho - Giá trị": val(r.nout, r.cost), "Cuối kỳ - Số lượng": r.close, "Cuối kỳ - Giá trị": val(r.close, r.cost),
+      ...Object.fromEntries(BCG.flatMap(([k, g]) => [[`${g} - Số lượng`, r[k]], [`${g} - Giá trị`, val(r[k], r.cost)]])),
       "Nhập: phiếu nhập": r.per.nhap, "Nhập: chuyển đến": r.per.chuyen_den, "Nhập: hoàn về": r.per.hoan, "Nhập: điều chỉnh tăng": r.per.dc_cong,
       "Xuất: gửi đi": r.per.ban, "Xuất: chuyển đi": r.per.chuyen_di, "Xuất: điều chỉnh giảm": r.per.dc_tru }));
     const ws = XLSX.utils.json_to_sheet(data); ws["!cols"] = Object.keys(data[0]).map((k) => ({ wch: k === "Tên hàng" ? 40 : k === "Mã hàng" || k === "Tên kho" ? 24 : 18 }));
