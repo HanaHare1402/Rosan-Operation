@@ -72,8 +72,8 @@
 
   // ---------- trạng thái ----------
   let CURS = [], DAILY = [], CLOSE = [], dbErr = "", loading = true, loadedAt = null;
-  const TABS = () => [["th", "Tỷ giá tháng"], ["bd", "Biểu đồ"], ...(CAN_EDIT ? [["lt", "Loại tiền"]] : [])];
-  let tab = location.hash.slice(1) || "th";
+  const TABS = () => [["bd", "Biểu đồ"], ["th", "Tỷ giá tháng"], ...(CAN_EDIT ? [["lt", "Loại tiền"]] : [])];
+  let tab = location.hash.slice(1) || "bd";
   let MON = store.get("fx_month", curMonth);
   let RANGE = store.get("fx_range", "90");    // khoảng thời gian của tab Biểu đồ (số ngày)
   let CHARTS = [];                            // biểu đồ đang hiện, vẽ lại khi đổi kích thước
@@ -101,7 +101,7 @@
       dbErr = ""; loadedAt = new Date();
     } catch (e) { dbErr = isMissing(e) ? "sql" : (e.message || String(e)); }
     loading = false;
-    if (!TABS().some(([x]) => x === tab)) tab = "th";
+    if (!TABS().some(([x]) => x === tab)) tab = "bd";
     paint();
   }
 
