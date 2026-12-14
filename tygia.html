@@ -10,7 +10,7 @@
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Be+Vietnam+Pro:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap">
 <link rel="icon" type="image/png" href="img/favicon.png">
-<link rel="stylesheet" href="css/app.css?v=20261215a">
+<link rel="stylesheet" href="css/app.css?v=20261215b">
 </head>
 <body>
 <div class="app">
@@ -72,9 +72,11 @@
 
   // ---------- trạng thái ----------
   let CURS = [], DAILY = [], CLOSE = [], dbErr = "", loading = true, loadedAt = null;
-  const TABS = () => [["th", "Tỷ giá tháng"], ...(CAN_EDIT ? [["lt", "Loại tiền"]] : [])];
+  const TABS = () => [["th", "Tỷ giá tháng"], ["bd", "Biểu đồ"], ...(CAN_EDIT ? [["lt", "Loại tiền"]] : [])];
   let tab = location.hash.slice(1) || "th";
   let MON = store.get("fx_month", curMonth);
+  let RANGE = store.get("fx_range", "90");    // khoảng thời gian của tab Biểu đồ (số ngày)
+  let CHARTS = [];                            // biểu đồ đang hiện, vẽ lại khi đổi kích thước
   let ENTRY = null;                           // ngày đang nhập trong ô "Nhập tỷ giá"
   const active = () => CURS.filter((c) => c.active);
   // Loại tiền Vietcombank có niêm yết, được lấy tự động 9:00 sáng mỗi ngày (tỷ giá Bán). Peso không có trên Vietcombank.
@@ -120,13 +122,15 @@
   function paint() {
     const ms = months();
     if (!ms.includes(MON)) MON = curMonth;
-    $("#bar").innerHTML = dbErr || loading ? "" : `<div class="stkbar"><label class="sr-only" for="fxMon">Tháng</label>
+    $("#bar").innerHTML = dbErr || loading || tab === "bd" ? "" : `<div class="stkbar"><label class="sr-only" for="fxMon">Tháng</label>
       <select id="fxMon">${ms.slice().reverse().map((m) => `<option value="${m}" ${m === MON ? "selected" : ""}>Tháng ${mLabel(m)}${m === curMonth ? " (tháng này)" : ""}</option>`).join("")}</select>
       ${MON === curMonth ? `<span class="muted">Tạm tính đến ${fmtD(today)}</span>` : ""}</div>`;
     $("#tabs").innerHTML = dbErr || loading || TABS().length < 2 ? "" : TABS().map(([k, l]) => `<button type="button" role="tab" data-tab="${k}" class="${tab === k ? "on" : ""}" aria-selected="${tab === k}">${l}</button>`).join("");
     $("#fresh").innerHTML = loading ? '<span class="muted">Đang tải…</span>' : loadedAt ? `<span class="muted">Cập nhật ${pad(loadedAt.getHours())}:${pad(loadedAt.getMinutes())}</span><button type="button" class="ibtn sm" id="reload" aria-label="Tải lại" title="Tải lại">${Shell.icon("refresh")}</button>` : "";
     const keep = document.activeElement && document.activeElement.id;
+    CHARTS = [];
     $("#view").innerHTML = view();
+    drawCharts();
     if (keep && keep.startsWith("fxIn") && $("#" + keep)) $("#" + keep).focus();
   }
   function view() {
@@ -135,8 +139,102 @@
     if (dbErr) return `<div class="card">${Shell.empty("alert", "Chưa tải được tỷ giá", esc(dbErr), '<button type="button" class="btn ghost sm" id="reload2">Thử lại</button>')}</div>`;
     if (tab === "lt" && CAN_EDIT) return vCurs();
     if (!active().length) return `<div class="card">${Shell.empty("inbox", "Chưa có loại tiền nào đang theo dõi", CAN_EDIT ? "Vào tab Loại tiền để thêm hoặc bật loại tiền cần theo dõi." : "Kế toán chưa khai báo loại tiền.", CAN_EDIT ? '<button type="button" class="btn sm" data-tab="lt">Mở tab Loại tiền</button>' : "")}</div>`;
-    return vMonth();
+    return tab === "bd" ? vChart() : vMonth();
   }
+
+  // ---------- biểu đồ ----------
+  // Màu cố định theo loại tiền (đã kiểm tra phân biệt được với người mù màu, sáng và tối); loại tiền thứ 5 trở đi dùng màu xám.
+  const colOf = (code) => { const i = active().findIndex((c) => c.code === code); return i >= 0 && i < 4 ? `var(--fx${i + 1})` : "var(--muted)"; };
+  const RANGES = [["30", "30 ngày"], ["90", "3 tháng"], ["180", "6 tháng"], ["365", "12 tháng"]];
+  const pctT = (v) => v == null ? "–" : (v > 0 ? "+" : v < 0 ? "−" : "") + (Math.abs(v) * 100).toFixed(1).replace(".", ",") + "%";
+  function niceTicks(lo, hi, n) {
+    if (hi - lo < 1e-9) { const p = Math.abs(hi) * .01 || 1; lo -= p; hi += p; }
+    const raw = (hi - lo) / n, mag = Math.pow(10, Math.floor(Math.log10(raw))), st = [1, 2, 2.5, 5, 10].map((k) => k * mag).find((k) => k >= raw) || 10 * mag;
+    const a = Math.floor(lo / st) * st, b = Math.ceil(hi / st) * st, out = [];
+    for (let v = a; v <= b + st / 2; v += st) out.push(+v.toFixed(10));
+    return out;
+  }
+  function vChart() {
+    // Bắt đầu từ ngày đầu kỳ, hoặc ngày đầu tiên có tỷ giá nếu muộn hơn (không vẽ khoảng trống dài phía trước).
+    const cs = active(), codes = cs.map((c) => c.code), first = DAILY.filter((x) => codes.includes(x.currency)).reduce((m, x) => !m || x.day < m ? x.day : m, null);
+    let start = dayAdd(today, -(+RANGE - 1)); if (first && first > start) start = first;
+    const days = []; for (let d = start; d <= today; d = dayAdd(d, 1)) days.push(d);
+    const seg = `<div class="stkbar"><div class="seg" role="group" aria-label="Khoảng thời gian">${RANGES.map(([k, l]) => `<button type="button" data-range="${k}" class="${RANGE === k ? "on" : ""}" aria-pressed="${RANGE === k}">${l}</button>`).join("")}</div>
+      <span class="muted">${fmtD(days[0])} – ${fmtD(today)}</span></div>`;
+    const ser = cs.map((c) => { const vals = days.map((d) => rateOf(d, c.code)), nn = vals.filter((v) => v != null);
+      const first = nn[0], lastI = vals.map((v, i) => v == null ? -1 : i).filter((i) => i >= 0).pop();
+      return { c, vals, nn, first, last: lastI == null ? null : vals[lastI], lastDay: lastI == null ? null : days[lastI], min: nn.length ? Math.min(...nn) : null, max: nn.length ? Math.max(...nn) : null, avg: nn.length ? nn.reduce((a, b) => a + b, 0) / nn.length : null }; });
+    const withData = ser.filter((x) => x.nn.length >= 2);
+    if (!withData.length) return seg + `<div class="card">${Shell.empty("chart", "Chưa đủ tỷ giá để vẽ biểu đồ", `Cần ít nhất 2 ngày có tỷ giá trong khoảng ${RANGES.find((r) => r[0] === RANGE)[1]} gần nhất.${CAN_EDIT ? " Nhập tỷ giá ở tab Tỷ giá tháng, hoặc lấy tỷ giá bán Vietcombank (menu ⋯ ở bảng tỷ giá từng ngày)." : ""}`, CAN_EDIT ? '<button type="button" class="btn sm" data-tab="th">Mở tab Tỷ giá tháng</button>' : "")}</div>`;
+    // 1. So sánh biến động: % thay đổi so với ngày đầu kỳ, một trục chung.
+    const idx = withData.map((x) => ({ name: x.c.code, color: colOf(x.c.code), vals: x.vals.map((v) => v == null ? null : v / x.first - 1), raw: x.vals }));
+    CHARTS.push({ id: "fxCmp", days, series: idx, fmt: pctT, zero: true, tip: (i) => idx.map((s) => [s.name, s.color, s.raw[i] == null ? "chưa có số" : `${R(s.raw[i])} · ${pctT(s.vals[i])}`]) });
+    const cmp = `<div class="card"><div class="cardhead"><div><h2>So sánh biến động ${tip("Mỗi đường là % tỷ giá thay đổi so với ngày đầu tiên có số trong khoảng đang xem. Dùng chung một thang % để so loại tiền nào tăng / giảm mạnh hơn, dù giá trị VNĐ khác nhau rất xa.")}</h2>
+        <p class="hint keep">% thay đổi so với ngày đầu kỳ · rê chuột hoặc chạm vào biểu đồ để xem từng ngày</p></div></div>
+      <div class="fxlegend">${idx.map((s) => `<span><i style="background:${s.color}"></i>${esc(s.name)}</span>`).join("")}</div>
+      <div class="fxchart" id="fxCmp" tabindex="0" role="img" aria-label="Biểu đồ % biến động tỷ giá ${idx.map((s) => s.name).join(", ")} từ ${fmtD(days[0])} đến ${fmtD(today)}. Dùng phím mũi tên trái / phải để xem từng ngày."></div></div>`;
+    // 2. Từng loại tiền: tỷ giá VNĐ từng ngày + đường tỷ giá áp dụng tháng (bình quân).
+    const cards = withData.map((x) => {
+      const code = x.c.code, d = x.last - x.first, avgM = days.map((dd) => { const m = dd.slice(0, 8) + "01", r = monthRate(m, code); return r.rate; });
+      CHARTS.push({ id: "fxC" + code, days, series: [{ name: code, color: colOf(code), vals: x.vals }], ref: { name: "Tỷ giá áp dụng tháng", vals: avgM }, fmt: R,
+        tip: (i) => [[code, colOf(code), x.vals[i] == null ? "chưa có số" : R(x.vals[i]) + " VNĐ"], ["Áp dụng tháng", "dash", avgM[i] == null ? "–" : R(avgM[i])]] });
+      const dl = Math.abs(d) < .005 ? `<span class="delta flat">= đầu kỳ</span>` : `<span class="delta flat"><span>${d > 0 ? "▲ tăng" : "▼ giảm"} ${R(Math.abs(d))} (${pctT(d / x.first).replace(/^[+−]/, "")})</span> <span class="muted">so với đầu kỳ</span></span>`;
+      return `<div class="card fxcard"><div class="fxhead"><div><div class="fxname"><i style="background:${colOf(code)}"></i>${esc(code)} · ${esc(x.c.name)}</div>
+          <div class="fxbig">${R(x.last)} <span class="fxu">VNĐ</span></div><div class="sub2">${x.lastDay === today ? "Hôm nay" : "Ngày " + fmtD(x.lastDay)} · ${dl}</div></div>
+          <dl class="fxstats"><div><dt>Thấp nhất</dt><dd>${R(x.min)}</dd></div><div><dt>Cao nhất</dt><dd>${R(x.max)}</dd></div><div><dt>Bình quân kỳ</dt><dd>${R(x.avg)}</dd></div></dl></div>
+        <div class="fxchart sm" id="fxC${code}" tabindex="0" role="img" aria-label="Biểu đồ tỷ giá ${esc(code)} từng ngày từ ${fmtD(days[0])} đến ${fmtD(today)}, thấp nhất ${R(x.min)}, cao nhất ${R(x.max)}. Dùng phím mũi tên để xem từng ngày."></div>
+        <div class="fxkey"><span><i class="ln" style="background:${colOf(code)}"></i>Tỷ giá từng ngày</span><span><i class="dash"></i>Tỷ giá áp dụng tháng</span></div></div>`; }).join("");
+    const none = ser.filter((x) => x.nn.length < 2).map((x) => x.c.code);
+    return seg + cmp + `<div class="grid2 even fxgrid">${cards}</div>` + (none.length ? `<p class="hint keep">${none.join(", ")}: chưa đủ số trong khoảng này để vẽ.</p>` : "");
+  }
+  function drawCharts() { for (const ch of CHARTS) drawLine(ch); }
+  function drawLine(ch) {
+    const box = document.getElementById(ch.id); if (!box) return;
+    const W = Math.max(260, box.clientWidth), small = box.classList.contains("sm"), H = small ? (W < 420 ? 170 : 190) : (W < 520 ? 220 : 280), n = ch.days.length;
+    const all = [...ch.series.flatMap((s) => s.vals), ...(ch.ref ? ch.ref.vals : []), ...(ch.zero ? [0] : [])].filter((v) => v != null);
+    const ticks = niceTicks(Math.min(...all), Math.max(...all), small ? 3 : 4), lo = ticks[0], hi = ticks[ticks.length - 1];
+    const tw = Math.max(...ticks.map((t) => ch.fmt(t).length)) * 6.6 + 10;
+    const endW = ch.series.length > 1 ? 74 : 12, L = Math.max(36, tw), R0 = endW, T = 10, B = 26, iw = W - L - R0, ih = H - T - B;
+    const x = (i) => L + (n === 1 ? iw / 2 : i * iw / (n - 1)), y = (v) => T + ih - (v - lo) / (hi - lo) * ih;
+    let g = "";
+    for (const t of ticks) g += `<line x1="${L}" x2="${W - R0}" y1="${y(t).toFixed(1)}" y2="${y(t).toFixed(1)}" stroke="var(--line)" ${ch.zero && Math.abs(t) < 1e-9 ? 'stroke-width="1.5" stroke="var(--line-2)"' : 'stroke-dasharray="2 4"'}/><text x="${L - 8}" y="${(y(t) + 4).toFixed(1)}" text-anchor="end" class="fxax">${esc(ch.fmt(t))}</text>`;
+    const labN = Math.max(2, Math.min(6, Math.floor(iw / 78))), step = Math.max(1, Math.round((n - 1) / (labN - 1)));
+    for (let i = 0; i < n; i += step) if (n - 1 - i >= step / 2 || i === 0) g += `<text x="${x(i).toFixed(1)}" y="${H - 7}" text-anchor="${i === 0 ? "start" : "middle"}" class="fxax">${fmtD(ch.days[i]).slice(0, 5)}</text>`;
+    g += `<text x="${x(n - 1).toFixed(1)}" y="${H - 7}" text-anchor="end" class="fxax">${fmtD(ch.days[n - 1]).slice(0, 5)}</text>`;
+    // Ngày chưa nhập (thứ 7, chủ nhật…) không làm đứt đường: nối thẳng hai ngày có số.
+    const path = (vals) => { let d = ""; vals.forEach((v, i) => { if (v == null) return; d += `${d ? "L" : "M"}${x(i).toFixed(1)} ${y(v).toFixed(1)}`; }); return d; };
+    if (ch.ref) g += `<path d="${path(ch.ref.vals)}" fill="none" stroke="var(--muted)" stroke-width="1.5" stroke-dasharray="5 4"/>`;
+    const ends = [];
+    for (const s of ch.series) {
+      g += `<path d="${path(s.vals)}" fill="none" stroke="${s.color}" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>`;
+      const li = s.vals.map((v, i) => v == null ? -1 : i).filter((i) => i >= 0).pop();
+      if (li != null) { g += `<circle cx="${x(li).toFixed(1)}" cy="${y(s.vals[li]).toFixed(1)}" r="4" fill="${s.color}" stroke="var(--panel)" stroke-width="2"/>`; ends.push({ s, yy: y(s.vals[li]), v: s.vals[li] }); }
+    }
+    if (ch.series.length > 1) {   // nhãn cuối đường: tên + số, đẩy cách nhau ≥ 15px
+      ends.sort((a, b) => a.yy - b.yy); for (let i = 1; i < ends.length; i++) if (ends[i].yy - ends[i - 1].yy < 15) ends[i].yy = ends[i - 1].yy + 15;
+      const over = ends.length ? ends[ends.length - 1].yy - (T + ih) : 0; if (over > 0) ends.forEach((e) => e.yy -= over);
+      for (const e of ends) g += `<text x="${W - R0 + 8}" y="${(e.yy + 4).toFixed(1)}" class="fxend"><tspan fill="${e.s.color}">■</tspan> ${esc(e.s.name)} ${esc(ch.fmt(e.v))}</text>`;
+    }
+    g += `<line class="fxcross" x1="0" x2="0" y1="${T}" y2="${T + ih}" stroke="var(--muted)" visibility="hidden"/><g class="fxdots"></g><rect class="fxhit" x="${L}" y="${T}" width="${iw}" height="${ih}" fill="transparent"/>`;
+    box.innerHTML = `<svg width="${W}" height="${H}" viewBox="0 0 ${W} ${H}" aria-hidden="true">${g}</svg><div class="fxtip" hidden></div>`;
+    const svg = box.querySelector("svg"), cross = svg.querySelector(".fxcross"), dots = svg.querySelector(".fxdots"), tipEl = box.querySelector(".fxtip");
+    let cur = -1;
+    const show = (i) => {
+      cur = Math.max(0, Math.min(n - 1, i)); const xx = x(cur);
+      cross.setAttribute("x1", xx); cross.setAttribute("x2", xx); cross.setAttribute("visibility", "visible");
+      dots.innerHTML = ch.series.map((s) => s.vals[cur] == null ? "" : `<circle cx="${xx}" cy="${y(s.vals[cur])}" r="4.5" fill="${s.color}" stroke="var(--panel)" stroke-width="2"/>`).join("");
+      tipEl.innerHTML = `<b class="fxtd">${WD[wd(ch.days[cur])]}, ${fmtD(ch.days[cur])}</b>` + ch.tip(cur).map(([nm, c, v]) => `<div>${c === "dash" ? '<i class="dash"></i>' : `<i style="background:${c}"></i>`}<span>${esc(nm)}</span><b>${esc(v)}</b></div>`).join("");
+      tipEl.hidden = false;
+      const tw2 = tipEl.offsetWidth, left = xx + 14 + tw2 > W ? xx - 14 - tw2 : xx + 14; tipEl.style.left = Math.max(0, left) + "px"; tipEl.style.top = T + "px";
+    };
+    const hide = () => { cross.setAttribute("visibility", "hidden"); dots.innerHTML = ""; tipEl.hidden = true; };
+    const hit = svg.querySelector(".fxhit");
+    const at = (e) => { const r = svg.getBoundingClientRect(); return Math.round((e.clientX - r.left - L) / (iw / Math.max(1, n - 1))); };
+    hit.addEventListener("pointermove", (e) => show(at(e))); hit.addEventListener("pointerdown", (e) => show(at(e))); hit.addEventListener("pointerleave", hide);
+    box.onkeydown = (e) => { if (e.key === "ArrowLeft" || e.key === "ArrowRight") { e.preventDefault(); show((cur < 0 ? n - 1 : cur) + (e.key === "ArrowLeft" ? -1 : 1)); } else if (e.key === "Escape") hide(); };
+    box.onblur = hide;
+  }
+  let rzT; window.addEventListener("resize", () => { clearTimeout(rzT); rzT = setTimeout(drawCharts, 150); });
 
   function vMonth() {
     const m = MON, cs = active(), pm = mAdd(m, -1), ended = mEnd(m) < today;
@@ -160,7 +258,7 @@
         <div class="fxform">
           <label>Ngày<input type="date" id="fxDay" value="${dflt}" min="${m}" max="${lastDay(m)}"></label>
           ${cs.map((c) => { const v = rateOf(dflt, c.code), pv = prevRate(dflt, c.code), lk = closed(m, c.code);
-            return `<label title="${esc(c.name)}">1 ${esc(c.code)} = ? VNĐ<input type="text" inputmode="decimal" id="fxIn${c.code}" data-cur="${c.code}" value="${v == null ? "" : esc(R(v))}" placeholder="${pv == null ? "VD 403,25" : "Hôm trước " + esc(R(pv))}" autocomplete="off" ${lk ? 'disabled title="Tháng đã chốt"' : ""}></label>`; }).join("")}
+            return `<label title="${esc(c.name)}">1 ${esc(c.code)} = ? VNĐ<input type="text" inputmode="decimal" id="fxIn${c.code}" data-cur="${c.code}" value="${v == null ? "" : esc(R(v))}" placeholder="${pv == null ? "VD " + ({ PHP: "403,25", USD: "26.350", CNY: "3.690", THB: "826" }[c.code] || "1.000") : "Hôm trước " + esc(R(pv))}" autocomplete="off" ${lk ? 'disabled title="Tháng đã chốt"' : ""}></label>`; }).join("")}
           <div class="fxbtn"><button type="button" class="btn" id="fxSave">Lưu tỷ giá ${fmtD(dflt).slice(0, 5)}</button></div>
         </div>
         ${miss.length ? `<p class="hint keep" style="margin:10px 0 0">Còn <b>${N(miss.length)} ngày</b> chưa nhập đủ: ${miss.slice(-8).map((d) => `<button type="button" class="lnk" data-day="${d}">${fmtD(d).slice(0, 5)}</button>`).join(", ")}${miss.length > 8 ? " …" : ""}</p>` : `<p class="hint keep" style="margin:10px 0 0"><span class="pos">✓</span> Đã nhập đủ tỷ giá đến ${fmtD(lastDay(m))}.</p>`}
@@ -171,10 +269,9 @@
     const canClose = CAN_EDIT && cs.some((c) => !closed(m, c.code) && RT[c.code].full);
     const anyClosed = cs.some((c) => closed(m, c.code));
     const head = `<div class="cardhead"><div><h2>Tỷ giá từng ngày · tháng ${mLabel(m)}</h2><p class="hint">Ngày mới nhất ở trên. Dòng cuối là tổng, số ngày và tỷ giá bình quân tháng.</p></div>
-      <div class="fxact">${canClose ? `<button type="button" class="btn sm" id="fxClose">${Shell.icon("lock")} Chốt tỷ giá tháng ${mLabel(m)}</button>` : CAN_EDIT && ended && !cs.every((c) => closed(m, c.code)) ? `<span class="pill p-warn">Nhập đủ ngày để chốt</span>` : ""}
+      <div class="fxact">${CAN_EDIT && cs.some((c) => VCB.includes(c.code) && !closed(m, c.code)) ? `<button type="button" class="btn ghost sm" id="fxVcb" title="Lấy tỷ giá bán Vietcombank cả tháng ${mLabel(m)} cho ${cs.filter((c) => VCB.includes(c.code)).map((c) => c.code).join(", ")}">${Shell.icon("refresh")} Lấy tỷ giá Vietcombank</button>` : ""}${canClose ? `<button type="button" class="btn sm" id="fxClose">${Shell.icon("lock")} Chốt tỷ giá tháng ${mLabel(m)}</button>` : CAN_EDIT && ended && !cs.every((c) => closed(m, c.code)) ? `<span class="pill p-warn">Nhập đủ ngày để chốt</span>` : ""}
         <details class="more"><summary aria-label="Thao tác khác" title="Thao tác khác">⋯</summary><div class="menu">
           ${CAN_EDIT && days.some((d) => cs.some((c) => rateOf(d, c.code) == null && !closed(m, c.code))) ? '<button type="button" id="fxFill">Điền ngày còn trống bằng tỷ giá ngày liền trước</button>' : ""}
-          ${CAN_EDIT && cs.some((c) => VCB.includes(c.code) && !closed(m, c.code)) ? `<button type="button" id="fxVcb">Lấy tỷ giá bán Vietcombank tháng ${mLabel(m)} (${cs.filter((c) => VCB.includes(c.code)).map((c) => c.code).join(", ")})</button>` : ""}
           ${CAN_EDIT && anyClosed ? '<button type="button" id="fxOpen">Mở chốt tháng này (để sửa tỷ giá ngày)</button>' : ""}
           <button type="button" id="fxXlsx">Tải Excel tháng ${mLabel(m)}</button></div></details></div></div>`;
     const rows = days.slice().reverse().map((d) => { const w = wd(d), last = DAILY.filter((x) => x.day === d).sort((a, b) => String(b.updated_at).localeCompare(String(a.updated_at)))[0];
@@ -304,6 +401,7 @@
   document.addEventListener("click", async (e) => {
     const b = e.target.closest("button,[data-tab]"); if (!b) return;
     if (b.closest(".more")) { const d = b.closest("details"); if (d && b.tagName === "BUTTON") d.open = false; }
+    if (b.dataset.range) { RANGE = b.dataset.range; store.set("fx_range", RANGE); return paint(); }
     if (b.dataset.tab) { tab = b.dataset.tab; history.replaceState(null, "", "#" + tab); return paint(); }
     if (b.id === "reload" || b.id === "reload2") return load();
     if (b.dataset.mon) { MON = b.dataset.mon; store.set("fx_month", MON); ENTRY = null; paint(); return window.scrollTo({ top: 0, behavior: "smooth" }); }

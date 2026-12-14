@@ -1488,3 +1488,33 @@ table.fxtab tfoot td{border-top:1px solid var(--line-2);font-variant-numeric:tab
 table.fxtab tfoot tr:first-child td{border-top:2px solid var(--line-2)}
 table.fxtab tr.fxavg td{background:var(--accent-soft);color:var(--ink)}
 table tr.sel td{background:var(--accent-soft)}
+/* Tỷ giá: biểu đồ. Màu loại tiền 1–4 (đã kiểm tra mù màu; sáng / tối chọn riêng) */
+:root{--fx1:#257de0;--fx2:#f47230;--fx3:#00b894;--fx4:#f2a600}
+@media (prefers-color-scheme: dark){:root:not([data-theme="light"]){--fx1:#338ced;--fx2:#e76624;--fx3:#00a888;--fx4:#d28e05}}
+:root[data-theme="dark"]{--fx1:#338ced;--fx2:#e76624;--fx3:#00a888;--fx4:#d28e05}
+.fxchart{position:relative;width:100%;margin-top:6px;outline:none;border-radius:8px}
+.fxchart:focus-visible{box-shadow:0 0 0 2px var(--accent)}
+.fxchart svg{display:block;overflow:visible}
+.fxchart .fxax{font:500 11px var(--font);fill:var(--muted);font-variant-numeric:tabular-nums}
+.fxchart .fxend{font:600 11.5px var(--font);fill:var(--ink);font-variant-numeric:tabular-nums}
+.fxchart .fxhit{cursor:crosshair}
+.fxtip{position:absolute;z-index:5;pointer-events:none;background:var(--panel);border:1px solid var(--line-2);border-radius:10px;box-shadow:var(--shadow-2);padding:8px 11px;font-size:12px;min-width:170px}
+.fxtip .fxtd{display:block;color:var(--ink);margin-bottom:2px}
+.fxtip div{display:grid;grid-template-columns:14px 1fr auto;gap:8px;align-items:center;margin-top:4px;color:var(--muted)}
+.fxtip div b{color:var(--ink);font-variant-numeric:tabular-nums}
+.fxtip i,.fxlegend i,.fxname i,.fxkey i{width:10px;height:10px;border-radius:2px;display:inline-block}
+.fxtip i.dash,.fxkey i.dash{height:0;border-top:2px dashed var(--muted);border-radius:0;width:14px}
+.fxkey i.ln{height:2px;width:14px;border-radius:1px}
+.fxlegend,.fxkey{display:flex;flex-wrap:wrap;gap:6px 16px;font-size:12px;color:var(--muted);margin-top:4px}
+.fxlegend span,.fxkey span{display:inline-flex;align-items:center;gap:6px}
+.fxlegend span{color:var(--ink);font-weight:600}
+.fxhead{display:flex;flex-direction:column;gap:10px}
+.fxname{display:flex;align-items:center;gap:7px;font-size:12px;font-weight:650;color:var(--muted);text-transform:uppercase;letter-spacing:.03em}
+.fxbig{font-size:24px;font-weight:700;color:var(--ink);font-variant-numeric:tabular-nums;margin-top:4px}
+.fxbig .fxu{font-size:13px;font-weight:500;color:var(--muted)}
+.fxstats{display:flex;gap:24px;margin:0;flex-wrap:wrap}
+.fxstats div{text-align:left}
+.fxstats dt{font-size:11.5px;color:var(--muted)}
+.fxstats dd{margin:2px 0 0;font-weight:650;color:var(--ink);font-variant-numeric:tabular-nums}
+@media (max-width:1100px){.fxgrid.grid2.even{grid-template-columns:minmax(0,1fr)}}
+@media (max-width:520px){.fxstats{justify-content:space-between}}
