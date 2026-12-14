@@ -16,15 +16,15 @@
   };
   // Màn nào của bảng điều hành mỗi vai trò được xem.
   const VIEWS = {
-    admin: ["tongquan", "team", "nhansu", "sanpham", "tonkho", "donhang", "kqkd", "kpi", "chiphi", "canhbao", "caidat", "dongtien"],
+    admin: ["tongquan", "team", "nhansu", "sanpham", "tonkho", "donhang", "kqkd", "kpi", "chiphi", "canhbao", "caidat", "dongtien", "congviec"],
     // Ban lãnh đạo: xem mọi báo cáo và số chi phí, không có màn nhập liệu (chi phí ads, cài đặt). Database cũng không cho ghi.
-    lanh_dao: ["tongquan", "team", "nhansu", "sanpham", "tonkho", "donhang", "kqkd", "kpi", "canhbao", "dongtien"],
-    quan_ly: ["tongquan", "team", "nhansu", "sanpham", "tonkho", "donhang", "kqkd", "kpi", "chiphi", "canhbao", "caidat"],
+    lanh_dao: ["tongquan", "team", "nhansu", "sanpham", "tonkho", "donhang", "kqkd", "kpi", "canhbao", "dongtien", "congviec"],
+    quan_ly: ["tongquan", "team", "nhansu", "sanpham", "tonkho", "donhang", "kqkd", "kpi", "chiphi", "canhbao", "caidat", "congviec"],
     truong_team: ["tongquan", "team", "nhansu", "sanpham", "tonkho", "donhang", "kpi", "chiphi", "canhbao"],
     marketing: ["tongquan", "nhansu", "sanpham", "tonkho", "donhang", "kpi", "chiphi", "canhbao"],
-    ke_toan: ["tongquan", "tonkho", "donhang", "kqkd", "kpi", "chiphi", "canhbao", "caidat", "dongtien"],
-    van_don: ["donhang", "canhbao"],
-    kho: ["sanpham", "tonkho", "donhang", "canhbao"],
+    ke_toan: ["tongquan", "tonkho", "donhang", "kqkd", "kpi", "chiphi", "canhbao", "caidat", "dongtien", "congviec"],
+    van_don: ["donhang", "canhbao", "congviec"],
+    kho: ["sanpham", "tonkho", "donhang", "canhbao", "congviec"],
     sale: ["tongquan", "nhansu", "donhang", "sanpham"],
     // Trưởng team R&D: nghiên cứu sản phẩm, chọn ngách hàng. KPI chỉ xem bản R&D; sửa nhóm sản phẩm ở Quản trị.
     truong_rd: ["sanpham", "kpi", "tonkho", "canhbao"],

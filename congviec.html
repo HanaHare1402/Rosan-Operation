@@ -1,0 +1,519 @@
+<!doctype html>
+<html lang="vi" class="auth-pending">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'unsafe-inline' https://cdnjs.cloudflare.com https://cdn.jsdelivr.net https://challenges.cloudflare.com; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; img-src 'self' data: blob: https://*.supabase.co; connect-src 'self' https://*.supabase.co wss://*.supabase.co; frame-src https://challenges.cloudflare.com">
+<meta name="referrer" content="strict-origin-when-cross-origin">
+<title>Kế hoạch công việc - Rosan</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Be+Vietnam+Pro:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap">
+<link rel="icon" type="image/png" href="img/favicon.png">
+<link rel="stylesheet" href="css/app.css?v=20261214a">
+</head>
+<body>
+<div class="app">
+  <aside></aside>
+  <main>
+    <div class="stickhead"><header class="page-h"><div><h1 id="title">Kế hoạch công việc</h1><p class="sub" id="subtitle">Kế hoạch, báo cáo hằng tuần và điểm KPI từng người theo tháng</p></div>
+      <div class="page-actions"><div class="fresh" id="fresh" role="status"></div></div></header></div>
+    <div id="bar"></div>
+    <div class="tabs" id="tabs" role="tablist" aria-label="Phần của trang Kế hoạch công việc"></div>
+    <div id="view"><div class="card"><div class="skel" style="height:14px"></div><div class="skel" style="height:220px;margin-top:12px"></div></div></div>
+    <datalist id="dlSec"></datalist>
+    <input type="file" id="impFile" accept=".xlsx,.xls" hidden>
+  </main>
+</div>
+<script defer src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
+<script src="config.js?v=20261212c"></script>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.109.0/dist/umd/supabase.js"></script>
+<script src="js/auth.js?v=20261214a"></script>
+<script src="js/shell.js?v=20261214a"></script>
+<script>
+(async function () {
+  const ME = await Auth.requireAuth();
+  if (!ME.role) { location.replace("login"); return; }
+  const sb = Auth.sb;
+  document.documentElement.classList.remove("auth-pending");
+  Shell.render(ME, "congviec");
+  const $ = (s) => document.querySelector(s);
+  if (!(Auth.VIEWS[ME.role] || []).includes("congviec")) {
+    $("#view").innerHTML = `<div class="card">${Shell.empty("lock", "Không có quyền", "Màn Kế hoạch công việc dành cho các phòng vận hành, kế toán và ban lãnh đạo.", '<a class="btn ghost sm" href="./">Về bảng điều hành</a>')}</div>`;
+    return;
+  }
+
+  // ---------- tiện ích ----------
+  const esc = (s) => String(s == null ? "" : s).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
+  const nf = new Intl.NumberFormat("vi-VN");
+  const N = (v) => nf.format(Math.round(v || 0));
+  const P = (v) => v == null ? "–" : (v * 100).toFixed(1).replace(".", ",") + "%";
+  const S = (v) => v == null ? "–" : (v * 100).toFixed(1).replace(".", ",");          // điểm KPI thang 100
+  const pad = (n) => String(n).padStart(2, "0");
+  const isoD = (d) => d.getFullYear() + "-" + pad(d.getMonth() + 1) + "-" + pad(d.getDate());
+  const fmtD = (s) => { if (!s) return "–"; const [y, m, d] = String(s).slice(0, 10).split("-"); return `${d}/${m}/${y}`; };
+  const tip = (t) => `<span class="tip" tabindex="0" role="note" aria-label="${esc(t)}" data-tip="${esc(t)}">?</span>`;
+  const store = { get(k, d) { try { const v = localStorage.getItem("tv_" + k); return v == null ? d : v; } catch (e) { return d; } }, set(k, v) { try { localStorage.setItem("tv_" + k, v); } catch (e) {} } };
+  const today = isoD(new Date()), curMonth = today.slice(0, 7) + "-01";
+  const mEnd = (m) => { const [y, mo] = m.split("-").map(Number); return isoD(new Date(y, mo, 0)); };
+  const mAdd = (m, k) => { const [y, mo] = m.split("-").map(Number); return isoD(new Date(y, mo - 1 + k, 1)); };
+  const mLabel = (m) => m ? `${m.slice(5, 7)}/${m.slice(0, 4)}` : "";
+  const WHO = ME.full_name || ME.email || "";
+
+  const STATUS = { todo: ["Chưa bắt đầu", "p-mute"], doing: ["Đang làm", "p-info"], done: ["Hoàn thành", "p-good"], cancel: ["Huỷ", "p-mute"] };
+  const PRIO = ["Cao", "Trung bình", "Thấp"];
+  const FREQ = ["Hàng ngày", "Hàng tuần", "Hàng tháng", "Hàng quý", "Phát sinh"];
+  const QUAL = { 1: "1 – Kém", 2: "2 – Chưa đạt", 3: "3 – Đạt", 4: "4 – Tốt", 5: "5 – Xuất sắc" };
+  const GRADE = (k) => k == null ? null : k >= .9 ? ["Xuất sắc", "p-good"] : k >= .75 ? ["Tốt", "p-good"] : k >= .6 ? ["Đạt", "p-warn"] : ["Cần cải thiện", "p-bad"];
+
+  // ---------- trạng thái ----------
+  let IS_MGR = false, CAN_READ = false, PEOPLE = [], TASKS = [], CFG = { w_done: 40, w_time: 30, w_qual: 30, p_high: 2, p_mid: 1, p_low: 1 }, ACCS = null;
+  let dbErr = "", loading = true, loadedAt = null, IMP = null, busy = "";
+  const TABS = () => [["tq", "Tổng quan"], ["kh", "Kế hoạch tháng"], ...(IS_MGR ? [["cd", "Nhân sự & cách tính"]] : [])];
+  let tab = location.hash.slice(1) || "tq";
+  let MON = store.get("kpi_month", curMonth);
+  const FL = { who: "", st: "", q: "" };
+  const byId = (id) => PEOPLE.find((p) => p.id === id);
+  const pName = (id) => { const p = byId(id); return p ? p.name : "Chưa giao"; };
+  const myPerson = () => PEOPLE.find((p) => p.user_id === ME.id);
+  const canEdit = (t) => IS_MGR || (!!t && !!myPerson() && t.person_id === myPerson().id);
+
+  // ---------- tải dữ liệu ----------
+  const isMissing = (e) => e && (/does not exist|could not find|schema cache/i.test(e.message || "") || ["42P01", "42883", "PGRST202", "PGRST205"].includes(e.code));
+  async function all(q) { const out = []; for (let i = 0; ; i += 1000) { const { data, error } = await q().range(i, i + 999); if (error) throw error; out.push(...data); if (data.length < 1000) break; } return out; }
+  async function load() {
+    loading = true; paint();
+    try {
+      const [m, r] = await Promise.all([sb.rpc("kpi_is_manager"), sb.rpc("kpi_can_read")]);
+      if (m.error) throw m.error;
+      IS_MGR = !!m.data; CAN_READ = !!(r && r.data) || IS_MGR;
+      const [pp, tt, cf] = await Promise.all([
+        all(() => sb.from("kpi_people").select("*").order("sort").order("name")),
+        all(() => sb.from("kpi_tasks").select("*").order("month").order("sort").order("id")),
+        sb.from("kpi_config").select("*").maybeSingle(),
+      ]);
+      PEOPLE = pp; TASKS = tt; if (cf && cf.data) CFG = cf.data;
+      dbErr = ""; loadedAt = new Date();
+    } catch (e) { dbErr = isMissing(e) ? "sql" : (e.message || String(e)); }
+    loading = false;
+    const ms = months(); if (ms.length && !ms.includes(MON)) MON = ms.includes(curMonth) ? curMonth : ms[ms.length - 1];
+    if (!TABS().some(([k]) => k === tab)) tab = "tq";
+    paint();
+  }
+  const months = () => [...new Set(TASKS.map((t) => t.month))].sort();
+  const monTasks = (m) => TASKS.filter((t) => t.month === m);
+
+  // ---------- tính điểm ----------
+  // Việc "đã đến hạn" = đã xong, hoặc hạn (không có hạn thì cuối tháng) đã qua tính đến hôm nay / cuối tháng. Việc huỷ không tính.
+  // Hoàn thành = việc xong / việc đến hạn; Đúng hạn = việc xong không trễ hạn / việc đến hạn; Chất lượng = điểm 1–5 quản lý chấm ÷ 5.
+  // Mỗi việc nhân hệ số theo mức ưu tiên. Điểm KPI = trung bình có trọng số của 3 phần (phần chưa có số thì bỏ, chia lại trọng số).
+  const PW = (t) => t.priority === "Cao" ? +CFG.p_high || 1 : t.priority === "Thấp" ? +CFG.p_low || 1 : +CFG.p_mid || 1;
+  const asOf = (m) => m === curMonth ? today : mEnd(m) < today ? mEnd(m) : today;
+  const isLate = (t) => t.status !== "done" && t.status !== "cancel" && (t.deadline || mEnd(t.month)) < asOf(t.month);
+  function calc(list, m) {
+    const asof = asOf(m), end = mEnd(m);
+    let n = 0, nd = 0, over = 0, sw = 0, dw = 0, tw = 0, qw = 0, qs = 0, nq = 0;
+    for (const t of list) {
+      if (t.status === "cancel") continue; n++;
+      const w = PW(t), dl = t.deadline || end, done = t.status === "done";
+      if (done) nd++;
+      if (!done && dl >= asof) continue;          // chưa đến hạn
+      sw += w;
+      if (done) { dw += w; if (!t.done_day || t.done_day <= dl) tw += w; if (t.quality) { qw += w; qs += w * t.quality; nq++; } } else over++;
+    }
+    const r = { n, nd, over, nq, due: sw, done: sw ? dw / sw : null, time: sw ? tw / sw : null, qual: qw ? qs / (qw * 5) : null };
+    const parts = [[+CFG.w_done, r.done], [+CFG.w_time, r.time], [+CFG.w_qual, r.qual]].filter(([w, v]) => w > 0 && v != null);
+    const W = parts.reduce((s, [w]) => s + w, 0);
+    r.kpi = W ? parts.reduce((s, [w, v]) => s + w * v, 0) / W : null;
+    return r;
+  }
+  function people(m) {     // người có việc trong tháng + điểm
+    const list = monTasks(m), ids = [...new Set(list.map((t) => t.person_id || ""))];
+    return ids.map((id) => ({ id, name: id ? pName(id) : "Chưa giao", r: calc(list.filter((t) => (t.person_id || "") === id), m) }))
+      .sort((a, b) => (a.id ? 0 : 1) - (b.id ? 0 : 1) || ((byId(a.id) || {}).sort || 0) - ((byId(b.id) || {}).sort || 0) || a.name.localeCompare(b.name, "vi"));
+  }
+  const avg = (arr) => { const v = arr.filter((x) => x != null); return v.length ? v.reduce((s, x) => s + x, 0) / v.length : null; };
+  function teamOf(m) { const ps = people(m).filter((p) => p.id), r = calc(monTasks(m), m); r.kpi = avg(ps.map((p) => p.r.kpi)); return r; }
+
+  // ---------- vẽ ----------
+  function delta(cur, prev, lowerBetter, unit) {
+    if (prev == null || cur == null) return "";
+    const d = cur - prev; if (Math.abs(d) < .0005) return `<span class="delta flat">= tháng trước</span>`;
+    const up = d > 0, good = lowerBetter ? !up : up;
+    const txt = unit === "n" ? N(Math.abs(d)) + " việc" : unit === "pt" ? (Math.abs(d) * 100).toFixed(1).replace(".", ",") + " điểm" : P(Math.abs(d));
+    return `<span class="delta ${good ? "good" : "bad"}"><span>${up ? "▲" : "▼"} ${txt}</span> <span class="muted">so với tháng trước</span></span>`;
+  }
+  const grade = (k) => { const g = GRADE(k); return g ? `<span class="pill ${g[1]}">${g[0]}</span>` : '<span class="pill p-mute">Chưa có số</span>'; };
+  const stPill = (t) => isLate(t) ? `<span class="pill p-bad">Quá hạn</span>` : `<span class="pill ${STATUS[t.status][1]}">${STATUS[t.status][0]}</span>`;
+  function paint() {
+    const ms = months();
+    $("#bar").innerHTML = dbErr || loading || !ms.length ? "" : `<div class="stkbar"><label class="sr-only" for="kMon">Tháng</label>
+      <select id="kMon">${[...new Set([...ms, ...(IS_MGR ? [] : [])])].slice().reverse().map((m) => `<option value="${m}" ${m === MON ? "selected" : ""}>Tháng ${mLabel(m)}${m === curMonth ? " (tháng này)" : ""}</option>`).join("")}</select>
+      ${MON === curMonth ? `<span class="muted">Tạm tính đến ${fmtD(today)}</span>` : ""}</div>`;
+    $("#tabs").innerHTML = TABS().map(([k, l]) => `<button type="button" role="tab" data-tab="${k}" class="${tab === k ? "on" : ""}" aria-selected="${tab === k}">${l}</button>`).join("");
+    $("#fresh").innerHTML = loading ? '<span class="muted">Đang tải…</span>' : loadedAt ? `<span class="muted">Cập nhật ${pad(loadedAt.getHours())}:${pad(loadedAt.getMinutes())}</span><button type="button" class="ibtn sm" id="reload" aria-label="Tải lại" title="Tải lại">${Shell.icon("refresh")}</button>` : "";
+    $("#dlSec").innerHTML = [...new Set(TASKS.map((t) => t.section).filter(Boolean))].map((s) => `<option value="${esc(s)}">`).join("");
+    const keep = document.activeElement && document.activeElement.id;
+    $("#view").innerHTML = view();
+    if (keep === "kQ") { const e = $("#kQ"); if (e) { e.focus(); e.setSelectionRange(e.value.length, e.value.length); } }
+  }
+  function view() {
+    if (loading && !loadedAt) return `<div class="kpis kpis4">${'<div class="kpi"><div class="skel" style="height:12px;width:55%"></div><div class="skel" style="height:26px;width:70%;margin-top:10px"></div></div>'.repeat(4)}</div><div class="card"><p class="muted" role="status">Đang tải kế hoạch công việc…</p><div class="skel" style="height:160px"></div></div>`;
+    if (dbErr === "sql") return `<div class="card">${Shell.empty("alert", "Chưa bật phần Kế hoạch công việc trên database", "Admin chạy file SQL <b>20261214000000_work_kpi.sql</b> trong Supabase → SQL Editor, rồi tải lại trang.", '<button type="button" class="btn ghost sm" id="reload2">Tải lại</button>')}</div>`;
+    if (dbErr) return `<div class="card">${Shell.empty("alert", "Chưa tải được kế hoạch công việc", esc(dbErr), '<button type="button" class="btn ghost sm" id="reload2">Thử lại</button>')}</div>`;
+    if (!CAN_READ) return `<div class="card">${Shell.empty("lock", "Tài khoản chưa có trong danh sách nhân sự", "Nhờ quản lý vào tab <b>Nhân sự &amp; cách tính</b> gắn tài khoản của bạn với tên của bạn, rồi tải lại trang.", '<button type="button" class="btn ghost sm" id="reload2">Tải lại</button>')}</div>`;
+    if (tab === "cd" && IS_MGR) return vSettings();
+    if (IMP) return vImport();
+    if (!TASKS.length) return `<div class="card">${Shell.empty("inbox", "Chưa có kế hoạch nào", IS_MGR ? "Tải file Excel kế hoạch hằng tháng (mẫu Plan &amp; Report) hoặc thêm việc đầu tiên." : "Quản lý chưa tạo kế hoạch tháng.", IS_MGR ? '<button type="button" class="btn sm" id="impBtn">Tải file kế hoạch (Excel)</button> <button type="button" class="btn ghost sm" data-add>Thêm việc</button>' : "")}</div>`;
+    return tab === "kh" ? vPlan() : vOverview();
+  }
+
+  function vOverview() {
+    const m = MON, T = teamOf(m), prevM = mAdd(m, -1), Pv = monTasks(prevM).length ? teamOf(prevM) : null, ps = people(m);
+    const PvP = Pv ? Object.fromEntries(people(prevM).map((p) => [p.id, p.r])) : {};
+    const tile = (cls, l, v, sub, h) => `<div class="kpi ${cls}"><div class="l">${l} ${tip(h)}</div><div class="v">${v}</div><div class="n">${sub || ""}</div></div>`;
+    const tiles = `<div class="kpis kpis4 cfk">
+      ${tile("primary k-net", "Điểm KPI bình quân", T.kpi == null ? "–" : S(T.kpi), delta(T.kpi, Pv && Pv.kpi, false, "pt") || grade(T.kpi), `Trung bình điểm KPI (thang 100) của những người có việc trong tháng. Điểm mỗi người = ${CFG.w_done}% hoàn thành + ${CFG.w_time}% đúng hạn + ${CFG.w_qual}% chất lượng.`)}
+      ${tile("k-thu", "Tỷ lệ hoàn thành", P(T.done), delta(T.done, Pv && Pv.done), "Việc đã xong / việc đã đến hạn (hạn đã qua hoặc đã xong). Việc quan trọng (Cao) tính hệ số " + CFG.p_high + ". Việc huỷ không tính.")}
+      ${tile("k-ton", "Tỷ lệ đúng hạn", P(T.time), delta(T.time, Pv && Pv.time), "Việc xong không trễ hạn / việc đã đến hạn. Việc quá hạn chưa xong cũng kéo tỷ lệ này xuống.")}
+      ${tile("k-chi", "Việc quá hạn", N(T.over), delta(T.over, Pv && Pv.over, true, "n") || `trên ${N(T.n)} việc của tháng`, "Việc chưa xong mà đã qua hạn (không có hạn thì tính hạn là cuối tháng).")}</div>`;
+    const late = monTasks(m).filter(isLate).sort((a, b) => (a.deadline || "").localeCompare(b.deadline || ""));
+    const rows = ps.map((p) => { const r = p.r, pv = PvP[p.id];
+      return `<tr><td class="l"><button type="button" class="lnk" data-who="${esc(p.id || "none")}" aria-label="Xem việc của ${esc(p.name)}">${esc(p.name)}</button></td>
+        <td>${N(r.nd)} / ${N(r.n)}${r.over ? `<div class="sub2"><span class="neg">${N(r.over)} quá hạn</span></div>` : ""}</td><td>${P(r.done)}</td><td>${P(r.time)}</td>
+        <td>${r.qual == null ? `<span class="muted">chưa chấm</span>` : P(r.qual)}${r.nq ? `<div class="sub2 muted">${N(r.nq)} việc đã chấm</div>` : ""}</td>
+        <td><b>${S(r.kpi)}</b> ${p.id ? grade(r.kpi) : ""}${pv ? `<div class="sub2">${delta(r.kpi, pv.kpi, false, "pt")}</div>` : ""}</td></tr>`; }).join("");
+    const lateCard = `<div class="card"><div class="cardhead"><div><h2>Việc cần chú ý</h2><p class="hint">Việc đã qua hạn mà chưa xong, hạn sớm nhất ở trên.</p></div>${late.length > 8 ? `<button type="button" class="lnk" data-late>Xem cả ${N(late.length)} việc</button>` : ""}</div>
+      ${late.length ? `<div class="tw"><table><thead><tr><th class="l">Việc</th><th class="l">Người</th><th>Hạn</th></tr></thead><tbody>${late.slice(0, 8).map((t) => `<tr><td class="l"><button type="button" class="lnk" data-open="${t.id}" style="text-align:left">${esc(t.title)}</button></td><td class="l">${esc(pName(t.person_id))}</td><td class="neg">${fmtD(t.deadline || mEnd(t.month))}</td></tr>`).join("")}</tbody></table></div>`
+        : Shell.empty("check", "Không có việc quá hạn", "Mọi việc đã đến hạn trong tháng đều đã xong.", "")}</div>`;
+    // Điểm KPI qua các tháng (6 tháng gần nhất có kế hoạch, tính đến tháng đang xem).
+    const ms = months().filter((x) => x <= m).slice(-6), hist = ms.map((x) => ({ m: x, ps: Object.fromEntries(people(x).map((p) => [p.id, p.r.kpi])), t: teamOf(x).kpi }));
+    const ids = [...new Set(hist.flatMap((h) => Object.keys(h.ps)).filter(Boolean))].sort((a, b) => ((byId(a) || {}).sort || 0) - ((byId(b) || {}).sort || 0) || pName(a).localeCompare(pName(b), "vi"));
+    const histCard = ms.length < 2 ? "" : `<div class="card"><h2>Điểm KPI qua các tháng ${tip("Điểm KPI thang 100 của từng người theo tháng. Tháng đang diễn ra là số tạm tính.")}</h2>
+      <div class="tw"><table><thead><tr><th class="l">Người</th>${ms.map((x) => `<th>${mLabel(x)}</th>`).join("")}</tr></thead><tbody>
+      ${ids.map((id) => `<tr><td class="l">${esc(pName(id))}</td>${hist.map((h) => `<td>${h.ps[id] == null ? '<span class="muted">–</span>' : S(h.ps[id])}</td>`).join("")}</tr>`).join("")}
+      <tr class="tot"><td class="l"><b>Bình quân</b></td>${hist.map((h) => `<td><b>${S(h.t)}</b></td>`).join("")}</tr></tbody></table></div></div>`;
+    return `<div class="bctitle"><h2>Kết quả công việc tháng ${mLabel(m)}</h2><p>${m === curMonth ? "Tạm tính đến " + fmtD(today) : "Cả tháng"} · ${N(ps.filter((p) => p.id).length)} người · ${N(monTasks(m).length)} việc</p></div>${tiles}
+      <div class="card"><div class="cardhead"><div><h2>Kết quả từng người</h2><p class="hint">Bấm tên để xem danh sách việc. Xếp loại: từ 90 điểm Xuất sắc, 75 Tốt, 60 Đạt, dưới 60 Cần cải thiện.</p></div></div>
+      <div class="tw"><table><thead><tr><th class="l">Người</th><th>Việc xong / tổng</th><th>Hoàn thành ${tip("Việc đã xong / việc đã đến hạn, có hệ số theo mức ưu tiên.")}</th><th>Đúng hạn ${tip("Việc xong không trễ hạn / việc đã đến hạn.")}</th><th>Chất lượng ${tip("Điểm quản lý chấm (1–5) cho việc đã xong, quy ra %. Chưa chấm việc nào thì điểm KPI chỉ tính 2 phần còn lại.")}</th><th>Điểm KPI ${tip(`${CFG.w_done}% hoàn thành + ${CFG.w_time}% đúng hạn + ${CFG.w_qual}% chất lượng, thang 100.`)}</th></tr></thead><tbody>${rows}</tbody></table></div></div>
+      ${lateCard}${histCard}`;
+  }
+
+  function filtered() {
+    const q = FL.q.trim().toLowerCase();
+    return monTasks(MON).filter((t) => (!FL.who || (FL.who === "none" ? !t.person_id : t.person_id === FL.who))
+      && (!FL.st || (FL.st === "late" ? isLate(t) : FL.st === "open" ? t.status !== "done" && t.status !== "cancel" : t.status === FL.st))
+      && (!q || [t.title, t.target, t.note, t.result, t.section, ...(t.weeks || [])].join(" ").toLowerCase().includes(q)));
+  }
+  const lastOut = (t) => { const w = (t.weeks || []).map((x, i) => [i, x]).filter(([, x]) => x && x.trim()); return t.result ? ["Kết quả tháng", t.result] : w.length ? [`Tuần ${w[w.length - 1][0] + 1}`, w[w.length - 1][1]] : null; };
+  function vPlan() {
+    const list = filtered(), all = monTasks(MON), whoIds = [...new Set(all.map((t) => t.person_id || "none"))];
+    const nextFree = !monTasks(mAdd(MON, 1)).length;
+    const bar = `<div class="stkbar">
+      <label class="sr-only" for="kWho">Người phụ trách</label><select id="kWho"><option value="">Mọi người</option>${whoIds.map((id) => `<option value="${esc(id)}" ${FL.who === id ? "selected" : ""}>${esc(id === "none" ? "Chưa giao" : pName(id))}</option>`).join("")}</select>
+      <label class="sr-only" for="kSt">Trạng thái</label><select id="kSt">${[["", "Mọi trạng thái"], ["open", "Chưa xong"], ["late", "Quá hạn"], ["todo", "Chưa bắt đầu"], ["doing", "Đang làm"], ["done", "Hoàn thành"], ["cancel", "Huỷ"]].map(([k, l]) => `<option value="${k}" ${FL.st === k ? "selected" : ""}>${l}</option>`).join("")}</select>
+      <input type="search" id="kQ" placeholder="Tìm việc, kết quả…" aria-label="Tìm việc" value="${esc(FL.q)}">
+      <span class="grow"></span>
+      ${IS_MGR ? `<button type="button" class="btn sm" data-add>${Shell.icon("plus")} Thêm việc</button>` : ""}
+      <details class="more"><summary aria-label="Thao tác khác" title="Thao tác khác">⋯</summary><div class="menu">
+        ${IS_MGR && nextFree ? `<button type="button" id="newMon">Tạo kế hoạch tháng ${mLabel(mAdd(MON, 1))} từ tháng này</button>` : ""}
+        ${IS_MGR ? '<button type="button" id="impBtn">Tải file kế hoạch (Excel)</button>' : ""}
+        <button type="button" id="xlsx">Tải Excel tháng ${mLabel(MON)}</button></div></details></div>`;
+    if (!list.length) return bar + `<div class="card">${Shell.empty("inbox", all.length ? "Không có việc khớp bộ lọc" : "Tháng này chưa có việc", all.length ? "Bỏ bớt bộ lọc để xem thêm." : IS_MGR ? "Thêm việc hoặc tạo kế hoạch từ tháng trước." : "Quản lý chưa giao việc cho tháng này.", all.length ? '<button type="button" class="btn ghost sm" id="kClr">Bỏ lọc</button>' : "")}</div>`;
+    const secs = []; for (const t of list) { const s = t.section || "Việc khác"; let g = secs.find((x) => x.s === s); if (!g) secs.push(g = { s, items: [] }); g.items.push(t); }
+    const me = myPerson();
+    const row = (t) => { const o = lastOut(t), mine = me && t.person_id === me.id;
+      return `<tr><td class="l" style="min-width:220px;max-width:360px"><button type="button" class="lnk" data-open="${t.id}" style="text-align:left;padding-left:0">${esc(t.title)}</button>
+          <div class="sub2 muted">${esc(t.freq)} · ${t.priority === "Cao" ? '<b>Ưu tiên cao</b>' : "Ưu tiên " + esc(t.priority.toLowerCase())}</div></td>
+        <td class="l">${esc(pName(t.person_id))}${mine ? ' <span class="pill p-info">Của bạn</span>' : ""}</td>
+        <td>${fmtD(t.deadline)}${t.done_day ? `<div class="sub2 muted">xong ${fmtD(t.done_day)}</div>` : ""}</td>
+        <td>${stPill(t)}${t.quality ? `<div class="sub2 muted">Chất lượng ${t.quality}/5</div>` : ""}</td>
+        <td class="l" style="min-width:180px;max-width:300px">${o ? `<span class="muted">${o[0]}:</span> ${esc(o[1].length > 110 ? o[1].slice(0, 110) + "…" : o[1])}` : '<span class="muted">Chưa báo cáo</span>'}</td>
+        <td class="actions">${canEdit(t) ? `<button type="button" class="btn ghost sm" data-open="${t.id}">${IS_MGR ? "Sửa" : "Báo cáo"}</button>` : ""}</td></tr>`; };
+    return bar + `<div class="card"><p class="hint keep" style="margin-bottom:10px">${N(list.length)} việc${list.length < all.length ? ` (lọc từ ${N(all.length)})` : ""} · bấm tên việc để xem chi tiết${IS_MGR ? ", sửa và chấm chất lượng" : canEdit(list.find(canEdit)) ? " và ghi kết quả từng tuần cho việc của bạn" : ""}.</p>
+      <div class="tw"><table class="ktab"><thead><tr><th class="l">Việc</th><th class="l">Người phụ trách</th><th>Hạn</th><th>Trạng thái</th><th class="l">Kết quả gần nhất</th><th><span class="sr-only">Thao tác</span></th></tr></thead><tbody>
+      ${secs.map((g) => `<tr class="grp"><td class="l" colspan="6"><b>${esc(g.s)}</b> <span class="muted">· ${N(g.items.length)} việc</span></td></tr>${g.items.map(row).join("")}`).join("")}</tbody></table></div></div>`;
+  }
+
+  // ---------- form việc ----------
+  function openTask(id) {
+    const t = id ? TASKS.find((x) => x.id == id) : null, mgr = IS_MGR, own = canEdit(t), ro = !mgr && !own;
+    const v = t || { month: MON, section: FL.sec || "", title: "", freq: "Hàng tháng", priority: "Trung bình", person_id: FL.who && FL.who !== "none" ? FL.who : "", deadline: mEnd(MON), target: "", note: "", weeks: [], result: "", link: "", done_day: null, status: "todo", quality: null };
+    const d = document.createElement("dialog"); d.className = "pwdlg kdlg"; d.setAttribute("aria-labelledby", "kdT");
+    const txt = (lbl, val) => `<div class="kro"><span>${lbl}</span><div>${val ? esc(val).replace(/\n/g, "<br>") : '<span class="muted">–</span>'}</div></div>`;
+    const area = (id2, lbl, val, rows) => `<label>${lbl}<textarea id="${id2}" rows="${rows || 2}">${esc(val || "")}</textarea></label>`;
+    const plan = mgr ? `<div class="form">
+        <label style="grid-column:1/-1">Tên việc<input type="text" id="kdTitle" value="${esc(v.title)}" required maxlength="300"></label>
+        <label>Phần hành<input type="text" id="kdSec" list="dlSec" value="${esc(v.section)}" placeholder="VD: KẾ TOÁN"></label>
+        <label>Người phụ trách<select id="kdWho"><option value="">Chưa giao</option>${PEOPLE.filter((p) => p.active || p.id === v.person_id).map((p) => `<option value="${p.id}" ${p.id === v.person_id ? "selected" : ""}>${esc(p.name)}</option>`).join("")}</select></label>
+        <label>Tần suất<select id="kdFreq">${[...new Set([...FREQ, v.freq])].map((f) => `<option ${f === v.freq ? "selected" : ""}>${esc(f)}</option>`).join("")}</select></label>
+        <label>Mức ưu tiên<select id="kdPrio">${PRIO.map((f) => `<option ${f === v.priority ? "selected" : ""}>${f}</option>`).join("")}</select></label>
+        <label>Hạn hoàn thành<input type="date" id="kdDl" value="${v.deadline || ""}"></label>
+        ${area("kdTarget", "Kết quả cần đạt", v.target, 2).replace("<label>", '<label style="grid-column:1/-1">')}</div>`
+      : `<div class="kros">${txt("Phần hành", v.section)}${txt("Người phụ trách", pName(v.person_id))}${txt("Tần suất · ưu tiên", v.freq + " · " + v.priority)}${txt("Hạn", fmtD(v.deadline))}${txt("Kết quả cần đạt", v.target)}</div>`;
+    const weeks = [0, 1, 2, 3, 4].map((i) => ro ? txt(`Kết quả tuần ${i + 1}`, (v.weeks || [])[i]) : area("kdW" + i, `Kết quả tuần ${i + 1}`, (v.weeks || [])[i], 2)).join("");
+    const rep = ro ? `<div class="kros">${txt("Trạng thái", STATUS[v.status][0])}${txt("Ngày hoàn thành", fmtD(v.done_day))}${weeks}${txt("Kết quả tháng", v.result)}${txt("Ghi chú", v.note)}${txt("Chất lượng", v.quality ? QUAL[v.quality] : "")}</div>`
+      : `<div class="form">
+        <label>Trạng thái<select id="kdSt">${Object.entries(STATUS).filter(([k]) => mgr || k !== "cancel" || v.status === "cancel").map(([k, [l]]) => `<option value="${k}" ${k === v.status ? "selected" : ""}>${l}</option>`).join("")}</select></label>
+        <label>Ngày hoàn thành<input type="date" id="kdDone" value="${v.done_day || ""}"></label>
+        ${mgr ? `<label><span>Chất lượng ${tip("Quản lý chấm khi việc đã xong: 1 Kém, 2 Chưa đạt, 3 Đạt yêu cầu, 4 Tốt, 5 Xuất sắc. Dùng cho phần Chất lượng của điểm KPI.")}</span><select id="kdQ"><option value="">Chưa chấm</option>${Object.entries(QUAL).map(([k, l]) => `<option value="${k}" ${+k === v.quality ? "selected" : ""}>${l}</option>`).join("")}</select></label>` : ""}
+        </div><div class="kweeks">${weeks}</div><div class="form">${area("kdRes", "Kết quả tháng", v.result, 2)}${area("kdNote", "Ghi chú", v.note, 2)}</div>`;
+    d.innerHTML = `<form method="dialog" novalidate>
+      <div class="pwhead"><span class="pwico" aria-hidden="true">${Shell.icon("task")}</span><div><h2 id="kdT">${t ? (ro ? "Chi tiết việc" : mgr ? "Sửa việc" : "Báo cáo việc") : "Thêm việc"} · tháng ${mLabel(v.month)}</h2>
+        <p class="hint keep">${t ? (ro ? esc(t.title) : mgr ? "Sửa kế hoạch, ghi kết quả và chấm chất lượng." : esc(t.title)) : "Việc mới của tháng " + mLabel(v.month) + "."}${t && t.updated_by_name ? ` <span class="muted">· Sửa lần cuối: ${esc(t.updated_by_name)}</span>` : ""}</p></div>
+        <button class="icon-btn" type="button" data-kclose aria-label="Đóng">${Shell.icon("x")}</button></div>
+      ${plan}<h3 class="ksub">Báo cáo</h3>${rep}
+      ${v.link ? `<p class="hint keep" style="margin:0">Tài liệu: <a href="${/^https?:\/\//.test(v.link) ? esc(v.link) : "#"}" target="_blank" rel="noopener">${esc(v.link)}</a></p>` : ""}
+      <div class="msg" id="kdMsg" role="alert"></div>
+      <div class="kact">${t && mgr ? '<button type="button" class="lnk danger" id="kdDel">Xoá việc</button>' : ""}<span class="grow"></span><button type="button" class="btn ghost" data-kclose>${ro ? "Đóng" : "Huỷ"}</button>${ro ? "" : '<button type="submit" class="btn" id="kdSave">Lưu</button>'}</div></form>`;
+    document.body.appendChild(d); d.showModal();
+    const close = () => { d.close(); d.remove(); };
+    d.addEventListener("cancel", (e) => { e.preventDefault(); close(); });
+    d.querySelectorAll("[data-kclose]").forEach((b) => b.onclick = close);
+    const st = d.querySelector("#kdSt"), dn = d.querySelector("#kdDone");
+    if (st) st.onchange = () => { if (st.value === "done" && !dn.value) dn.value = today < mEnd(v.month) ? today : mEnd(v.month); };
+    const del = d.querySelector("#kdDel");
+    if (del) del.onclick = async () => {
+      if (!confirm(`Xoá việc "${t.title}"? Kết quả đã báo cáo của việc này sẽ mất (bấm Hoàn tác ngay sau khi xoá để lấy lại).`)) return;
+      const { error } = await sb.from("kpi_tasks").delete().eq("id", t.id);
+      if (error) { d.querySelector("#kdMsg").className = "msg neg"; d.querySelector("#kdMsg").textContent = "Chưa xoá được: " + error.message; return; }
+      close(); TASKS = TASKS.filter((x) => x.id !== t.id); paint();
+      Shell.toast("Đã xoá việc.", { undo: async () => { const r = { ...t }; delete r.id; delete r.updated_at; delete r.created_at; const { error: e2 } = await sb.from("kpi_tasks").insert(r); if (e2) Shell.toast("Chưa khôi phục được: " + e2.message, { err: true }); load(); } });
+    };
+    d.querySelector("form").onsubmit = async (e) => {
+      e.preventDefault(); if (ro) return close();
+      const msg = d.querySelector("#kdMsg"), val = (s) => { const x = d.querySelector(s); return x ? x.value : undefined; };
+      const row = { status: val("#kdSt"), done_day: val("#kdDone") || null, weeks: [0, 1, 2, 3, 4].map((i) => (val("#kdW" + i) || "").trim()), result: val("#kdRes").trim(), note: val("#kdNote").trim() };
+      while (row.weeks.length && !row.weeks[row.weeks.length - 1]) row.weeks.pop();
+      if (mgr) Object.assign(row, { title: val("#kdTitle").trim(), section: val("#kdSec").trim(), person_id: val("#kdWho") || null, freq: val("#kdFreq"), priority: val("#kdPrio"), deadline: val("#kdDl") || null, target: val("#kdTarget").trim(), quality: val("#kdQ") ? +val("#kdQ") : null });
+      const bad = mgr && !row.title ? "Nhập tên việc." : row.status === "done" && !row.done_day ? "Việc đã hoàn thành thì cần ngày hoàn thành." : row.done_day && row.done_day.slice(0, 4) < "2020" ? "Ngày hoàn thành chưa đúng." : "";
+      if (bad) { msg.className = "msg neg"; msg.textContent = bad; return; }
+      if (row.status !== "done" && mgr && row.quality) row.quality = row.quality;    // vẫn giữ điểm nếu quản lý chấm trước
+      const btn = d.querySelector("#kdSave"); btn.disabled = true; btn.textContent = "Đang lưu…";
+      let res;
+      if (t) res = await sb.from("kpi_tasks").update(row).eq("id", t.id).select().maybeSingle();
+      else { row.month = v.month; row.sort = Math.max(0, ...monTasks(v.month).map((x) => x.sort || 0)) + 1; res = await sb.from("kpi_tasks").insert(row).select().maybeSingle(); }
+      if (res.error) { btn.disabled = false; btn.textContent = "Lưu"; msg.className = "msg neg"; msg.textContent = "Chưa lưu được: " + (res.error.message || res.error); return; }
+      close(); Shell.toast(t ? "Đã lưu." : "Đã thêm việc."); load();
+    };
+  }
+
+  // ---------- tạo tháng mới từ tháng đang xem ----------
+  async function newMonth() {
+    const src = MON, dst = mAdd(MON, 1), srcEnd = mEnd(src), dstEnd = mEnd(dst);
+    const list = monTasks(src).filter((t) => t.status !== "cancel" && (t.freq !== "Phát sinh" || t.status !== "done"));
+    if (!list.length) return Shell.toast("Tháng này không có việc lặp lại hay việc dở dang để chép.", { err: true });
+    if (!confirm(`Tạo kế hoạch tháng ${mLabel(dst)} với ${list.length} việc: các việc lặp lại (hằng ngày / tuần / tháng / quý) và việc phát sinh chưa xong của tháng ${mLabel(src)}.\nHạn được dời sang tháng ${mLabel(dst)}; trạng thái, kết quả và điểm chất lượng để trống.`)) return;
+    const shift = (dl) => { if (!dl) return null; if (dl === srcEnd) return dstEnd; const day = Math.min(+dl.slice(8, 10), +dstEnd.slice(8, 10)); return dst.slice(0, 8) + pad(day); };
+    const rows = list.map((t, i) => ({ month: dst, section: t.section, title: t.title, freq: t.freq, priority: t.priority, person_id: t.person_id, deadline: t.freq === "Phát sinh" && t.deadline && t.deadline > srcEnd ? t.deadline : shift(t.deadline), target: t.target, link: t.link, status: "todo", sort: i + 1 }));
+    const { data, error } = await sb.from("kpi_tasks").insert(rows).select("id");
+    if (error) return Shell.toast("Chưa tạo được: " + error.message, { err: true });
+    MON = dst; store.set("kpi_month", MON); tab = "kh"; await load();
+    const ids = (data || []).map((x) => x.id).filter(Boolean);
+    Shell.toast(`Đã tạo ${rows.length} việc cho tháng ${mLabel(dst)}.`, { undo: ids.length ? async () => { const { error: e2 } = await sb.from("kpi_tasks").delete().in("id", ids); if (e2) Shell.toast("Chưa hoàn tác được: " + e2.message, { err: true }); MON = src; store.set("kpi_month", MON); load(); } : null });
+  }
+
+  // ---------- nhập file Excel (mẫu Plan & Report) ----------
+  const norm = (s) => String(s == null ? "" : s).replace(/\s+/g, " ").trim();
+  const low = (s) => norm(s).toLowerCase();
+  const xDate = (v) => {
+    if (v == null || v === "") return null;
+    if (v instanceof Date) { const d = new Date(v.getTime() + 12 * 3600e3); return isNaN(d) ? null : isoD(d); }
+    if (typeof v === "number" && v > 30000 && v < 80000) { const d = new Date(Math.round((v - 25569) * 864e5)); return d.getUTCFullYear() + "-" + pad(d.getUTCMonth() + 1) + "-" + pad(d.getUTCDate()); }
+    const m = String(v).trim().match(/^(\d{1,2})[\/\-.](\d{1,2})[\/\-.](\d{4})$/); if (m) return `${m[3]}-${pad(m[2])}-${pad(m[1])}`;
+    const m2 = String(v).trim().match(/^(\d{4})-(\d{2})-(\d{2})/); return m2 ? m2[0] : null;
+  };
+  const mapSt = (s) => { const x = low(s).replace(/[\s-]/g, ""); return !x ? "todo" : /done|hoànthành|xong/.test(x) ? "done" : /cancel|huỷ|hủy/.test(x) ? "cancel" : /notstart|chưa/.test(x) ? "todo" : /ongoing|đang|doing|inprogress/.test(x) ? "doing" : "doing"; };
+  const mapPr = (s) => { const x = low(s); return /high|cao|urgent|khẩn/.test(x) ? "Cao" : /low|thấp/.test(x) ? "Thấp" : "Trung bình"; };
+  const mapFr = (s) => { const x = low(s); if (!x) return "Phát sinh"; const f = FREQ.find((k) => k.toLowerCase() === x); return f || (/ngày|daily/.test(x) ? "Hàng ngày" : /tuần|weekly/.test(x) ? "Hàng tuần" : /tháng|monthly/.test(x) ? "Hàng tháng" : /quý|quarter/.test(x) ? "Hàng quý" : norm(s)); };
+  function parseSheet(ws, name) {
+    const A = XLSX.utils.sheet_to_json(ws, { header: 1, raw: true, defval: "" });
+    let h = A.findIndex((r) => r.some((c) => /^tasks?$|^công việc$|^nhiệm vụ$/i.test(norm(c))) && r.some((c) => /^pic$|phụ trách|deadline|status|trạng thái/i.test(norm(c))));
+    if (h < 0) return null;
+    const H = A[h].map(low), col = (re) => H.findIndex((x) => re.test(x));
+    const C = { t: col(/^tasks?$|^công việc$|^nhiệm vụ$/), f: col(/tần suất|frequency/), p: col(/priority|ưu tiên/), who: col(/^pic$|phụ trách/), dl: col(/deadline|^hạn/), tg: col(/outcome requirement|yêu cầu|cần đạt/), nt: col(/^note$|ghi chú/),
+      done: col(/thời gian hoàn thành|ngày hoàn thành|completion/), st: col(/^status$|trạng thái/), lk: col(/^link$|tài liệu/) };
+    const wk = []; H.forEach((x, i) => { const m = x.match(/^outcome week\s*(\d)$|^kết quả tuần\s*(\d)$/); if (m) wk[+(m[1] || m[2]) - 1] = i; });
+    const one = wk.length ? -1 : col(/^outcome( week)?$|^kết quả( tháng)?$/);
+    if (C.t < 0) return null;
+    // Tháng: tên sheet "Tháng 12" + năm trong tiêu đề "…/12/2026"; không có thì theo hạn của việc.
+    const mo = (name.match(/(\d{1,2})/) || [])[1], ttl = A.slice(0, h).flat().map(norm).join(" "), yr = (ttl.match(/\/(20\d\d)/) || [])[1];
+    const rows = [], noPic = []; let sec = "", sort = 0;
+    for (let i = h + 1; i < A.length; i++) {
+      const r = A[i], title = norm(r[C.t]); if (!title) continue;
+      const a = norm(r[0]), who = C.who >= 0 ? norm(r[C.who]) : "", dl = C.dl >= 0 ? xDate(r[C.dl]) : null, fr = C.f >= 0 ? norm(r[C.f]) : "";
+      if (/^([IVX]+|[A-Z])\.?$/.test(a) && !who && !dl && !fr) { sec = title; continue; }
+      const cell = (j) => j >= 0 ? norm(r[j]) : "";
+      const addr = C.lk >= 0 ? XLSX.utils.encode_cell({ r: i, c: C.lk }) : null, lk = addr && ws[addr] ? (ws[addr].l && ws[addr].l.Target) || norm(ws[addr].v) : "";
+      const t = { section: sec, title, freq: mapFr(fr), priority: mapPr(cell(C.p)), who, deadline: dl, target: cell(C.tg), note: cell(C.nt), weeks: wk.map((j) => j == null ? "" : cell(j)), result: one >= 0 ? cell(one) : "", link: lk || "",
+        done_day: C.done >= 0 ? xDate(r[C.done]) : null, status: C.st >= 0 ? mapSt(r[C.st]) : "todo", sort: ++sort };
+      while (t.weeks.length && !t.weeks[t.weeks.length - 1]) t.weeks.pop();
+      if (!who) noPic.push(t);
+      rows.push(t);
+    }
+    if (!rows.length) return null;
+    let month = null;
+    if (mo && +mo >= 1 && +mo <= 12) { const y = yr || (rows.map((t) => t.deadline).filter(Boolean).find((d) => +d.slice(5, 7) === +mo) || today).slice(0, 4); month = `${y}-${pad(mo)}-01`; }
+    else { const dls = rows.map((t) => t.deadline).filter(Boolean).sort(); if (dls.length) month = dls[Math.floor(dls.length / 2)].slice(0, 7) + "-01"; }
+    if (!month) return null;
+    return { name, month, rows, noPic: noPic.length, who: [...new Set(rows.map((t) => t.who).filter(Boolean))], on: true };
+  }
+  async function readImport(file) {
+    if (!window.XLSX) { Shell.toast("Đang tải bộ đọc Excel, thử lại sau vài giây.", { err: true }); return; }
+    try {
+      const wb = XLSX.read(await file.arrayBuffer(), { type: "array", cellDates: true });
+      const sheets = wb.SheetNames.map((n) => parseSheet(wb.Sheets[n], n)).filter(Boolean);
+      if (!sheets.length) { IMP = { file: file.name, sheets: [], err: `Không thấy bảng kế hoạch trong file. Cần một hàng tiêu đề có cột "Tasks" (tên việc) và "PIC" / "Deadline" / "Status" như mẫu Plan & Report. Các trang trong file: ${wb.SheetNames.join(", ")}.` }; return paint(); }
+      // Một tháng chỉ lấy sheet đầu tiên.
+      const seen = new Set(); sheets.forEach((s) => { if (seen.has(s.month)) s.on = false, s.dup = true; seen.add(s.month); s.have = monTasks(s.month).length; s.replace = false; });
+      IMP = { file: file.name, sheets, assign: "", msg: "" }; tab = "kh"; paint();
+    } catch (e) { Shell.toast("Không đọc được file: " + (e.message || e), { err: true }); }
+  }
+  function vImport() {
+    const m = IMP, newNames = [...new Set(m.sheets.flatMap((s) => s.who))].filter((n) => !PEOPLE.some((p) => low(p.name) === low(n)));
+    const on = m.sheets.filter((s) => s.on && (!s.have || s.replace)), n = on.reduce((a, s) => a + s.rows.length, 0), noPic = on.reduce((a, s) => a + s.noPic, 0);
+    const list = m.sheets.map((s, i) => `<div class="kimp"><label class="ch"><input type="checkbox" data-isheet="${i}" ${s.on ? "checked" : ""} ${s.dup ? "disabled" : ""}> <b>Tháng ${mLabel(s.month)}</b> <span class="muted">(trang "${esc(s.name)}")</span></label>
+        <div class="muted">${N(s.rows.length)} việc · ${s.who.length ? esc(s.who.join(", ")) : "chưa có người phụ trách"}${s.noPic ? ` · <span class="neg">${N(s.noPic)} việc chưa có người</span>` : ""} · ${N(s.rows.filter((t) => t.status === "done").length)} đã xong</div>
+        ${s.dup ? '<div class="muted">Trùng tháng với trang trước trong file, bỏ qua.</div>' : s.have && s.on ? `<label class="ch"><input type="checkbox" data-irep="${i}" ${s.replace ? "checked" : ""}> <span>Web đã có <b>${N(s.have)} việc</b> của tháng này: <b>thay bằng dữ liệu trong file</b> (việc cũ, kết quả và điểm chấm trên web của tháng này sẽ bị xoá)</span></label>${s.replace ? "" : '<div class="muted">Không tích thì giữ nguyên tháng này, không nhập.</div>'}` : ""}</div>`).join("");
+    return `<div class="card"><div class="cardhead"><div><h2>Tải kế hoạch từ Excel</h2><p class="hint keep">File <b>${esc(m.file)}</b>. Kiểm tra từng tháng rồi bấm Lưu.</p></div></div>
+      ${m.err ? `<div class="msg neg" role="alert">${esc(m.err)}</div>` : list}
+      ${newNames.length ? `<p class="hint keep">Người mới sẽ được thêm vào danh sách nhân sự: <b>${esc(newNames.join(", "))}</b>. Gắn tài khoản đăng nhập sau ở tab Nhân sự &amp; cách tính.</p>` : ""}
+      ${noPic ? `<label class="ch" style="margin:6px 0 10px">Giao ${N(noPic)} việc chưa có người cho <select id="iAssign"><option value="">Để trống (Chưa giao)</option>${[...PEOPLE.filter((p) => p.active).map((p) => p.name), ...newNames].map((x) => `<option ${m.assign === x ? "selected" : ""}>${esc(x)}</option>`).join("")}</select></label>` : ""}
+      <div class="msg ${m.cls || ""}" role="status">${m.msg || ""}</div>
+      <div class="kact"><span class="grow"></span><button type="button" class="btn ghost" id="iCancel">Huỷ</button>${m.err ? "" : `<button type="button" class="btn" id="iSave" ${n && !busy ? "" : "disabled"}>${busy ? esc(busy) : `Lưu ${N(n)} việc`}</button>`}</div></div>`;
+  }
+  async function saveImport() {
+    const m = IMP, on = m.sheets.filter((s) => s.on && (!s.have || s.replace));
+    if (!on.length || busy) return;
+    const step = (t) => { busy = t; paint(); };
+    try {
+      step("Đang thêm người…");
+      const names = [...new Set([...on.flatMap((s) => s.who), m.assign].filter(Boolean))], miss = names.filter((n) => !PEOPLE.some((p) => low(p.name) === low(n)));
+      if (miss.length) { const base = Math.max(0, ...PEOPLE.map((p) => p.sort || 0)); const { error } = await sb.from("kpi_people").insert(miss.map((n, i) => ({ name: n, sort: base + i + 1 }))); if (error) throw error; PEOPLE = await all(() => sb.from("kpi_people").select("*").order("sort").order("name")); }
+      const pid = (n) => { const p = PEOPLE.find((x) => low(x.name) === low(n)); return p ? p.id : null; };
+      let done = 0;
+      for (const s of on) {
+        step(`Đang lưu tháng ${mLabel(s.month)}…`);
+        const old = s.replace ? (await all(() => sb.from("kpi_tasks").select("id").eq("month", s.month))).map((x) => x.id) : [];
+        const rows = s.rows.map((t) => ({ month: s.month, section: t.section, title: t.title, freq: t.freq, priority: t.priority, person_id: pid(t.who || m.assign), deadline: t.deadline, target: t.target, note: t.note, weeks: t.weeks, result: t.result, link: t.link, done_day: t.done_day, status: t.status, sort: t.sort }));
+        const { error } = await sb.from("kpi_tasks").insert(rows); if (error) throw error;
+        for (let i = 0; i < old.length; i += 300) { const { error: e2 } = await sb.from("kpi_tasks").delete().in("id", old.slice(i, i + 300)); if (e2) throw e2; }
+        done += rows.length;
+      }
+      busy = ""; IMP = null; MON = on.map((s) => s.month).sort().pop(); store.set("kpi_month", MON); tab = "tq"; history.replaceState(null, "", "#tq");
+      Shell.toast(`Đã lưu ${N(done)} việc của ${on.length} tháng.`); load();
+    } catch (e) { busy = ""; m.cls = "neg"; m.msg = "Chưa lưu xong: " + (e.message || e) + ". Tải lại trang để xem phần đã lưu."; paint(); }
+  }
+
+  // ---------- tải Excel ----------
+  function exportXlsx() {
+    if (!window.XLSX) return Shell.toast("Đang tải bộ ghi Excel, thử lại sau vài giây.", { err: true });
+    const m = MON, list = monTasks(m), aoa = [[`KẾ HOẠCH & BÁO CÁO CÔNG VIỆC THÁNG ${mLabel(m)}`], [],
+      ["STT", "Việc", "Tần suất", "Ưu tiên", "Người phụ trách", "Hạn", "Kết quả cần đạt", "Ghi chú", "Kết quả tuần 1", "Kết quả tuần 2", "Kết quả tuần 3", "Kết quả tuần 4", "Kết quả tuần 5", "Kết quả tháng", "Ngày hoàn thành", "Trạng thái", "Chất lượng (1–5)"]];
+    let sec = null, k = 0;
+    for (const t of list) { if ((t.section || "") !== sec) { sec = t.section || ""; aoa.push(["", sec || "Việc khác"]); }
+      aoa.push([++k, t.title, t.freq, t.priority, pName(t.person_id), fmtD(t.deadline), t.target, t.note, ...[0, 1, 2, 3, 4].map((i) => (t.weeks || [])[i] || ""), t.result, t.done_day ? fmtD(t.done_day) : "", isLate(t) ? "Quá hạn" : STATUS[t.status][0], t.quality || ""]); }
+    const ps = people(m), kp = [[`ĐIỂM KPI THÁNG ${mLabel(m)}${m === curMonth ? " (tạm tính đến " + fmtD(today) + ")" : ""}`], [`Điểm = ${CFG.w_done}% hoàn thành + ${CFG.w_time}% đúng hạn + ${CFG.w_qual}% chất lượng; hệ số ưu tiên Cao ${CFG.p_high}, Trung bình ${CFG.p_mid}, Thấp ${CFG.p_low}`], [],
+      ["Người", "Số việc", "Đã xong", "Quá hạn", "Hoàn thành (%)", "Đúng hạn (%)", "Chất lượng (%)", "Điểm KPI", "Xếp loại"],
+      ...ps.map((p) => { const r = p.r, f = (v) => v == null ? "" : Math.round(v * 1000) / 10; return [p.name, r.n, r.nd, r.over, f(r.done), f(r.time), f(r.qual), f(r.kpi), p.id && GRADE(r.kpi) ? GRADE(r.kpi)[0] : ""]; })];
+    const wb = XLSX.utils.book_new(), w1 = XLSX.utils.aoa_to_sheet(aoa), w2 = XLSX.utils.aoa_to_sheet(kp);
+    w1["!cols"] = [6, 46, 12, 11, 18, 11, 40, 30, 30, 30, 30, 30, 30, 34, 14, 13, 10].map((w) => ({ wch: w })); w2["!cols"] = [22, 9, 9, 9, 14, 13, 14, 10, 14].map((w) => ({ wch: w }));
+    XLSX.utils.book_append_sheet(wb, w1, `Tháng ${m.slice(5, 7)}-${m.slice(0, 4)}`); XLSX.utils.book_append_sheet(wb, w2, "Điểm KPI");
+    XLSX.writeFile(wb, `ke-hoach-cong-viec-${m.slice(0, 7)}.xlsx`);
+  }
+
+  // ---------- nhân sự & cách tính ----------
+  function vSettings() {
+    const cnt = (id) => TASKS.filter((t) => t.person_id === id).length, mgrLinked = PEOPLE.some((p) => p.manager && p.active && p.user_id);
+    const accOpt = (p) => ACCS ? `<option value="">Chưa gắn</option>${ACCS.map((a) => `<option value="${a.id}" ${a.id === p.user_id ? "selected" : ""} ${PEOPLE.some((q) => q.id !== p.id && q.user_id === a.id) ? "disabled" : ""}>${esc(a.name)}${a.email && a.email !== a.name ? " · " + esc(a.email) : ""}</option>`).join("")}` : `<option>${p.user_id ? "Đã gắn" : "Đang tải…"}</option>`;
+    const rows = PEOPLE.map((p) => `<tr><td class="l"><input type="text" value="${esc(p.name)}" data-pname="${p.id}" aria-label="Tên" style="min-width:140px"></td>
+      <td class="l"><select data-pacc="${p.id}" aria-label="Tài khoản đăng nhập của ${esc(p.name)}" ${ACCS ? "" : "disabled"} style="max-width:260px">${accOpt(p)}</select></td>
+      <td><input type="checkbox" data-pmgr="${p.id}" ${p.manager ? "checked" : ""} aria-label="${esc(p.name)} là quản lý"></td>
+      <td><input type="checkbox" data-pact="${p.id}" ${p.active ? "checked" : ""} aria-label="${esc(p.name)} đang làm việc"></td>
+      <td>${N(cnt(p.id))}</td>
+      <td class="actions">${cnt(p.id) ? "" : `<button type="button" class="lnk danger" data-pdel="${p.id}">Xoá</button>`}</td></tr>`).join("");
+    const sum = (+CFG.w_done || 0) + (+CFG.w_time || 0) + (+CFG.w_qual || 0);
+    return `<div class="card"><div class="cardhead"><div><h2>Nhân sự</h2><p class="hint">Người được giao việc. Gắn tài khoản đăng nhập để người đó tự ghi kết quả việc của mình. <b>Quản lý</b> được tạo, sửa việc và chấm chất lượng.</p></div></div>
+      ${mgrLinked ? "" : '<div class="msg muted">Chưa ai được đánh dấu quản lý (có gắn tài khoản), nên hiện mọi tài khoản Kế toán đều có quyền quản lý. Hãy gắn tài khoản của cậu và tích ô Quản lý.</div>'}
+      ${PEOPLE.length ? `<div class="tw"><table><thead><tr><th class="l">Tên</th><th class="l">Tài khoản đăng nhập</th><th>Quản lý</th><th>Đang làm việc ${tip("Bỏ tích khi người này nghỉ: không giao được việc mới, vẫn giữ lịch sử và điểm các tháng trước.")}</th><th>Số việc</th><th><span class="sr-only">Thao tác</span></th></tr></thead><tbody>${rows}</tbody></table></div>` : Shell.empty("users", "Chưa có ai", "Thêm người ở ô dưới, hoặc tải file kế hoạch để tự thêm theo cột PIC.", "")}
+      <div class="stkbar" style="margin-top:12px"><label class="sr-only" for="pNew">Tên người mới</label><input type="text" id="pNew" placeholder="Tên người mới (như cột PIC)" maxlength="80"><button type="button" class="btn ghost sm" id="pAdd">${Shell.icon("plus")} Thêm người</button></div></div>
+      <div class="card"><h2>Cách tính điểm KPI</h2>
+      <p class="hint keep">Mỗi tháng, mỗi người có 3 phần, đều tính trên các việc <b>đã đến hạn</b> (đã xong, hoặc hạn đã qua; việc không có hạn thì hạn là cuối tháng). Việc huỷ không tính. Mỗi việc nhân hệ số theo mức ưu tiên.</p>
+      <ul class="hint" style="margin-top:-6px"><li><b>Hoàn thành</b> = việc đã xong ÷ việc đã đến hạn.</li><li><b>Đúng hạn</b> = việc xong trước hoặc đúng hạn ÷ việc đã đến hạn.</li><li><b>Chất lượng</b> = điểm quản lý chấm (1–5) của việc đã xong ÷ 5. Chưa chấm việc nào thì bỏ phần này, chia lại trọng số cho 2 phần kia.</li></ul>
+      <div class="form kset">
+        <label>Trọng số Hoàn thành (%)<input type="number" id="cfD" min="0" max="100" step="1" value="${CFG.w_done}"></label>
+        <label>Trọng số Đúng hạn (%)<input type="number" id="cfT" min="0" max="100" step="1" value="${CFG.w_time}"></label>
+        <label>Trọng số Chất lượng (%)<input type="number" id="cfQ" min="0" max="100" step="1" value="${CFG.w_qual}"></label>
+        <label>Hệ số việc ưu tiên Cao<input type="number" id="cfH" min="0.1" step="0.5" value="${CFG.p_high}"></label>
+        <label>Hệ số việc Trung bình<input type="number" id="cfM" min="0.1" step="0.5" value="${CFG.p_mid}"></label>
+        <label>Hệ số việc Thấp<input type="number" id="cfL" min="0.1" step="0.5" value="${CFG.p_low}"></label></div>
+      <div class="msg" id="cfMsg" role="status"></div>
+      <div class="kact"><span class="muted">Tổng trọng số hiện tại: ${N(sum)}%</span><span class="grow"></span><button type="button" class="btn" id="cfSave">Lưu cách tính</button></div></div>`;
+  }
+  async function loadAccs() { if (ACCS || !IS_MGR) return; const { data, error } = await sb.rpc("kpi_accounts"); ACCS = error ? [] : data || []; if (tab === "cd") paint(); }
+  async function updPerson(id, row, okMsg) {
+    const { error } = await sb.from("kpi_people").update(row).eq("id", id);
+    if (error) { Shell.toast((/duplicate|unique/i.test(error.message) ? "Tên hoặc tài khoản này đã có người khác dùng." : "Chưa lưu được: " + error.message), { err: true }); return load(); }
+    Object.assign(byId(id), row); Shell.toast(okMsg || "Đã lưu."); paint();
+  }
+
+  // ---------- sự kiện ----------
+  document.addEventListener("click", async (e) => {
+    const b = e.target.closest("button,[data-tab]"); if (!b) return;
+    if (b.closest(".more")) { const d = b.closest("details"); if (d && b.tagName === "BUTTON") d.open = false; }
+    if (b.dataset.tab) { tab = b.dataset.tab; history.replaceState(null, "", "#" + tab); if (tab === "cd") loadAccs(); return paint(); }
+    if (b.id === "reload" || b.id === "reload2") return load();
+    if (b.dataset.who) { FL.who = b.dataset.who; FL.st = ""; tab = "kh"; history.replaceState(null, "", "#kh"); return paint(); }
+    if (b.hasAttribute("data-late")) { FL.who = ""; FL.st = "late"; tab = "kh"; history.replaceState(null, "", "#kh"); return paint(); }
+    if (b.dataset.open) return openTask(b.dataset.open);
+    if (b.hasAttribute("data-add")) return openTask(null);
+    if (b.id === "kClr") { FL.who = FL.st = FL.q = ""; return paint(); }
+    if (b.id === "newMon") return newMonth();
+    if (b.id === "impBtn") { $("#impFile").value = ""; return $("#impFile").click(); }
+    if (b.id === "xlsx") return exportXlsx();
+    if (b.id === "iCancel") { IMP = null; busy = ""; return paint(); }
+    if (b.id === "iSave") return saveImport();
+    if (b.id === "pAdd") {
+      const n = norm($("#pNew").value); if (!n) { $("#pNew").focus(); return Shell.toast("Nhập tên người mới.", { err: true }); }
+      if (PEOPLE.some((p) => low(p.name) === low(n))) return Shell.toast(`"${n}" đã có trong danh sách.`, { err: true });
+      const { error } = await sb.from("kpi_people").insert({ name: n, sort: Math.max(0, ...PEOPLE.map((p) => p.sort || 0)) + 1 });
+      if (error) return Shell.toast("Chưa thêm được: " + error.message, { err: true });
+      Shell.toast(`Đã thêm ${n}.`); return load();
+    }
+    if (b.dataset.pdel) { const p = byId(b.dataset.pdel); if (!confirm(`Xoá "${p.name}" khỏi danh sách nhân sự? Người này chưa có việc nào nên không mất dữ liệu.`)) return;
+      const { error } = await sb.from("kpi_people").delete().eq("id", p.id); if (error) return Shell.toast("Chưa xoá được: " + error.message, { err: true });
+      Shell.toast(`Đã xoá ${p.name}.`, { undo: async () => { await sb.from("kpi_people").insert({ id: p.id, name: p.name, user_id: p.user_id, manager: p.manager, active: p.active, sort: p.sort }); load(); } }); return load(); }
+    if (b.id === "cfSave") {
+      const g = (s) => +$(s).value, row = { w_done: g("#cfD"), w_time: g("#cfT"), w_qual: g("#cfQ"), p_high: g("#cfH"), p_mid: g("#cfM"), p_low: g("#cfL") }, msg = $("#cfMsg");
+      const bad = [row.w_done, row.w_time, row.w_qual].some((x) => !(x >= 0 && x <= 100)) ? "Trọng số phải từ 0 đến 100." : row.w_done + row.w_time + row.w_qual !== 100 ? `Tổng 3 trọng số phải bằng 100% (đang là ${row.w_done + row.w_time + row.w_qual}%).` : [row.p_high, row.p_mid, row.p_low].some((x) => !(x > 0)) ? "Hệ số ưu tiên phải lớn hơn 0." : "";
+      if (bad) { msg.className = "msg neg"; msg.textContent = bad; return; }
+      const { error } = await sb.from("kpi_config").update({ ...row, updated_at: new Date().toISOString() }).eq("id", 1);
+      if (error) { msg.className = "msg neg"; msg.textContent = "Chưa lưu được: " + error.message; return; }
+      Object.assign(CFG, row); Shell.toast("Đã lưu cách tính. Điểm KPI mọi tháng được tính lại theo cách mới."); paint();
+    }
+  });
+  document.addEventListener("change", async (e) => {
+    const t = e.target;
+    if (t.id === "kMon") { MON = t.value; store.set("kpi_month", MON); return paint(); }
+    if (t.id === "kWho") { FL.who = t.value; return paint(); }
+    if (t.id === "kSt") { FL.st = t.value; return paint(); }
+    if (t.id === "impFile" && t.files[0]) return readImport(t.files[0]);
+    if (t.dataset.isheet != null) { IMP.sheets[+t.dataset.isheet].on = t.checked; return paint(); }
+    if (t.dataset.irep != null) { IMP.sheets[+t.dataset.irep].replace = t.checked; return paint(); }
+    if (t.id === "iAssign") { IMP.assign = t.value; return; }
+    if (t.dataset.pname) { const n = norm(t.value), p = byId(t.dataset.pname); if (!n) { t.value = p.name; return Shell.toast("Tên không được để trống.", { err: true }); } if (n !== p.name) return updPerson(p.id, { name: n }, "Đã đổi tên."); }
+    if (t.dataset.pacc) return updPerson(t.dataset.pacc, { user_id: t.value || null }, t.value ? "Đã gắn tài khoản." : "Đã bỏ gắn tài khoản.");
+    if (t.dataset.pmgr) { const p = byId(t.dataset.pmgr);
+      if (!t.checked && p.user_id === ME.id && ME.role !== "admin" && !confirm("Bỏ quyền quản lý của chính cậu? Sau đó cậu sẽ không sửa được kế hoạch và cách tính nữa (trừ khi là admin).")) { t.checked = true; return; }
+      return updPerson(p.id, { manager: t.checked }, t.checked ? `${p.name} là quản lý.` : `${p.name} không còn là quản lý.`); }
+    if (t.dataset.pact) { const p = byId(t.dataset.pact); return updPerson(p.id, { active: t.checked }, t.checked ? `${p.name} đang làm việc.` : `${p.name} đã chuyển sang nghỉ.`); }
+  });
+  let qT; document.addEventListener("input", (e) => { if (e.target.id === "kQ") { clearTimeout(qT); qT = setTimeout(() => { FL.q = e.target.value; paint(); }, 200); } });
+  window.addEventListener("hashchange", () => { const h = location.hash.slice(1); if (TABS().some(([k]) => k === h)) { tab = h; if (tab === "cd") loadAccs(); paint(); } });
+
+  await load();
+  if (tab === "cd") loadAccs();
+})();
+</script>
+</body>
+</html>
