@@ -10,7 +10,7 @@
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Be+Vietnam+Pro:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap">
 <link rel="icon" type="image/png" href="img/favicon.png">
-<link rel="stylesheet" href="css/app.css?v=20261214b">
+<link rel="stylesheet" href="css/app.css?v=20261214d">
 </head>
 <body>
 <div class="app">
@@ -198,9 +198,54 @@
       ${ids.map((id) => `<tr><td class="l">${esc(pName(id))}</td>${hist.map((h) => `<td>${h.ps[id] == null ? '<span class="muted">–</span>' : S(h.ps[id])}</td>`).join("")}</tr>`).join("")}
       <tr class="tot"><td class="l"><b>Bình quân</b></td>${hist.map((h) => `<td><b>${S(h.t)}</b></td>`).join("")}</tr></tbody></table></div></div>`;
     return `<div class="bctitle"><h2>Kết quả công việc tháng ${mLabel(m)}</h2><p>${m === curMonth ? "Tạm tính đến " + fmtD(today) : "Cả tháng"} · ${N(ps.filter((p) => p.id).length)} người · ${N(monTasks(m).length)} việc</p></div>${tiles}
+      ${dashboard(m, ps)}
       <div class="card"><div class="cardhead"><div><h2>Kết quả từng người</h2><p class="hint">Bấm tên để xem danh sách việc. Xếp loại: từ 90 điểm Xuất sắc, 75 Tốt, 60 Đạt, dưới 60 Cần cải thiện.</p></div></div>
       <div class="tw"><table><thead><tr><th class="l">Người</th><th>Việc xong / tổng</th><th>Hoàn thành ${tip("Việc đã xong / việc đã đến hạn, có hệ số theo mức ưu tiên.")}</th><th>Đúng hạn ${tip("Việc xong không trễ hạn / việc đã đến hạn.")}</th><th>Quản lý đánh giá ${tip("Điểm chất lượng quản lý chấm (1–5) cho việc đã xong, quy ra %. Chưa chấm việc nào thì điểm KPI chỉ tính các phần còn lại. Dòng nhỏ bên dưới là điểm nhân sự tự đánh giá để đối chiếu.")}</th><th>Điểm KPI ${tip(kpiFormula() + ", thang 100.")}</th></tr></thead><tbody>${rows}</tbody></table></div></div>
       ${lateCard}${histCard}`;
+  }
+
+  // ---------- biểu đồ (dashboard) ----------
+  const ST4 = [["done", "Hoàn thành", "var(--good)"], ["doing", "Đang làm", "var(--info)"], ["todo", "Chưa bắt đầu", "var(--faint)"], ["late", "Quá hạn", "var(--bad)"]];
+  const st4 = (t) => isLate(t) ? "late" : t.status;
+  function dashboard(m, ps) {
+    const named = ps.filter((p) => p.id), list = monTasks(m);
+    // 1) Điểm KPI từng người: thanh ngang, vạch mốc 60 / 75 / 90.
+    const kRows = named.slice().sort((a, b) => (b.r.kpi ?? -1) - (a.r.kpi ?? -1)).map((p) => { const k = p.r.kpi, g = GRADE(k);
+      return `<div class="kbrow"><button type="button" class="lnk" data-who="${esc(p.id)}">${esc(p.name)}</button>
+        <div class="kbtrack" role="img" aria-label="${esc(p.name)}: ${k == null ? "chưa có số" : S(k) + " điểm, " + g[0]}">${[60, 75, 90].map((x) => `<i class="kbref" style="left:${x}%"></i>`).join("")}<span class="kbfill${k != null && k < .6 ? " bad" : ""}" style="width:${k == null ? 0 : Math.max(1, k * 100)}%"></span></div>
+        <b class="kbv">${S(k)}</b><span class="kbg">${g ? `<span class="pill ${g[1]}">${g[0]}</span>` : '<span class="muted">chưa có số</span>'}</span></div>`; }).join("");
+    const card1 = `<div class="card"><h2>Điểm KPI từng người ${tip("Điểm KPI thang 100, xếp từ cao xuống thấp. Vạch mờ là các mốc xếp loại 60 (Đạt), 75 (Tốt), 90 (Xuất sắc). Thanh đỏ: dưới 60 điểm.")}</h2>
+      <div class="kbscale" aria-hidden="true"><span></span><div><span style="left:0">0</span><span style="left:60%">60</span><span style="left:75%">75</span><span style="left:90%">90</span></div></div>
+      ${kRows || Shell.empty("inbox", "Chưa có ai được giao việc", "", "")}</div>`;
+    // 2) Tình trạng công việc: thanh xếp chồng theo người + tổng.
+    const cnt = (arr) => { const c = { done: 0, doing: 0, todo: 0, late: 0 }; arr.forEach((t) => { if (t.status !== "cancel") c[st4(t)]++; }); c.n = c.done + c.doing + c.todo + c.late; return c; };
+    const stack = (c, lab) => c.n ? `<div class="kstack" role="img" aria-label="${esc(lab)}: ${ST4.filter(([k]) => c[k]).map(([k, l]) => `${l} ${c[k]}`).join(", ")}">${ST4.filter(([k]) => c[k]).map(([k, l, col]) => `<i style="width:${c[k] / c.n * 100}%;background:${col}" title="${l}: ${c[k]} việc"></i>`).join("")}</div>` : '<div class="kstack"></div>';
+    const T = cnt(list);
+    const sRows = named.map((p) => { const c = cnt(list.filter((t) => t.person_id === p.id));
+      return `<div class="kbrow"><button type="button" class="lnk" data-who="${esc(p.id)}">${esc(p.name)}</button>${stack(c, p.name)}<b class="kbv">${N(c.done)}/${N(c.n)}</b><span class="kbg">${c.late ? `<span class="neg">${N(c.late)} quá hạn</span>` : ""}</span></div>`; }).join("");
+    const card2 = `<div class="card"><h2>Tình trạng công việc ${tip("Số việc theo trạng thái của từng người (không tính việc huỷ). Số bên phải: việc xong / tổng việc.")}</h2>
+      <div class="klegend">${ST4.map(([k, l, col]) => `<span><i style="background:${col}"></i>${l} <b>${N(T[k])}</b> <span class="muted">${T.n ? P(T[k] / T.n) : ""}</span></span>`).join("")}</div>
+      ${stack(T, "Cả nhóm")}<div style="height:14px"></div>${sRows}</div>`;
+    // 3) Xu hướng các tháng: 3 đường cùng thang 0–100.
+    const ms = months().filter((x) => x <= m).slice(-6);
+    let card3 = "";
+    if (ms.length >= 2) {
+      const ser = ms.map((x) => teamOf(x)), lines = [["kpi", "Điểm KPI bình quân", "var(--accent)", 2.6], ["done", "Tỷ lệ hoàn thành", "var(--info)", 1.6], ["time", "Tỷ lệ đúng hạn", "var(--warn)", 1.6]];
+      const W = 720, H = 230, L = 40, Rr = 24, Tp = 14, B = 30, iw = W - L - Rr, ih = H - Tp - B, x = (i) => L + (ms.length === 1 ? iw / 2 : i * iw / (ms.length - 1)), y = (v) => Tp + ih - v * ih;
+      let g = "";
+      [0, .25, .5, .75, 1].forEach((v) => { g += `<line x1="${L}" x2="${W - Rr}" y1="${y(v)}" y2="${y(v)}" stroke="var(--line)"/><text x="${L - 8}" y="${y(v) + 4}" text-anchor="end" font-size="11" fill="var(--muted)">${v * 100}</text>`; });
+      ms.forEach((mm, i) => { g += `<text x="${x(i)}" y="${H - 8}" text-anchor="middle" font-size="11" fill="var(--muted)">${mLabel(mm)}${mm === curMonth ? "*" : ""}</text>`; });
+      for (const [k, l, col, sw] of lines) {
+        const pts = ser.map((r, i) => r[k] == null ? null : [x(i), y(r[k]), r[k], ms[i]]).filter(Boolean);
+        if (pts.length > 1) g += `<polyline points="${pts.map((p) => p[0].toFixed(1) + "," + p[1].toFixed(1)).join(" ")}" fill="none" stroke="${col}" stroke-width="${sw}" stroke-linejoin="round"/>`;
+        g += pts.map((p) => `<circle cx="${p[0].toFixed(1)}" cy="${p[1].toFixed(1)}" r="${k === "kpi" ? 4.5 : 3.5}" fill="var(--panel)" stroke="${col}" stroke-width="2"><title>${l} tháng ${mLabel(p[3])}: ${k === "kpi" ? S(p[2]) + " điểm" : P(p[2])}</title></circle>`).join("");
+        const lp = pts[pts.length - 1]; if (k === "kpi" && lp) g += `<text x="${lp[0]}" y="${lp[1] + 20}" text-anchor="middle" font-size="12" font-weight="700" fill="var(--accent-ink)">${S(lp[2])}</text>`;
+      }
+      card3 = `<div class="card"><h2>Xu hướng qua các tháng ${tip("Điểm KPI bình quân, tỷ lệ hoàn thành và tỷ lệ đúng hạn của cả nhóm, cùng thang 0–100. Rê chuột / chạm vào điểm để xem số. Dấu * là tháng đang diễn ra (tạm tính).")}</h2>
+        <svg class="chart" viewBox="0 0 ${W} ${H}" role="img" aria-label="Xu hướng điểm KPI, tỷ lệ hoàn thành và đúng hạn qua ${ms.length} tháng">${g}</svg>
+        <div class="chart-legend">${lines.map(([, l, col, sw]) => `<span><i class="sw" style="background:${col};height:${sw > 2 ? 4 : 3}px;vertical-align:3px"></i>${l}</span>`).join("")}</div></div>`;
+    }
+    return `<div class="grid2 even kdash">${card1}${card2}</div>${card3}`;
   }
 
   function filtered() {
