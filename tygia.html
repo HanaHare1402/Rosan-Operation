@@ -77,6 +77,9 @@
   let MON = store.get("fx_month", curMonth);
   let ENTRY = null;                           // ngày đang nhập trong ô "Nhập tỷ giá"
   const active = () => CURS.filter((c) => c.active);
+  // Loại tiền Vietcombank có niêm yết, được lấy tự động 9:00 sáng mỗi ngày (tỷ giá Bán). Peso không có trên Vietcombank.
+  const VCB = ["USD", "CNY", "THB", "EUR", "JPY", "GBP", "AUD", "SGD", "KRW", "HKD", "CAD", "CHF"];
+  const AUTO = "Tự động – Vietcombank";
   const rateOf = (d, c) => { const r = DAILY.find((x) => x.day === d && x.currency === c); return r ? +r.rate : null; };
   const closed = (m, c) => CLOSE.find((x) => x.month === m && x.currency === c);
   const prevRate = (d, c) => { let best = null; for (const x of DAILY) if (x.currency === c && x.day < d && (!best || x.day > best.day)) best = x; return best ? +best.rate : null; };
@@ -153,7 +156,7 @@
       const dflt = ENTRY && ENTRY.slice(0, 7) === m.slice(0, 7) ? ENTRY : rateOf(lastDay(m), cs[0].code) == null || !miss.length ? lastDay(m) : miss[miss.length - 1];
       ENTRY = dflt;
       const allClosed = cs.every((c) => closed(m, c.code));
-      entry = allClosed ? "" : `<div class="card" id="fxEntry"><div class="cardhead"><div><h2>Nhập tỷ giá</h2><p class="hint">Số VNĐ đổi được 1 đơn vị tiền, VD 1 PHP = 403,25 VNĐ. Mỗi ngày nhập một lần; nhập lại cùng ngày là sửa.</p></div></div>
+      entry = allClosed ? "" : `<div class="card" id="fxEntry"><div class="cardhead"><div><h2>Nhập tỷ giá</h2><p class="hint">Số VNĐ đổi được 1 đơn vị tiền, VD 1 PHP = 403,25 VNĐ. Mỗi ngày nhập một lần; nhập lại cùng ngày là sửa. USD, CNY, THB tự lấy tỷ giá bán Vietcombank lúc 9:00 sáng; kế toán sửa tay thì giữ số của kế toán.</p></div></div>
         <div class="fxform">
           <label>Ngày<input type="date" id="fxDay" value="${dflt}" min="${m}" max="${lastDay(m)}"></label>
           ${cs.map((c) => { const v = rateOf(dflt, c.code), pv = prevRate(dflt, c.code), lk = closed(m, c.code);
@@ -171,13 +174,14 @@
       <div class="fxact">${canClose ? `<button type="button" class="btn sm" id="fxClose">${Shell.icon("lock")} Chốt tỷ giá tháng ${mLabel(m)}</button>` : CAN_EDIT && ended && !cs.every((c) => closed(m, c.code)) ? `<span class="pill p-warn">Nhập đủ ngày để chốt</span>` : ""}
         <details class="more"><summary aria-label="Thao tác khác" title="Thao tác khác">⋯</summary><div class="menu">
           ${CAN_EDIT && days.some((d) => cs.some((c) => rateOf(d, c.code) == null && !closed(m, c.code))) ? '<button type="button" id="fxFill">Điền ngày còn trống bằng tỷ giá ngày liền trước</button>' : ""}
+          ${CAN_EDIT && cs.some((c) => VCB.includes(c.code) && !closed(m, c.code)) ? `<button type="button" id="fxVcb">Lấy tỷ giá bán Vietcombank tháng ${mLabel(m)} (${cs.filter((c) => VCB.includes(c.code)).map((c) => c.code).join(", ")})</button>` : ""}
           ${CAN_EDIT && anyClosed ? '<button type="button" id="fxOpen">Mở chốt tháng này (để sửa tỷ giá ngày)</button>' : ""}
           <button type="button" id="fxXlsx">Tải Excel tháng ${mLabel(m)}</button></div></details></div></div>`;
     const rows = days.slice().reverse().map((d) => { const w = wd(d), last = DAILY.filter((x) => x.day === d).sort((a, b) => String(b.updated_at).localeCompare(String(a.updated_at)))[0];
       return `<tr${w === 0 || w === 6 ? ' class="fxwk"' : ""}><td class="l">${CAN_EDIT && !cs.every((c) => closed(m, c.code)) ? `<button type="button" class="lnk" data-day="${d}" aria-label="Nhập / sửa tỷ giá ngày ${fmtD(d)}">${fmtD(d)}</button>` : fmtD(d)} <span class="muted">${WD[w]}</span></td>
         ${cs.map((c) => { const v = rateOf(d, c.code), pv = prevRate(d, c.code), ch = v != null && pv != null ? v - pv : null;
           return `<td>${v == null ? '<span class="pill p-warn">Chưa nhập</span>' : `<b>${R(v)}</b>${ch && Math.abs(ch) >= .005 ? `<div class="sub2">${ch > 0 ? "▲" : "▼"} ${R(Math.abs(ch))}</div>` : ""}`}</td>`; }).join("")}
-        <td class="l"><span class="muted">${last && last.updated_by_name ? esc(last.updated_by_name) : ""}</span></td></tr>`; }).join("");
+        <td class="l"><span class="muted">${(() => { const ns = [...new Set(DAILY.filter((x) => x.day === d).map((x) => x.updated_by_name).filter(Boolean))]; return ns.map((n) => n === AUTO ? "Vietcombank (tự động)" : esc(n)).join(", "); })()}</span></td></tr>`; }).join("");
     const foot = `<tfoot><tr><td class="l">Tổng tỷ giá</td>${cs.map((c) => `<td>${RT[c.code].n ? R(RT[c.code].total) : "–"}</td>`).join("")}<td></td></tr>
       <tr><td class="l">Số ngày đã nhập</td>${cs.map((c) => { const r = RT[c.code]; return `<td>${N(r.n)} / ${N(r.nd)}</td>`; }).join("")}<td></td></tr>
       <tr class="fxavg"><td class="l"><b>Tỷ giá áp dụng tháng</b> ${tip(formula)}</td>${cs.map((c) => { const r = RT[c.code]; return `<td><b>${R(r.rate)}</b><div class="sub2">${r.closed ? "Đã chốt" : r.n ? "Tạm tính" : ""}</div></td>`; }).join("")}<td></td></tr></tfoot>`;
@@ -256,6 +260,19 @@
     for (const c of ok) { const { error } = await sb.rpc("fx_close_month", { p_month: m, p_currency: c.code }); if (error) { Shell.toast(`Chưa chốt được ${c.code}: ${error.message}`, { err: true }); return load(); } }
     await load(); Shell.toast(`Đã chốt tỷ giá tháng ${mLabel(m)}: ${ok.map((c) => c.code).join(", ")}.`, { undo: () => reopen(m, ok.map((c) => c.code), true) });
   }
+  async function syncVcb() {
+    const m = MON;
+    Shell.toast(`Đang lấy tỷ giá bán Vietcombank tháng ${mLabel(m)}… (khoảng 10–30 giây)`);
+    try {
+      const r = await Auth.callFn("fx-vcb", { action: "sync", from: m, to: lastDay(m) });
+      await load();
+      const extra = [r.kept_manual ? `giữ nguyên ${N(r.kept_manual)} ô kế toán đã nhập tay` : "", r.errors && r.errors.length ? `${N(r.errors.length)} ngày Vietcombank chưa trả số` : ""].filter(Boolean).join("; ");
+      Shell.toast(`Đã lấy ${N(r.saved)} tỷ giá từ Vietcombank${extra ? " (" + extra + ")" : ""}.`, r.errors && r.errors.length && !r.saved ? { err: true } : {});
+    } catch (e) {
+      const msg = e.message || String(e);
+      Shell.toast(/Failed to send|not found|404|FunctionsFetchError|FunctionsHttpError/i.test(msg) ? "Chưa gọi được chức năng lấy tỷ giá Vietcombank: chức năng chưa được cài trên Supabase (tự cài sau khi gộp code, chờ vài phút rồi thử lại)." : "Chưa lấy được tỷ giá Vietcombank: " + msg, { err: true });
+    }
+  }
   async function reopen(m, codes, silent) {
     if (!silent && !confirm(`Mở chốt tỷ giá tháng ${mLabel(m)} (${codes.join(", ")})? Tỷ giá tháng sẽ quay về "Tạm tính" và tính lại theo tỷ giá ngày cho tới khi chốt lần nữa.`)) return;
     const { error } = await sb.from("fx_month_close").delete().eq("month", m).in("currency", codes);
@@ -293,6 +310,7 @@
     if (b.dataset.day) { ENTRY = b.dataset.day; paint(); const f = $("#fxEntry"); if (f) { f.scrollIntoView({ behavior: "smooth", block: "start" }); const i = f.querySelector("input[data-cur]:not([disabled])"); if (i) i.focus({ preventScroll: true }); } return; }
     if (b.id === "fxSave") return saveEntry();
     if (b.id === "fxFill") return fillGaps();
+    if (b.id === "fxVcb") return syncVcb();
     if (b.id === "fxClose") return closeMonth();
     if (b.id === "fxOpen") return reopen(MON, active().filter((c) => closed(MON, c.code)).map((c) => c.code));
     if (b.id === "fxXlsx") return exportXlsx();
