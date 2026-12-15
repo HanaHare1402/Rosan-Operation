@@ -56,31 +56,36 @@
   const pct = (v) => (Math.abs(v) * 100).toFixed(1).replace(".", ",") + "%";
   async function fetchAll(mk) { let out = []; for (let i = 0; ; i += 1000) { const r = await mk().range(i, i + 999); if (r.error) return r; out = out.concat(r.data || []); if (!r.data || r.data.length < 1000) return { data: out }; } }
 
-  const METHOD = "Cách tính hiện tại (tạm thời): giá vốn của tháng = đơn giá (VNĐ) của lần nhập gần nhất tính đến ngày cuối tháng, lấy từ dữ liệu nhập hàng ở Cài đặt → Giá vốn. Chưa có lần nhập nào trước đó thì lấy lần nhập sớm nhất. Combo = tổng giá vốn từng món × số lượng món trong combo. Ô có ▲ / ▼: giá đổi so với tháng liền trước (tăng là xấu, giảm là tốt).";
+  const METHOD = "Ưu tiên số trong file giá vốn kế toán tải lên (nút “Tải file giá vốn”). SKU / tháng chưa có trong file thì tạm tính: giá vốn của tháng = đơn giá (VNĐ) của lần nhập gần nhất tính đến ngày cuối tháng, lấy từ dữ liệu nhập hàng ở Cài đặt → Giá vốn. Chưa có lần nhập nào trước đó thì lấy lần nhập sớm nhất. Combo = tổng giá vốn từng món × số lượng món trong combo. Ô có ▲ / ▼: giá đổi so với tháng liền trước (tăng là xấu, giảm là tốt).";
 
   // ---------- trạng thái ----------
   let loading = true, loadedAt = null, err = "", ROWS = [], minMonth = curMonth;
+  // Giá vốn kế toán tải lên từ file (bảng cost_monthly). CM_ERR: database chưa có bảng.
+  let CM_ERR = "", HAS_FILE = false, IMP = null;
+  const CAN_UP = ME.role === "admin" || ME.role === "ke_toan";
   const S = { per: store.get("per", "6"), kind: store.get("kind", "all"), grp: "all", q: "", show: 150 };
 
   // ---------- tải dữ liệu ----------
   async function load() {
     loading = true; err = ""; paint();
-    const [w, r, k, p, a] = await Promise.all([
+    const [w, r, k, p, a, cm] = await Promise.all([
       sb.from("warehouses").select("id,name,active,sort").order("sort"),
       sb.rpc("stock_report_all"),
       sb.rpc("stock_kit_list_all"),
       fetchAll(() => sb.from("purchases").select("id,code,name_en,purchase_date,unit_cost_vnd").order("id")),
       sb.from("product_alias").select("pos_key,cost_code"),
+      fetchAll(() => sb.from("cost_monthly").select("sku_key,month,sku,name,kind,grp,cost_vnd").order("sku_key").order("month")),
     ]);
+    CM_ERR = cm.error ? (/cost_monthly|relation|schema cache|does not exist/i.test(cm.error.message || "") ? "sql" : cm.error.message) : "";
     loading = false; loadedAt = new Date();
     const e = [w, r, p].find((x) => x.error);
     if (e) { err = e.error.message; return paint(); }
-    build(w.data || [], r.data || [], k.error ? [] : (k.data || []), p.data || [], a.error ? [] : (a.data || []));
+    build(w.data || [], r.data || [], k.error ? [] : (k.data || []), p.data || [], a.error ? [] : (a.data || []), cm.error ? [] : (cm.data || []));
     paint();
   }
 
   // Giá nhập theo mã / tên tiếng Anh; tra giá tại một ngày giống hàm cost_at trên database.
-  function build(whs, stock, kits, purch, alias) {
+  function build(whs, stock, kits, purch, alias, cmRows) {
     const AL = new Map(alias.map((x) => [low(x.pos_key), x.cost_code]));
     const byCode = new Map(), byName = new Map();
     const put = (m, key, x) => { if (!key) return; if (!m.has(key)) m.set(key, []); m.get(key).push(x); };
@@ -110,7 +115,18 @@
         at: (day) => { let t = 0; for (const y of items) { const v = y.s ? y.s.at(day) : at(y.h, day); if (v == null) return null; t += v * y.qty; } return t; } });
     });
     const cmp = (a, b) => [...a.grp].join(", ").localeCompare([...b.grp].join(", "), "vi") || String(a.code).localeCompare(String(b.code), "vi");
-    ROWS = [...[...P.values()].sort(cmp), ...C.sort(cmp)].map((o) => Object.assign(o, { grpTxt: [...o.grp].join(", ") || "Chưa rõ kho" }));
+    // Giá trong file kế toán tải lên: ưu tiên hơn số tạm tính; SKU chỉ có trong file thì thêm dòng mới.
+    const F = new Map();
+    cmRows.forEach((x) => { let o = F.get(x.sku_key); if (!o) { o = { sku: x.sku, name: x.name, kind: x.kind, grp: x.grp, m: new Map() }; F.set(x.sku_key, o); }
+      const m = String(x.month).slice(0, 7); o.m.set(m, +x.cost_vnd); if (m < minMonth) minMonth = m; if (x.name) o.name = x.name; if (x.kind) o.kind = x.kind; if (x.grp) o.grp = x.grp; });
+    HAS_FILE = F.size > 0;
+    const isCombo = (t) => /combo|bộ|set/i.test(String(t || ""));
+    const all = [...P.values(), ...C];
+    all.forEach((o) => { const f = F.get(low(o.code)); if (!f) return; o.file = f; F.delete(low(o.code));
+      if (f.grp) o.grp = new Set([f.grp]); if (f.name && !o.name) o.name = f.name; if (f.kind) o.kind = isCombo(f.kind) ? "combo" : "don"; });
+    F.forEach((f, k) => all.push({ key: "f:" + k, kind: isCombo(f.kind) ? "combo" : "don", code: f.sku, name: f.name || "", grp: new Set([f.grp || "Chưa rõ nhóm"]), file: f, at: () => null }));
+    const ord = (o) => o.kind === "combo" ? 1 : 0;
+    ROWS = all.sort((a, b) => ord(a) - ord(b) || cmp(a, b)).map((o) => Object.assign(o, { grpTxt: [...o.grp].join(", ") || "Chưa rõ kho" }));
   }
 
   // ---------- kỳ ----------
@@ -126,7 +142,8 @@
       && (!q || low(r.code).includes(q) || low(r.name).includes(q)));
   }
   // Giá từng tháng của một dòng (tính một lần cho mỗi kỳ).
-  function costs(r, ms) { const k = ms.join(","); if (r._k !== k) { r._k = k; r._c = ms.map((m) => r.at(mEnd(m))); } return r._c; }
+  // r._s[j] = true khi số lấy từ file kế toán tải lên, false khi tạm tính từ giá nhập.
+  function costs(r, ms) { const k = ms.join(","); if (r._k !== k) { r._k = k; r._s = ms.map((m) => !!(r.file && r.file.m.has(m))); r._c = ms.map((m, j) => r._s[j] ? r.file.m.get(m) : r.at(mEnd(m))); } return r._c; }
 
   // ---------- vẽ ----------
   function fresh() {
@@ -146,7 +163,8 @@
       <label class="sr-only" for="gvPer">Kỳ</label><select id="gvPer">${[["6", "6 tháng gần nhất"], ["12", "12 tháng gần nhất"], ...yrs.map((y) => ["y" + y, "Năm " + y])].map(([k, l]) => `<option value="${k}" ${S.per === k ? "selected" : ""}>${l}</option>`).join("")}</select>
       <label class="sr-only" for="gvGrp">Nhóm hàng</label><select id="gvGrp"><option value="all">Tất cả nhóm hàng</option>${grps.map((g) => `<option value="${esc(g)}" ${S.grp === g ? "selected" : ""}>${esc(g)}</option>`).join("")}</select>
       <input type="search" id="gvQ" placeholder="Tìm SKU hoặc tên" value="${esc(S.q)}" aria-label="Tìm SKU hoặc tên"><span class="grow"></span>
-      <button type="button" class="btn ghost sm" id="gvXlsx" ${rows.length ? "" : "disabled"}>Tải Excel</button></div>`;
+      ${CAN_UP ? `<button type="button" class="btn sm" id="gvUp">${Shell.icon("plus")} Tải file giá vốn</button><input type="file" id="gvFile" accept=".xlsx,.xls,.csv" hidden>` : ""}
+      <button type="button" class="btn ghost sm" id="gvXlsx" ${rows.length ? "" : "disabled"}>Tải Excel</button></div>${vImp()}`;
 
     // Chỉ số: tính trên các dòng đang lọc, tháng cuối của kỳ so với tháng liền trước.
     let nDon = 0, nCombo = 0, miss = 0, up = 0, dn = 0;
@@ -156,9 +174,10 @@
       <div class="kpi primary"><div class="l">Mã hàng đang xem ${tip("Đơn lẻ: mã hàng trong kho. Combo: mã bán trên POS gồm nhiều món (khai báo ở Kho hàng → Combo, hoặc tự tách theo tên “A + B”, “A x2”).")}</div><div class="v">${N(rows.length)}</div><div class="n">${N(nDon)} đơn lẻ · ${N(nCombo)} combo</div></div>
       <div class="kpi"><div class="l">Tăng giá trong ${lm.toLowerCase()} ${tip("Số mã có giá vốn cuối tháng cao hơn tháng liền trước.")}</div><div class="v">${N(up)}</div><div class="n">${up ? '<span class="delta bad">▲ tăng so với tháng trước</span>' : '<span class="delta flat">không mã nào tăng</span>'}</div></div>
       <div class="kpi"><div class="l">Giảm giá trong ${lm.toLowerCase()} ${tip("Số mã có giá vốn cuối tháng thấp hơn tháng liền trước.")}</div><div class="v">${N(dn)}</div><div class="n">${dn ? '<span class="delta good">▼ giảm so với tháng trước</span>' : '<span class="delta flat">không mã nào giảm</span>'}</div></div>
-      <div class="kpi"><div class="l">Chưa có giá vốn ${tip("Mã chưa khớp được với dữ liệu nhập hàng (combo: thiếu giá ít nhất một món). Gán mã ở Cài đặt → Giá vốn.")}</div><div class="v">${N(miss)}</div><div class="n">${miss ? `<span class="pill p-warn">Cần bổ sung</span> <a class="lnk" href="admin#giavon">Mở Cài đặt → Giá vốn</a>` : '<span class="pill p-good">✓ Đủ giá vốn</span>'}</div></div></div>`;
+      <div class="kpi"><div class="l">Chưa có giá vốn ${tip("Mã không có giá trong file giá vốn đã tải lên và cũng chưa khớp được với dữ liệu nhập hàng (combo: thiếu giá ít nhất một món). Bổ sung vào file rồi tải lại, hoặc gán mã ở Cài đặt → Giá vốn.")}</div><div class="v">${N(miss)}</div><div class="n">${miss ? `<span class="pill p-warn">Cần bổ sung</span> <a class="lnk" href="admin#giavon">Mở Cài đặt → Giá vốn</a>` : '<span class="pill p-good">✓ Đủ giá vốn</span>'}</div></div></div>`;
 
-    const title = `<div class="bctitle"><h2>Bảng giá vốn ${tip(METHOD)}</h2><p>Nhóm hàng: ${S.grp === "all" ? "Tất cả" : esc(S.grp)}, ${ms.length > 1 ? `từ ${mLabel(ms[0]).toLowerCase()} đến ${lm.toLowerCase()}` : lm.toLowerCase()}</p></div>`;
+    const title = `<div class="bctitle"><h2>Bảng giá vốn ${tip(METHOD)}</h2><p>Nhóm hàng: ${S.grp === "all" ? "Tất cả" : esc(S.grp)}, ${ms.length > 1 ? `từ ${mLabel(ms[0]).toLowerCase()} đến ${lm.toLowerCase()}` : lm.toLowerCase()}</p></div>`
+      + (HAS_FILE ? `<p class="hint keep" style="margin:-4px 0 10px;text-align:center">Số thường: lấy từ file giá vốn kế toán tải lên. Số có dấu <b>≈</b>: tạm tính từ giá nhập gần nhất vì file chưa có SKU / tháng đó.</p>` : "");
     if (!rows.length) return bar + kpis + `<div class="card">${title}${Shell.empty("filter", "Không có mã nào khớp bộ lọc", "Thử bỏ bớt điều kiện lọc hoặc đổi từ khoá tìm.", '<button type="button" class="btn ghost sm" id="gvClear">Xoá lọc</button>')}</div>`;
 
     const W = [48, 96, 100, 180, 190], MW = 104, tw = W.reduce((a, b) => a + b, 0) + MW * ms.length;
@@ -169,10 +188,107 @@
       const c = costs(r, ms);
       return `<tr><td class="muted">${N(i + 1)}</td><td class="l">${r.kind === "combo" ? '<span class="pill p-info">Combo</span>' : "Đơn lẻ"}</td><td class="l" title="${esc(r.grpTxt)}">${esc(r.grpTxt)}</td><td class="l stk" title="${esc(r.code)}"><b>${esc(r.code)}</b></td><td class="l wrap">${esc(r.name) || '<span class="muted">–</span>'}</td>`
         + c.map((v, j) => { const p = j > 0 ? c[j - 1] : null, ch = v != null && p != null && Math.abs(v - p) >= 0.5;
-          return `<td>${v == null ? '<span class="muted" title="Chưa có giá vốn">–</span>' : M(v)}${ch ? `<div><span class="delta ${v > p ? "bad" : "good"}" title="${v > p ? "Tăng" : "Giảm"} ${M(Math.abs(v - p))} so với tháng trước">${v > p ? "▲" : "▼"} ${pct((v - p) / p)}</span></div>` : ""}</td>`; }).join("") + "</tr>";
+          const est = HAS_FILE && v != null && !r._s[j];
+          return `<td>${v == null ? '<span class="muted" title="Chưa có giá vốn">–</span>' : est ? `<span class="muted" title="Tạm tính từ giá nhập gần nhất">≈ ${M(v)}</span>` : M(v)}${ch ? `<div><span class="delta ${v > p ? "bad" : "good"}" title="${v > p ? "Tăng" : "Giảm"} ${M(Math.abs(v - p))} so với tháng trước">${v > p ? "▲" : "▼"} ${pct((v - p) / p)}</span></div>` : ""}</td>`; }).join("") + "</tr>";
     }).join("");
     const more = rows.length > S.show ? `<div style="text-align:center;margin-top:10px"><button type="button" class="btn ghost sm" id="gvMore">Xem thêm ${N(Math.min(150, rows.length - S.show))} mã (còn ${N(rows.length - S.show)})</button></div>` : "";
     return bar + kpis + `<div class="card">${title}<div class="tw rzbox"><table class="rztab" style="min-width:${tw}px;width:100%">${cg}${head}<tbody>${body}</tbody></table></div>${more}</div>`;
+  }
+
+  // ---------- Tải file giá vốn ----------
+  // Đọc file theo mẫu của kế toán: dòng tiêu đề có ô "SKU"; các cột giá nằm dưới nhãn "Tháng 10" / "Tháng 10/2026"
+  // (ô gộp ở dòng trên) với tiêu đề "Giá vốn". Tháng không ghi năm thì dùng năm cậu chọn khi xem trước.
+  const normT = (v) => String(v == null ? "" : v).normalize("NFC").toLowerCase().replace(/\s+/g, " ").trim();
+  function numV(v) {
+    if (typeof v === "number") return v;
+    let t = String(v == null ? "" : v).replace(/[\s₫đ]|vnd|vnđ/gi, "");
+    if (!t) return NaN;
+    if (/^-?\d{1,3}(\.\d{3})+(,\d+)?$/.test(t)) t = t.replace(/\./g, "").replace(",", ".");
+    else if (/^-?\d{1,3}(,\d{3})+(\.\d+)?$/.test(t)) t = t.replace(/,/g, "");
+    else t = t.replace(",", ".");
+    return Number(t);
+  }
+  function monthOf(v) {
+    if (typeof v === "number" && v > 30000 && v < 80000 && XLSX.SSF) { const d = XLSX.SSF.parse_date_code(v); return d ? { m: d.m, y: d.y } : null; }
+    if (v instanceof Date) return { m: v.getMonth() + 1, y: v.getFullYear() };
+    const t = normT(v); let x;
+    if ((x = t.match(/th[áa]ng\s*(\d{1,2})(?:\s*[\/\-.]\s*(\d{4}))?/))) return { m: +x[1], y: x[2] ? +x[2] : null };
+    if ((x = t.match(/^t\s*(\d{1,2})(?:\s*[\/\-.]\s*(\d{4}))?$/))) return { m: +x[1], y: x[2] ? +x[2] : null };
+    if ((x = t.match(/^(\d{1,2})\s*[\/\-.]\s*(\d{4})$/))) return { m: +x[1], y: +x[2] };
+    return null;
+  }
+  function parseSheet(ws) {
+    if (!ws || !ws["!ref"]) return null;
+    const g = XLSX.utils.sheet_to_json(ws, { header: 1, raw: true, defval: "", blankrows: true }), R0 = XLSX.utils.decode_range(ws["!ref"]).s;
+    (ws["!merges"] || []).forEach((mg) => { const v = (g[mg.s.r - R0.r] || [])[mg.s.c - R0.c]; for (let r = mg.s.r; r <= mg.e.r; r++) for (let c = mg.s.c; c <= mg.e.c; c++) { const rr = r - R0.r; if (!g[rr]) g[rr] = []; if (g[rr][c - R0.c] === "" || g[rr][c - R0.c] == null) g[rr][c - R0.c] = v; } });
+    let h = -1, skuC = -1;
+    for (let r = 0; r < Math.min(g.length, 40) && h < 0; r++) (g[r] || []).forEach((v, c) => { const t = normT(v); if (h < 0 && (t === "sku" || t === "mã sku" || t === "ma sku")) { h = r; skuC = c; } });
+    if (h < 0) return null;
+    const H = g[h] || [], find = (f) => H.findIndex((v, c) => c !== skuC && f(normT(v)));
+    const nameC = find((t) => t === "tên" || t.startsWith("tên sản phẩm") || t.startsWith("tên hàng") || t === "tên sp"), kindC = find((t) => t.includes("phân loại")), grpC = find((t) => t.startsWith("nhóm"));
+    // Cột giá: nhãn tháng ở chính ô tiêu đề hoặc 1–3 dòng phía trên.
+    const byM = new Map(), width = Math.max(...g.slice(Math.max(0, h - 3), h + 1).map((r) => (r || []).length));
+    for (let c = 0; c < width; c++) {
+      if (c === skuC || c === nameC || c === kindC || c === grpC) continue;
+      let mo = null; for (let r = h; r >= Math.max(0, h - 3) && !mo; r--) mo = monthOf((g[r] || [])[c]);
+      if (!mo || mo.m < 1 || mo.m > 12) continue;
+      const key = mo.m + "|" + (mo.y || ""), isCost = /giá vốn|gia von/.test(normT(H[c])) || monthOf(H[c]);
+      if (!byM.has(key)) byM.set(key, { m: mo.m, y: mo.y, cols: [], cost: [] });
+      byM.get(key)[isCost ? "cost" : "cols"].push(c);
+    }
+    const mcols = [...byM.values()].map((x) => ({ m: x.m, y: x.y, c: x.cost.length ? x.cost[x.cost.length - 1] : x.cols.length === 1 ? x.cols[0] : -1 })).filter((x) => x.c >= 0);
+    const rows = new Map(); let dup = 0, cells = 0;
+    for (let r = h + 1; r < g.length; r++) {
+      const L = g[r] || [], sku = String(L[skuC] == null ? "" : L[skuC]).trim(); if (!sku || normT(sku) === "sku") continue;
+      const cs = {}; mcols.forEach((x) => { const v = numV(L[x.c]); if (Number.isFinite(v) && v > 0) { cs[x.m + "|" + (x.y || "")] = v; cells++; } });
+      if (rows.has(low(sku))) dup++;
+      rows.set(low(sku), { sku, name: nameC >= 0 ? String(L[nameC] || "").trim() : "", kind: kindC >= 0 ? String(L[kindC] || "").trim() : "", grp: grpC >= 0 ? String(L[grpC] || "").trim() : "", cs });
+    }
+    return { rows: [...rows.values()], mcols, dup, cells, needYear: mcols.some((x) => !x.y), hasName: nameC >= 0, hasKind: kindC >= 0, hasGrp: grpC >= 0 };
+  }
+  async function readFile(file) {
+    if (!window.XLSX) return Shell.toast("Đang tải bộ đọc Excel, thử lại sau vài giây.", { err: true });
+    try {
+      const wb = XLSX.read(await file.arrayBuffer(), { type: "array", cellDates: false });
+      let best = null, sheet = "";
+      wb.SheetNames.forEach((n) => { const p = parseSheet(wb.Sheets[n]); if (p && (!best || p.cells > best.cells)) { best = p; sheet = n; } });
+      if (!best) { IMP = { err: `Không tìm thấy dòng tiêu đề có ô “SKU” trong file ${file.name}. Kiểm tra file có cột SKU giống mẫu (STT, Phân loại, Nhóm hàng, SKU, Tên, Tháng … / Giá vốn).` }; return paint(); }
+      if (!best.mcols.length) { IMP = { err: `File ${file.name} (trang “${sheet}”) chưa có cột giá theo tháng. Cần dòng nhãn “Tháng 10” (hoặc “Tháng 10/2026”) phía trên cột “Giá vốn”.` }; return paint(); }
+      const cy = +curMonth.slice(0, 4);
+      IMP = Object.assign(best, { fname: file.name, sheet, year: cy });
+    } catch (e) { IMP = { err: "Không đọc được file: " + (e.message || e) + ". Lưu file dạng .xlsx rồi thử lại." }; }
+    paint();
+  }
+  // Tháng thật của một cột: có năm thì dùng; không thì dùng năm đã chọn, tháng lớn hơn tháng hiện tại của năm đó thì lùi 1 năm.
+  const impMonth = (x) => { const y = x.y || (IMP.year === +curMonth.slice(0, 4) && x.m > +curMonth.slice(5, 7) ? IMP.year - 1 : IMP.year); return y + "-" + pad(x.m); };
+  function vImp() {
+    if (!IMP) return "";
+    if (IMP.saving) return `<div class="msg" role="status">Đang lưu giá vốn… ${esc(IMP.prog || "")}</div>`;
+    if (IMP.err) return `<div class="msg neg" role="status">${esc(IMP.err)} <button type="button" class="btn ghost sm" id="impX">Đóng</button></div>`;
+    if (CM_ERR === "sql") return `<div class="msg neg" role="status">Database chưa có bảng lưu giá vốn tải lên. Admin chạy file SQL <b>20261218000000_cost_monthly.sql</b> trong Supabase → SQL Editor, rồi tải lại trang và chọn file lần nữa. <button type="button" class="btn ghost sm" id="impX">Đóng</button></div>`;
+    const ms = IMP.mcols.map(impMonth), withCost = IMP.rows.filter((r) => Object.keys(r.cs).length).length;
+    const yrSel = IMP.needYear ? `<label style="display:inline-flex;gap:6px;align-items:center">Năm của các cột chỉ ghi “Tháng …” <select id="impYear">${[0, 1, 2].map((k) => +curMonth.slice(0, 4) - k).map((y) => `<option value="${y}" ${IMP.year === y ? "selected" : ""}>${y}</option>`).join("")}</select></label>` : "";
+    const smp = IMP.rows.filter((r) => Object.keys(r.cs).length).slice(0, 5);
+    const tb = `<div class="tw" style="margin-top:8px"><table><thead><tr><th class="l">SKU</th><th class="l">Tên</th>${IMP.mcols.map((x, i) => `<th>${mLabel(ms[i])}</th>`).join("")}</tr></thead><tbody>${smp.map((r) => `<tr><td class="l"><b>${esc(r.sku)}</b></td><td class="l">${esc(r.name)}</td>${IMP.mcols.map((x) => { const v = r.cs[x.m + "|" + (x.y || "")]; return `<td>${v == null ? '<span class="muted">–</span>' : M(v)}</td>`; }).join("")}</tr>`).join("")}</tbody></table></div>`;
+    return `<div class="card" style="margin-bottom:12px"><div class="cardhead"><div><h3 style="margin:0">Xem trước file ${esc(IMP.fname)}</h3><p class="hint keep" style="margin:2px 0 0">Trang “${esc(IMP.sheet)}” · ${N(IMP.rows.length)} SKU (${N(withCost)} SKU có giá) · ${N(IMP.cells)} ô giá · các tháng: ${ms.map(mLabel).join(", ")}${IMP.dup ? ` · ${N(IMP.dup)} SKU lặp lại (lấy dòng dưới cùng)` : ""}</p></div></div>
+      ${yrSel}${tb}${smp.length < withCost ? `<p class="hint keep">Hiện 5 SKU đầu tiên.</p>` : ""}
+      <div class="msg" style="margin-top:8px">Lưu vào web sẽ <b>ghi đè</b> giá vốn đã tải trước đó của đúng SKU × tháng có trong file (${ms.map(mLabel).join(", ")}). SKU / tháng không có trong file giữ nguyên.</div>
+      <div class="formrow"><button type="button" class="btn" id="impSave" ${withCost ? "" : "disabled"}>Lưu ${N(IMP.cells)} ô giá vào web</button><button type="button" class="btn ghost" id="impX">Huỷ</button></div></div>`;
+  }
+  async function saveImp() {
+    const recs = []; const by = ME.full_name || ME.email || "";
+    IMP.rows.forEach((r) => IMP.mcols.forEach((x) => { const v = r.cs[x.m + "|" + (x.y || "")]; if (v != null) recs.push({ sku_key: low(r.sku), month: impMonth(x) + "-01", sku: r.sku, name: r.name || null, kind: r.kind || null, grp: r.grp || null, cost_vnd: Math.round(v * 100) / 100, updated_by_name: by, updated_at: new Date().toISOString() }); }));
+    // Cùng SKU × tháng xuất hiện hai lần (hai cột cùng tháng) thì giữ bản sau.
+    const uniq = [...new Map(recs.map((x) => [x.sku_key + "|" + x.month, x])).values()];
+    IMP.saving = true; paint();
+    for (let i = 0; i < uniq.length; i += 500) {
+      IMP.prog = `${N(Math.min(i + 500, uniq.length))} / ${N(uniq.length)} ô`; paint();
+      const { error } = await sb.from("cost_monthly").upsert(uniq.slice(i, i + 500), { onConflict: "sku_key,month" });
+      if (error) { IMP = { err: (/cost_monthly|relation|schema cache/i.test(error.message) ? "Database chưa có bảng lưu giá vốn: admin chạy file SQL 20261218000000_cost_monthly.sql trong Supabase → SQL Editor. " : "Chưa lưu được: " + error.message + ". ") + (i ? `Đã lưu ${N(i)} ô trước khi lỗi.` : "") }; return paint(); }
+    }
+    const n = uniq.length, nm = new Set(uniq.map((x) => x.month)).size; IMP = null;
+    Shell.toast(`Đã lưu ${N(n)} ô giá vốn (${N(nm)} tháng).`);
+    await load();
   }
 
   // ---------- Excel ----------
@@ -193,11 +309,16 @@
     if (b.id === "gvMore") { S.show += 150; return paint(); }
     if (b.id === "gvClear") { S.kind = "all"; S.grp = "all"; S.q = ""; store.set("kind", "all"); return paint(); }
     if (b.id === "gvXlsx") return exportXlsx();
+    if (b.id === "gvUp") { const f = $("#gvFile"); if (f) { f.value = ""; f.click(); } return; }
+    if (b.id === "impX") { IMP = null; return paint(); }
+    if (b.id === "impSave") return saveImp();
   });
   document.addEventListener("change", (e) => {
     const t = e.target;
     if (t.id === "gvPer") { S.per = t.value; store.set("per", S.per); return paint(); }
     if (t.id === "gvGrp") { S.grp = t.value; S.show = 150; return paint(); }
+    if (t.id === "gvFile" && t.files && t.files[0]) return readFile(t.files[0]);
+    if (t.id === "impYear" && IMP) { IMP.year = +t.value; return paint(); }
   });
   let qt = null;
   document.addEventListener("input", (e) => { if (e.target.id === "gvQ") { clearTimeout(qt); const v = e.target.value; qt = setTimeout(() => { S.q = v; S.show = 150; paint(); }, 200); } });
