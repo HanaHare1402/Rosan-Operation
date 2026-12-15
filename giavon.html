@@ -11,6 +11,7 @@
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Be+Vietnam+Pro:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap">
 <link rel="icon" type="image/png" href="img/favicon.png">
 <link rel="stylesheet" href="css/app.css?v=20261218a">
+<style>.gvcell{background:none;border:0;padding:4px 6px;margin:-4px -6px;font:inherit;color:inherit;cursor:pointer;border-radius:6px;min-height:32px;width:calc(100% + 12px);text-align:inherit}.gvcell:hover{background:var(--accent-soft)}.gvcell:focus-visible{outline:2px solid var(--accent);outline-offset:-2px}.gvcell .blk{display:block}</style>
 </head>
 <body>
 <div class="app">
@@ -62,6 +63,8 @@
   let loading = true, loadedAt = null, err = "", ROWS = [], minMonth = curMonth;
   // Giá vốn kế toán tải lên từ file (bảng cost_monthly). CM_ERR: database chưa có bảng.
   let CM_ERR = "", HAS_FILE = false, IMP = null;
+  // ED: ô giá đang sửa tay { r: dòng, m: "yyyy-mm", err, saving }. SHOWN: các dòng đang hiện trong bảng.
+  let ED = null, SHOWN = [];
   const CAN_UP = ME.role === "admin" || ME.role === "ke_toan";
   const S = { per: store.get("per", "6"), kind: store.get("kind", "all"), grp: "all", q: "", show: 150 };
 
@@ -204,17 +207,65 @@
     const W = [48, 96, 100, 180, 190], MW = 104, tw = W.reduce((a, b) => a + b, 0) + MW * ms.length;
     const cg = `<colgroup>${W.map((w) => `<col style="width:${w}px">`).join("")}${ms.map(() => `<col style="width:${MW}px">`).join("")}</colgroup>`;
     const head = `<thead><tr><th>STT</th><th class="l">Phân loại</th><th class="l">Nhóm hàng</th><th class="l stk">SKU</th><th class="l">Tên</th>${ms.map((m) => `<th style="white-space:normal">${mLabel(m)}<div class="sub2" style="text-transform:none;letter-spacing:0">Giá vốn</div></th>`).join("")}</tr></thead>`;
-    const shown = rows.slice(0, S.show);
+    const shown = rows.slice(0, S.show); SHOWN = shown;
+    const EDIT = CAN_UP && !CM_ERR;
     const body = shown.map((r, i) => {
       const c = costs(r, ms);
       return `<tr><td class="muted">${N(i + 1)}</td><td class="l">${r.kind === "combo" ? '<span class="pill p-info">Combo</span>' : "Đơn lẻ"}</td><td class="l" title="${esc(r.grpTxt)}">${esc(r.grpTxt)}</td><td class="l stk" title="${esc(r.code)}"><b>${esc(r.code)}</b></td><td class="l wrap">${esc(r.name) || '<span class="muted">–</span>'}</td>`
         + c.map((v, j) => { const p = j > 0 ? c[j - 1] : null, ch = v != null && p != null && Math.abs(v - p) >= 0.5;
           const est = HAS_FILE && v != null && !r._s[j];
-          return `<td>${v == null ? '<span class="muted" title="Chưa có giá vốn">–</span>' : est ? `<span class="muted" title="Tháng này file chưa có giá: lấy giá gần nhất giữa giá nhập gần nhất và giá vốn đang áp dụng gần nhất">≈ ${M(v)}</span>` : M(v)}${ch ? `<div><span class="delta ${v > p ? "bad" : "good"}" title="${v > p ? "Tăng" : "Giảm"} ${M(Math.abs(v - p))} so với tháng trước">${v > p ? "▲" : "▼"} ${pct((v - p) / p)}</span></div>` : ""}</td>`; }).join("") + "</tr>";
+          const inner = `${v == null ? '<span class="muted" title="Chưa có giá vốn">–</span>' : est ? `<span class="muted" title="Tháng này file chưa có giá: lấy giá gần nhất giữa giá nhập gần nhất và giá vốn đang áp dụng gần nhất">≈ ${M(v)}</span>` : M(v)}${ch ? `<span class="blk"><span class="delta ${v > p ? "bad" : "good"}" title="${v > p ? "Tăng" : "Giảm"} ${M(Math.abs(v - p))} so với tháng trước">${v > p ? "▲" : "▼"} ${pct((v - p) / p)}</span></span>` : ""}`;
+          const on = ED && ED.r === r && ED.m === ms[j];
+          return `<td${on ? ' style="background:var(--accent-soft)"' : ""}>${EDIT ? `<button type="button" class="gvcell" data-ed="${i}" data-m="${ms[j]}" aria-label="Sửa giá vốn ${esc(r.code)} ${mLabel(ms[j])}" title="Bấm để nhập / sửa giá vốn tháng này">${inner}</button>` : inner}</td>`; }).join("") + "</tr>";
     }).join("");
     const more = rows.length > S.show ? `<div style="text-align:center;margin-top:10px"><button type="button" class="btn ghost sm" id="gvMore">Xem thêm ${N(Math.min(150, rows.length - S.show))} mã (còn ${N(rows.length - S.show)})</button></div>` : "";
-    return bar + kpis + `<div class="card">${title}<div class="tw rzbox"><table class="rztab" style="min-width:${tw}px;width:100%">${cg}${head}<tbody>${body}</tbody></table></div>${more}</div>`;
+    const edHint = EDIT && !ED ? `<p class="hint keep" style="margin:-4px 0 10px;text-align:center">Muốn nhập giá vốn cho một sản phẩm: tìm SKU ở ô tìm kiếm, rồi bấm vào ô giá của tháng cần nhập.</p>` : "";
+    return bar + kpis + `<div class="card">${title}${edHint}${vEd()}<div class="tw rzbox"><table class="rztab" style="min-width:${tw}px;width:100%">${cg}${head}<tbody>${body}</tbody></table></div>${more}</div>`;
   }
+
+  // ---------- Nhập / sửa giá một ô ----------
+  function vEd() {
+    if (!ED) return "";
+    const r = ED.r, m = ED.m, cur = r.file && r.file.m.has(m) ? r.file.m.get(m) : null, est = cur == null ? valFor(r, m) : null;
+    return `<div class="msg" id="edBox" style="margin-bottom:12px" role="group" aria-label="Nhập giá vốn">
+      <div><b>${esc(r.code)}</b>${r.name ? " · " + esc(r.name) : ""} — <b>${mLabel(m)}</b></div>
+      <div class="hint keep" style="margin:4px 0 8px">${cur != null ? `Giá đang lưu: <b>${M(cur)}</b>.` : est != null ? `Tháng này chưa có giá nhập tay / trong file, đang tạm tính ≈ <b>${M(est)}</b>.` : "Chưa có giá vốn."} Các tháng sau chưa có giá sẽ tự lấy giá này (trừ khi có lần nhập hàng mới hơn).</div>
+      <div class="formrow" style="align-items:center"><label for="edV">Giá vốn (VNĐ)</label><input id="edV" inputmode="decimal" autocomplete="off" value="${cur != null ? cur : ""}" placeholder="VD: 12628" style="width:150px" ${ED.saving ? "disabled" : ""}>
+        <button type="button" class="btn sm" id="edSave" ${ED.saving ? "disabled" : ""}>${ED.saving ? "Đang lưu…" : "Lưu"}</button>
+        ${cur != null ? `<button type="button" class="btn ghost sm" id="edDel" ${ED.saving ? "disabled" : ""}>Xoá giá tháng này</button>` : ""}
+        <button type="button" class="btn ghost sm" id="edX">Huỷ</button></div>
+      ${ED.err ? `<p class="neg" role="alert" style="margin:6px 0 0">${esc(ED.err)}</p>` : ""}</div>`;
+  }
+  const edRec = (r, m, v) => ({ sku_key: low(r.code), month: m + "-01", sku: r.code, name: (r.file && r.file.name) || r.name || null,
+    kind: (r.file && r.file.kind) || (r.kind === "combo" ? "Combo" : "Đơn lẻ"), grp: (r.file && r.file.grp) || null,
+    cost_vnd: Math.round(v * 100) / 100, updated_by_name: ME.full_name || ME.email || "", updated_at: new Date().toISOString() });
+  // Ghi giá vào bản nhớ trên trang (khỏi tải lại cả bảng); v = null là xoá.
+  function edLocal(r, m, v) {
+    if (v == null) { if (r.file) r.file.m.delete(m); }
+    else { if (!r.file) r.file = { sku: r.code, name: r.name, kind: "", grp: "", m: new Map() }; r.file.m.set(m, v); if (m < minMonth) minMonth = m; }
+    HAS_FILE = ROWS.some((x) => x.file && x.file.m.size); ROWS.forEach((x) => { x._k = null; });
+  }
+  async function edWrite(r, m, v) {
+    const q = v == null ? sb.from("cost_monthly").delete().eq("sku_key", low(r.code)).eq("month", m + "-01")
+                        : sb.from("cost_monthly").upsert(edRec(r, m, v), { onConflict: "sku_key,month" });
+    const { error } = await q; if (error) throw error; edLocal(r, m, v);
+  }
+  async function edSave(del) {
+    const r = ED.r, m = ED.m, prev = r.file && r.file.m.has(m) ? r.file.m.get(m) : null;
+    let v = null;
+    if (!del) {
+      v = numV($("#edV").value);
+      if (!Number.isFinite(v) || v <= 0) { ED.err = "Nhập giá vốn là số lớn hơn 0, ví dụ 12628 hoặc 12.628."; paint(); const el = $("#edV"); if (el) el.focus(); return; }
+      if (prev != null && Math.abs(prev - v) < 0.005) { ED = null; return paint(); }
+    }
+    ED.saving = true; ED.err = ""; paint();
+    try { await edWrite(r, m, v); }
+    catch (e) { ED.saving = false; ED.err = (/cost_monthly|relation|schema cache/i.test(e.message || "") ? "Database chưa có bảng lưu giá vốn: admin chạy file SQL 20261218000000_cost_monthly.sql trong Supabase → SQL Editor." : "Chưa lưu được: " + (e.message || e)); return paint(); }
+    ED = null; paint();
+    const undo = async () => { try { await edWrite(r, m, prev); paint(); Shell.toast("Đã hoàn tác."); } catch (e) { Shell.toast("Chưa hoàn tác được: " + (e.message || e), { err: true }); } };
+    Shell.toast(del ? `Đã xoá giá vốn ${r.code} ${mLabel(m).toLowerCase()}.` : `Đã lưu giá vốn ${r.code} ${mLabel(m).toLowerCase()}: ${M(v)}.`, { undo });
+  }
+  function edOpen(r, m) { ED = { r, m, err: "", saving: false }; paint(); const el = $("#edV"); if (el) { el.focus(); el.select(); } }
 
   // ---------- Tải file giá vốn ----------
   // Đọc file theo mẫu của kế toán: dòng tiêu đề có ô "SKU"; các cột giá nằm dưới nhãn "Tháng 10" / "Tháng 10/2026"
@@ -325,6 +376,10 @@
   // ---------- sự kiện ----------
   document.addEventListener("click", (e) => {
     const b = e.target.closest("button"); if (!b) return;
+    if (b.dataset.ed != null) { const r = SHOWN[+b.dataset.ed]; return r && edOpen(r, b.dataset.m); }
+    if (b.id === "edSave") return edSave(false);
+    if (b.id === "edDel") return edSave(true);
+    if (b.id === "edX") { ED = null; return paint(); }
     if (b.id === "reload" || b.id === "reload2") return load();
     if (b.dataset.kind) { S.kind = b.dataset.kind; store.set("kind", S.kind); S.show = 150; return paint(); }
     if (b.id === "gvMore") { S.show += 150; return paint(); }
@@ -340,6 +395,11 @@
     if (t.id === "gvGrp") { S.grp = t.value; S.show = 150; return paint(); }
     if (t.id === "gvFile" && t.files && t.files[0]) return readFile(t.files[0]);
     if (t.id === "impYear" && IMP) { IMP.year = +t.value; return paint(); }
+  });
+  document.addEventListener("keydown", (e) => {
+    if (e.target.id !== "edV" || !ED || ED.saving) return;
+    if (e.key === "Enter") { e.preventDefault(); edSave(false); }
+    if (e.key === "Escape") { ED = null; paint(); }
   });
   let qt = null;
   document.addEventListener("input", (e) => { if (e.target.id === "gvQ") { clearTimeout(qt); const v = e.target.value; qt = setTimeout(() => { S.q = v; S.show = 150; paint(); }, 200); } });
