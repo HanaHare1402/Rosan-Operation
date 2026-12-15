@@ -37,6 +37,7 @@
     x: '<path d="M6 6l12 12M18 6 6 18"/>',
     target: '<circle cx="12" cy="12" r="8.5"/><circle cx="12" cy="12" r="4.5"/><circle cx="12" cy="12" r=".8"/>',
     pen: '<path d="M4 20h4L19.5 8.5a2.1 2.1 0 0 0-4-4L4 16z"/><path d="m14 6 4 4"/>',
+    globe: '<circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3c2.5 2.7 3.8 5.7 3.8 9s-1.3 6.3-3.8 9c-2.5-2.7-3.8-5.7-3.8-9S9.5 5.7 12 3z"/>',
     chat: '<path d="M4 5.5A1.5 1.5 0 0 1 5.5 4h13A1.5 1.5 0 0 1 20 5.5v9a1.5 1.5 0 0 1-1.5 1.5H10l-4.5 4v-4h0A1.5 1.5 0 0 1 4 14.5z"/><path d="M8 9h8M8 12h5"/>',
     image: '<rect x="3.5" y="4.5" width="17" height="15" rx="2"/><circle cx="9" cy="10" r="1.6"/><path d="m4 18 5-5 4 4 2.5-2.5L20 18"/>',
     warehouse: '<path d="M3 9.5 12 4l9 5.5V20H3z"/><path d="M7 20v-7h10v7"/><path d="M7 16.5h10"/>',
@@ -109,6 +110,7 @@
         <button class="icon-btn" id="themeBtn" type="button"></button>
         <button class="icon-btn" id="logout" type="button" title="Đăng xuất" aria-label="Đăng xuất">${icon("logout")}</button>
       </div>
+      <button type="button" class="policy-link fb-link" id="langBtn" translate="no">${icon("globe")}<span class="lbl"></span></button>
       <button type="button" class="policy-link fb-link" id="fbBtn">${icon("chat")}<span class="lbl">Góp ý / Báo lỗi</span></button>
       <a class="policy-link" href="policy" target="_blank" rel="noopener">${icon("shield")}<span class="lbl">Quy định sử dụng &amp; bảo mật</span></a>`;
     // Nút menu trên điện thoại + lớp phủ.
@@ -134,6 +136,15 @@
     const paint = () => { const t = getTheme(); tb.innerHTML = icon(t === "dark" ? "moon" : t === "light" ? "sun" : "auto"); tb.title = LABEL[t] + " (bấm để đổi)"; tb.setAttribute("aria-label", LABEL[t]); };
     tb.onclick = () => { const order = ["auto", "light", "dark"]; const n = order[(order.indexOf(getTheme()) + 1) % 3]; try { localStorage.setItem(THEME_KEY, n); } catch (e) {} applyTheme(n); paint(); };
     paint();
+    // Ngôn ngữ: bấm để đổi Tiếng Việt ↔ English (trang tải lại). Chữ trên nút là ngôn ngữ sẽ chuyển sang.
+    const lb = aside.querySelector("#langBtn");
+    if (lb && window.I18N) {
+      const en = I18N.lang === "en";
+      lb.querySelector(".lbl").textContent = en ? "Tiếng Việt" : "English";
+      lb.title = en ? "Chuyển sang Tiếng Việt" : "Switch to English";
+      lb.setAttribute("aria-label", lb.title);
+      lb.onclick = () => I18N.set(en ? "vi" : "en");
+    } else if (lb) lb.remove();
     // Bóng mờ dưới phần đầu trang khi đã cuộn xuống, cho biết nội dung đang trượt bên dưới.
     const sh = document.querySelector(".stickhead");
     if (sh) { const onS = () => sh.classList.toggle("scrolled", window.scrollY > 4); window.addEventListener("scroll", onS, { passive: true }); onS(); }
