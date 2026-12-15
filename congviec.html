@@ -10,7 +10,7 @@
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Be+Vietnam+Pro:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap">
 <link rel="icon" type="image/png" href="img/favicon.png">
-<link rel="stylesheet" href="css/app.css?v=20261216f">
+<link rel="stylesheet" href="css/app.css?v=20261217a">
 </head>
 <body>
 <div class="app">
@@ -60,7 +60,7 @@
   const mLabel = (m) => m ? `${m.slice(5, 7)}/${m.slice(0, 4)}` : "";
   const WHO = ME.full_name || ME.email || "";
 
-  const STATUS = { todo: ["Chưa bắt đầu", "p-mute"], doing: ["Đang làm", "p-info"], done: ["Hoàn thành", "p-good"], cancel: ["Huỷ", "p-mute"] };
+  const STATUS = { todo: ["Chưa bắt đầu", "p-mute"], doing: ["Đang làm", "p-doing"], done: ["Hoàn thành", "p-good"], cancel: ["Huỷ", "p-mute"] };
   const PRIO = ["Cao", "Trung bình", "Thấp"];
   const FREQ = ["Hàng ngày", "Hàng tuần", "Hàng tháng", "Hàng quý", "Phát sinh"];
   const QUAL = { 1: "1 – Kém", 2: "2 – Chưa đạt", 3: "3 – Đạt", 4: "4 – Tốt", 5: "5 – Xuất sắc" };
@@ -235,7 +235,7 @@
   }
 
   // ---------- biểu đồ (dashboard) ----------
-  const ST4 = [["done", "Hoàn thành", "var(--good)"], ["doing", "Đang làm", "var(--info)"], ["todo", "Chưa bắt đầu", "var(--faint)"], ["late", "Quá hạn", "var(--bad)"]];
+  const ST4 = [["done", "Hoàn thành", "var(--good)"], ["doing", "Đang làm", "var(--doing)"], ["todo", "Chưa bắt đầu", "var(--faint)"], ["late", "Quá hạn", "var(--bad)"]];
   const st4 = (t) => isLate(t) ? "late" : t.status;
   function dashboard(m, ps) {
     const named = ps.filter((p) => p.id), list = monTasks(m);
