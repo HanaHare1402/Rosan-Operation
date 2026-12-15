@@ -1543,3 +1543,8 @@ table.rztab thead tr:nth-child(2) th{white-space:normal;line-height:1.25}
 .cfpage td{padding:9px 10px}
 .cfpage td .sub2{font-size:11.5px}
 @media (min-width:1600px){.cfpage table{font-size:13.5px}.cfpage td{padding:9px 11px}}
+/* Giá vốn: cột SKU đứng yên khi cuộn ngang bảng nhiều tháng */
+table.rztab td.stk,table.rztab th.stk{position:sticky;left:0;z-index:2;box-shadow:1px 0 0 var(--line)}
+table.rztab td.stk{background:var(--panel)}
+table.rztab thead th.stk{z-index:4}
+table.rztab td.wrap{white-space:normal;line-height:1.35}

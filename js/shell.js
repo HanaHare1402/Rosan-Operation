@@ -53,7 +53,7 @@
     ["", [["tongquan", "Tổng quan", "home"]]],
     ["Vận hành", [["team", "Team", "users"], ["nhansu", "Nhân viên", "user"], ["sanpham", "Sản phẩm", "box"], ["donhang", "Đơn hàng", "receipt"], ["chiphi", "Chi phí ads", "pen"],
       ["kpi", "KPI", "target"], ["canhbao", "Cảnh báo", "bell", "alertCnt"], ["tonkho", "Kho hàng", "warehouse"]]],
-    ["Báo cáo", [["kqkd", "Kết quả kinh doanh", "chart"], ["bc", "Nhập xuất tồn", "list"], ["dongtien", "Dòng tiền", "coins"], ["tygia", "Tỷ giá", "fx"]]],
+    ["Báo cáo", [["kqkd", "Kết quả kinh doanh", "chart"], ["bc", "Nhập xuất tồn", "list"], ["dongtien", "Dòng tiền", "coins"], ["tygia", "Tỷ giá", "fx"], ["giavon", "Giá vốn", "tag"]]],
     ["Công việc", [["congviec", "Kế hoạch công việc", "task"]]],
   ];
   const BC_ROLES = ["admin", "lanh_dao", "quan_ly", "ke_toan"], WHCFG_ROLES = ["admin", "quan_ly"];
@@ -84,7 +84,7 @@
       // Kho hàng và Báo cáo nhập xuất tồn nằm ở trang riêng (tonkho.html).
       // Dòng tiền là trang riêng (dongtien.html).
       // Kế hoạch công việc & KPI nhân sự cũng là trang riêng (congviec.html).
-      if (k === "dongtien" || k === "congviec" || k === "tygia") return `<a href="${k}" data-nav="${k}" title="${esc(label)}"${page === k ? on : ""}>${icon(ic)}<span class="lbl">${esc(label)}</span></a>`;
+      if (k === "dongtien" || k === "congviec" || k === "tygia" || k === "giavon") return `<a href="${k}" data-nav="${k}" title="${esc(label)}"${page === k ? on : ""}>${icon(ic)}<span class="lbl">${esc(label)}</span></a>`;
       if (k === "tonkho" || k === "bc") return `<a href="${page === "tonkho" ? "" : "tonkho"}#${k === "bc" ? "bc" : "ton"}" data-nav="${k}" title="${esc(label)}">${icon(ic)}<span class="lbl">${esc(label)}</span></a>`;
       const here = page === "index";
       return `<a href="${here ? "" : "./"}#${k}"${here ? ` data-v="${k}"` : ""} title="${esc(label)}">${icon(ic)}<span class="lbl">${esc(label)}</span>${cnt ? `<span class="cnt" id="${cnt}"></span>` : ""}</a>`;
