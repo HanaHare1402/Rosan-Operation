@@ -180,9 +180,26 @@ async function handle(req: Request): Promise<Response> {
     }
     const add = [...want.values()].filter((x) => !auto.has(x.row_hash));
     const del = [...auto.entries()].filter(([h]) => !want.has(h)).map(([, id]) => id);
-    for (let i = 0; i < del.length; i += 200) { const { error } = await sb.from("purchases").delete().in("id", del.slice(i, i + 200)); if (error) throw error; }
-    for (let i = 0; i < add.length; i += 500) { const { error } = await sb.from("purchases").upsert(add.slice(i, i + 500), { onConflict: "row_hash", ignoreDuplicates: true }); if (error) throw error; }
-    last.added = add.length; last.removed = del.length; last.kept = want.size - add.length; last.same_as_manual = res.ok.length - want.size;
+    // Mỗi lần ghi, database đánh dấu tính lại các đơn có sản phẩm đó: ghi nhiều dòng một lúc dễ quá giới hạn thời gian.
+    // Nên ghi từng nhóm nhỏ; nhóm nào quá giờ thì chia đôi rồi thử lại; hết ~100 giây thì dừng, lần sau (mỗi giờ) làm tiếp.
+    const isTimeout = (e: any) => /timeout|canceling statement|57014/i.test(String(e?.message || e?.code || e));
+    const write = async <T>(items: T[], run: (part: T[]) => Promise<any>) => {
+      let i = 0, size = 50, failed = 0;
+      while (i < items.length && Date.now() - t0 < 100_000) {
+        const part = items.slice(i, i + size);
+        const { error } = await run(part);
+        if (!error) { i += part.length; if (size < 50) size = Math.min(50, size * 2); continue; }
+        if (!isTimeout(error)) throw error;
+        if (size > 1) { size = Math.max(1, Math.floor(size / 2)); continue; }
+        failed++; i++;                                      // 1 dòng vẫn quá giờ: bỏ qua lần này, lần sau thử lại
+      }
+      return { done: i - failed, left: items.length - i, failed };
+    };
+    const d1 = await write(del, (part) => sb.from("purchases").delete().in("id", part));
+    const a1 = d1.left ? { done: 0, left: add.length, failed: 0 }
+      : await write(add, (part) => sb.from("purchases").upsert(part, { onConflict: "row_hash", ignoreDuplicates: true }));
+    last.added = a1.done; last.removed = d1.done; last.kept = want.size - add.length; last.same_as_manual = res.ok.length - want.size;
+    last.write_left = d1.left + a1.left + d1.failed + a1.failed;
     // 4) Tính lại giá vốn các đơn (như khi tải file tay), tối đa ~90 giây; phần còn lại lần sau làm tiếp.
     let rc = 0, remaining = 0;
     while (Date.now() - t0 < 90_000) {
