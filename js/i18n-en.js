@@ -3477,6 +3477,9 @@ window.I18N_EN = {
 "Xem giá nhập ở": "See purchase prices in",
 "Báo cáo → Giá vốn": "Reports → COGS",
 ", cột “Giá nhập gần nhất”. Giá vốn từng tháng vẫn ưu tiên file giá vốn kế toán; tháng file chưa có giá mới lấy giá nhập (ô có dấu ≈).": ", column “Latest purchase price”. Monthly cost still prefers the accountant's cost file; only months missing in the file use the purchase price (cells marked ≈).",
-"còn {0} mã chờ đánh dấu tính lại giá vốn đơn (lần sau làm tiếp)": "{0} codes still waiting to have order costs recalculated (continues next time)"
+"còn {0} mã chờ đánh dấu tính lại giá vốn đơn (lần sau làm tiếp)": "{0} codes still waiting to have order costs recalculated (continues next time)",
+"{0} tổng chi": "{0} of total spend",
+"Không có quỹ / tài khoản nào thuộc nhóm này": "No fund / account belongs to this group",
+"Thu, chi: tiền của mỗi giao dịch thuộc dự án / team / kênh của dòng đó; dòng không ghi thì lấy theo quỹ. Tồn quỹ đầu kỳ / cuối kỳ: tổng số dư (quy đổi VNĐ) các quỹ / tài khoản thuộc dự án / team / kênh đó, giống bảng tồn quỹ ở trên. “Chung” là tiền / quỹ chưa gắn. Tồn quỹ đầu kỳ + thu − chi có thể khác cuối kỳ vì có tiền chuyển giữa các quỹ khác nhóm, hoặc giao dịch ghi nhóm khác với nhóm của quỹ.": "Income, spend: each transaction counts toward the project / team / channel written on it; if empty, the fund's. Opening / closing balance: total balance (in VND) of the funds / accounts belonging to that project / team / channel, as in the fund table above. “Shared” is money / funds not assigned. Opening + income − spend may differ from closing because of transfers between funds of different groups, or transactions assigned to a different group than their fund."
 };
 if (window.I18N && I18N._start) I18N._start();
