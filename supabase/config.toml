@@ -12,3 +12,6 @@ verify_jwt = false
 
 [functions.fx-vcb]
 verify_jwt = false
+
+[functions.ad-wallet]
+verify_jwt = false

@@ -1257,9 +1257,59 @@
         <td>${cl.get(f.id) == null ? '<span class="muted">–</span>' : Mc(cl.get(f.id)) + fxLine(f)}</td>
         ${CAN_WRITE ? `<td><button type="button" class="btn ghost sm" data-fedit="${esc(f.id)}" aria-label="Sửa quỹ ${esc(f.name)}">Sửa</button></td>` : ""}</tr>`; }).join("");
     const tools = CAN_WRITE ? `<div class="stkbar"><span class="grow"></span><button type="button" class="btn sm" id="fNew">+ Thêm quỹ / tài khoản</button></div>` : "";
-    return head("Quỹ / tài khoản", "Mỗi ví shop, ví J&T, tài khoản ngân hàng, tiền mặt, agency là một quỹ. Gắn quỹ với dự án / team / kênh để báo cáo theo phạm vi.") + tools + (FE ? vFundForm() : "")
+    return head("Quỹ / tài khoản", "Mỗi ví shop, ví J&T, tài khoản ngân hàng, tiền mặt, agency là một quỹ. Gắn quỹ với dự án / team / kênh để báo cáo theo phạm vi.") + tools + (FE ? vFundForm() : "") + vAdWallets(clA)
       + `<div class="card"><div class="tw"><table><thead><tr><th class="l">Quỹ / tài khoản</th><th class="l">Tiền tệ</th><th>Số dư đầu</th><th class="l">Thuộc</th><th>Số dư cuối kỳ</th>${CAN_WRITE ? '<th><span class="sr-only">Thao tác</span></th>' : ""}</tr></thead>
         <tbody>${rows || `<tr><td class="l muted" colspan="6">${FUNDS.length ? "Không có quỹ nào trong phạm vi đang chọn." : "Chưa có quỹ nào. Tải sổ thu chi ở tab Sổ thu chi, web tự tạo quỹ theo tên."}</td></tr>`}</tbody></table></div></div>`;
+  }
+  // ===== Ví quảng cáo agency (VD Bot RBP): agency gửi số dư + tổng chi mỗi giờ, web tự ghi chi mỗi ngày vào quỹ gắn với ví =====
+  // Bảng / hàm ở file SQL 20261217000000_ad_wallet.sql; chưa chạy SQL thì thẻ này không hiện.
+  let AW = null;
+  const HOOK_URL = (window.APP_CONFIG && window.APP_CONFIG.SUPABASE_URL || "") + "/functions/v1/ad-wallet";
+  async function loadAdWallets() {
+    AW = { loading: true, list: [] };
+    const w = await sb.from("ad_wallets").select("*").order("name");
+    if (w.error) { AW = { off: true }; return paint(); }
+    const list = await Promise.all((w.data || []).map(async (x) => {
+      const [d, t] = await Promise.all([sb.rpc("ad_wallet_days", { p_wallet: x.id }), sb.from("ad_wallet_ticks").select("at,balance,day_spend").eq("wallet", x.id).order("at", { ascending: false }).limit(1)]);
+      return { ...x, days: d.error ? [] : (d.data || []).map((r) => ({ ...r, spend: +r.spend || 0, topup: +r.topup || 0, balance: r.balance == null ? null : +r.balance })), last: (t.data || [])[0] || null };
+    }));
+    let key = "";
+    if (CAN_WRITE) { const h = await sb.rpc("ad_wallet_hook_info"); key = (h.data && h.data.key) || ""; }
+    AW = { list, key, show: AW && AW.show }; paint();
+  }
+  function vAdWallets(clA) {
+    if (!AW) { loadAdWallets(); return ""; }
+    if (AW.off || AW.loading || !AW.list.length) return "";
+    const at = (t) => { const d = new Date(t); return pad(d.getHours()) + ":" + pad(d.getMinutes()) + " " + fmtD(isoD(d)); };
+    const usd = (v, cur) => v == null ? "–" : `${v < 0 ? "−" : ""}${qf.format(Math.abs(Math.round(v * 100) / 100))} ${esc(cur || "USD")}`;
+    return AW.list.map((w) => {
+      const f = byId(FUNDS, w.fund_id), cur = f ? f.currency : "USD", lastD = w.days[w.days.length - 1], todayRow = w.days.find((d) => d.day === today);
+      const book = f ? clA.get(f.id) : null, diff = w.last && w.last.balance != null && book != null ? +w.last.balance - book : null;
+      const stale = w.last && Date.now() - new Date(w.last.at).getTime() > 3 * 3600e3;
+      const tile = (l, v, sub, h) => `<div class="kpi"><div class="l">${l}${h ? " " + tip(h) : ""}</div><div class="v">${v}</div><div class="n">${sub || ""}</div></div>`;
+      const tiles = w.last ? `<div class="kpis kpis4">
+        ${tile("Số dư ví (theo agency)", usd(w.last.balance == null ? null : +w.last.balance, cur), `lúc ${at(w.last.at)}${stale ? ' <span class="pill p-warn">quá 3 giờ chưa có tin mới</span>' : ""}`, "Số dư agency báo trong lần gần nhất.")}
+        ${tile("Chi hôm nay", usd(todayRow ? todayRow.spend : 0, cur), todayRow ? `${N(todayRow.ticks)} lần báo` : "chưa có lần báo nào hôm nay", "Cộng phần tăng của “Tổng chi ngày” giữa các lần agency báo trong ngày (giờ Việt Nam). Số này được ghi vào Sổ thu chi.")}
+        ${tile("Số dư theo sổ", book == null ? "–" : usd(book, cur), f ? "quỹ " + esc(f.name) + ", cuối kỳ đang xem" : "chưa gắn quỹ", "Số dư của quỹ tính từ Sổ thu chi (số dư đầu + thu − chi ± chuyển quỹ) tại cuối kỳ đang chọn ở trên.")}
+        ${tile("Chênh lệch", diff == null ? "–" : `<span class="${Math.abs(diff) >= 1 ? "neg" : ""}">${usd(diff, cur)}</span>`, diff == null ? "" : Math.abs(diff) < 1 ? '<span class="pill p-good">khớp</span>' : "ví − sổ: thường là tiền nạp vào ví chưa ghi sổ, hoặc số dư đầu của quỹ chưa đúng", "Số dư ví theo agency trừ số dư quỹ theo sổ. Chỉ so đúng khi kỳ đang xem là tháng này.")}</div>` : `<div class="msg muted">Chưa nhận được số liệu nào từ agency. Gửi “Thông tin kết nối” bên dưới cho agency để họ cài gửi sang web.</div>`;
+      const days = w.days.slice(-7).reverse();
+      const tbl = days.length ? `<div class="tw" style="margin-top:12px"><table><thead><tr><th class="l">Ngày</th><th>Chi trong ngày ${tip("Ghi vào Sổ thu chi: mỗi ngày một phiếu chi “Chi tiền quảng cáo, MKT” của quỹ, số tự cập nhật sau mỗi lần agency báo.")}</th><th>Nạp vào ví ${tip("Web tự nhận ra khi số dư tăng lên (số dư mới − số dư trước + phần chi giữa hai lần báo). Web không tự ghi khoản nạp vào sổ vì không biết tiền đi từ quỹ nào: kế toán ghi phiếu chuyển quỹ.")}</th><th>Số dư cuối ngày</th></tr></thead><tbody>
+        ${days.map((d) => `<tr><td class="l">${fmtD(d.day)}${d.day === today ? ' <span class="muted">(hôm nay)</span>' : ""}</td><td>${usd(d.spend, cur)}</td><td>${d.topup ? `<b>+${usd(d.topup, cur)}</b>` : '<span class="muted">–</span>'}</td><td>${usd(d.balance, cur)}</td></tr>`).join("")}</tbody></table></div>` : "";
+      const ex = JSON.stringify({ balance: 3989.64, day_spend: 12032.28, time: "2026-12-15T09:02:00+07:00" });
+      const conn = CAN_WRITE ? `<details class="rznote" style="margin-top:12px"${AW.show ? " open" : ""}><summary>Thông tin kết nối gửi cho agency</summary>
+        <p class="hint keep" style="margin:8px 0">Nhờ agency mỗi lần báo số dư (như tin Telegram) thì gửi thêm một bản sang địa chỉ dưới đây. Chỉ gửi mã bí mật cho agency, không đăng công khai.</p>
+        <div class="tw"><table><tbody>
+          <tr><td class="l" style="width:150px">Địa chỉ (POST)</td><td class="l" style="white-space:normal;word-break:break-all"><code>${esc(HOOK_URL)}</code></td></tr>
+          <tr><td class="l">Header</td><td class="l" style="white-space:normal;word-break:break-all"><code>x-api-key: ${AW.key ? (AW.reveal ? esc(AW.key) : "••••••••••••") : "–"}</code> ${AW.key ? `<button type="button" class="lnk" id="awReveal">${AW.reveal ? "Ẩn mã" : "Hiện mã"}</button>` : ""}</td></tr>
+          <tr><td class="l">Nội dung (JSON)</td><td class="l" style="white-space:normal;word-break:break-all"><code>${esc(ex)}</code><div class="sub2">balance = số dư, day_spend = tổng chi ngày, time = thời điểm báo. Hoặc gửi y nguyên nội dung tin nhắn Telegram (dạng chữ) cũng được.</div></td></tr>
+        </tbody></table></div>
+        <div class="formrow"><button type="button" class="btn ghost sm" id="awCopy" ${AW.key ? "" : "disabled"}>Sao chép hướng dẫn gửi agency</button><span class="fmsg" id="awMsg" role="status"></span></div></details>` : "";
+      return `<div class="card"><div class="cardhead"><div><h2>Ví quảng cáo ${esc(w.name)} ${tip("Agency gửi số dư và tổng chi trong ngày sang web mỗi giờ. Web tự ghi chi phí mỗi ngày vào Sổ thu chi của quỹ “" + (f ? f.name : "chưa gắn") + "” (phiếu “Chi phí ads " + w.name + " (tự động)”). Chỉ tính từ lần báo đầu tiên trở đi.")}</h2><p class="hint keep">Ghi vào quỹ: <b>${f ? esc(f.name) : "chưa gắn quỹ"}</b>${lastD ? ` · ${N(w.days.reduce((t, d) => t + d.ticks, 0))} lần báo` : ""}</p></div></div>${tiles}${tbl}${conn}</div>`;
+    }).join("");
+  }
+  function awGuide() {
+    return ["Gửi số dư ví quảng cáo sang web Rosan", "", "Mỗi lần báo số dư (như tin Telegram), gửi thêm một yêu cầu:", "POST " + HOOK_URL, "Header: x-api-key: " + AW.key, "Header: Content-Type: application/json",
+      'Body: {"balance": <số dư>, "day_spend": <tổng chi ngày>, "time": "<thời điểm, VD 2026-12-15T09:02:00+07:00>"}', "", "Hoặc gửi y nguyên nội dung tin nhắn Telegram dạng chữ (Content-Type: text/plain).", "Thành công trả về {\"ok\": true}."].join("\n");
   }
   function vFundForm() {
     const e = FE, teams = CAT.teams.filter((t) => !e.project_id || t.project_id === e.project_id);
@@ -1389,6 +1439,8 @@
       if (r.error) Shell.toast("Chưa xoá được: " + r.error.message, { err: 1 }); else { Shell.toast("Đã xoá giao dịch. Số dư quỹ đã tính lại."); L.key = ""; await loadSum(true); }
       return paint();
     }
+    if (e.target.closest("#awReveal") && AW) { AW.reveal = !AW.reveal; AW.show = true; return paint(); }
+    if (e.target.closest("#awCopy") && AW && AW.key) { (async () => { const m = $("#awMsg"); try { await navigator.clipboard.writeText(awGuide()); if (m) { m.textContent = "Đã sao chép. Dán gửi cho agency."; m.className = "fmsg pos"; } } catch (x) { if (m) { m.textContent = "Không sao chép được: bấm “Hiện mã” rồi bôi đen để chép."; m.className = "fmsg neg"; } } })(); return; }
     if (e.target.closest("#fNew")) { FE = { id: "", name: "", currency: "VND", rate: "1", open: "", open_day: today.slice(0, 8) + "01", active: true, project_id: "", team_id: "", channel_id: "" }; return paint(); }
     const fe = e.target.closest("[data-fedit]"); if (fe) { const f = byId(FUNDS, fe.dataset.fedit); FE = { id: f.id, name: f.name, currency: f.currency, rate: String(f.rate), open: f.open_amount == null ? "" : String(f.open_amount), open_day: f.open_day, active: f.active, project_id: f.project_id || "", team_id: f.team_id || "", channel_id: f.channel_id || "", ads: (f.ads_accounts || []).slice(), ads_from: f.ads_from || "" }; paint(); const x = $("#feName"); if (x) x.focus(); return; }
     if (e.target.closest("#feCancel")) { FE = null; return paint(); }
