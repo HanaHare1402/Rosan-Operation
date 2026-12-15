@@ -173,6 +173,9 @@
     return r.h && r.h.length ? r.h[0].v : null;
   }
   // r._s[j] = true khi số lấy đúng tháng đó trong file kế toán tải lên; còn lại là tạm tính (dấu ≈).
+  // Lần nhập hàng gần nhất (theo ngày về hàng) của một mã: đơn giá VNĐ + ngày, lấy từ dữ liệu nhập hàng (gồm Google Sheet).
+  const lastPur = (r) => (r.h && r.h.length ? r.h[r.h.length - 1] : null);
+  const dmy = (d) => (d ? d.slice(8, 10) + "/" + d.slice(5, 7) + "/" + d.slice(0, 4) : "");
   function costs(r, ms) { const k = ms.join(","); if (r._k !== k) { r._k = k; r._s = ms.map((m) => !!(r.file && r.file.m.has(m))); r._c = ms.map((m) => valFor(r, m)); } return r._c; }
 
   // ---------- vẽ ----------
@@ -210,14 +213,14 @@
       + (HAS_FILE ? `<p class="hint keep" style="margin:-4px 0 10px;text-align:center">Số thường: lấy từ file giá vốn kế toán tải lên. Số có dấu <b>≈</b>: tháng đó file chưa có giá, lấy giá gần nhất giữa giá nhập gần nhất và giá vốn đang áp dụng gần nhất (tháng trước trong file).</p>` : "");
     if (!rows.length) return bar + kpis + `<div class="card">${title}${Shell.empty("filter", "Không có mã nào khớp bộ lọc", "Thử bỏ bớt điều kiện lọc hoặc đổi từ khoá tìm.", '<button type="button" class="btn ghost sm" id="gvClear">Xoá lọc</button>')}</div>`;
 
-    const W = [48, 96, 100, 180, 190], MW = 104, tw = W.reduce((a, b) => a + b, 0) + MW * ms.length;
+    const W = [48, 96, 100, 180, 190, 120], MW = 104, tw = W.reduce((a, b) => a + b, 0) + MW * ms.length;
     const cg = `<colgroup>${W.map((w) => `<col style="width:${w}px">`).join("")}${ms.map(() => `<col style="width:${MW}px">`).join("")}</colgroup>`;
-    const head = `<thead><tr><th>STT</th><th class="l">Phân loại</th><th class="l">Nhóm hàng</th><th class="l stk">SKU</th><th class="l">Tên</th>${ms.map((m) => `<th style="white-space:normal">${mLabel(m)}<div class="sub2" style="text-transform:none;letter-spacing:0">Giá vốn</div></th>`).join("")}</tr></thead>`;
+    const head = `<thead><tr><th>STT</th><th class="l">Phân loại</th><th class="l">Nhóm hàng</th><th class="l stk">SKU</th><th class="l">Tên</th><th style="white-space:normal">Giá nhập gần nhất ${tip("Đơn giá (VNĐ) của lần nhập hàng gần nhất và ngày về hàng, lấy từ dữ liệu nhập hàng (file nhập hàng / Google Sheet tự cập nhật: cột Đơn giá VND, theo Ngày về hàng). Chỉ để đối chiếu: giá vốn từng tháng vẫn ưu tiên file giá vốn kế toán.")}</th>${ms.map((m) => `<th style="white-space:normal">${mLabel(m)}<div class="sub2" style="text-transform:none;letter-spacing:0">Giá vốn</div></th>`).join("")}</tr></thead>`;
     const shown = rows.slice(0, S.show); SHOWN = shown;
     const EDIT = CAN_UP && !CM_ERR;
     const body = shown.map((r, i) => {
       const c = costs(r, ms);
-      return `<tr><td class="muted">${N(i + 1)}</td><td class="l">${r.kind === "combo" ? '<span class="pill p-info">Combo</span>' : "Đơn lẻ"}</td><td class="l" title="${esc(r.grpTxt)}">${esc(r.grpTxt)}</td><td class="l stk" title="${esc(r.code)}"><b>${esc(r.code)}</b></td><td class="l wrap">${esc(r.name) || '<span class="muted">–</span>'}</td>`
+      return `<tr><td class="muted">${N(i + 1)}</td><td class="l">${r.kind === "combo" ? '<span class="pill p-info">Combo</span>' : "Đơn lẻ"}</td><td class="l" title="${esc(r.grpTxt)}">${esc(r.grpTxt)}</td><td class="l stk" title="${esc(r.code)}"><b>${esc(r.code)}</b></td><td class="l wrap">${esc(r.name) || '<span class="muted">–</span>'}</td>${(() => { const lp = lastPur(r); return lp ? `<td>${M(lp.v)}<div class="sub2 muted">về ${dmy(lp.d)}</div></td>` : '<td><span class="muted" title="Chưa có lần nhập hàng nào khớp mã này">–</span></td>'; })()}`
         + c.map((v, j) => { const p = j > 0 ? c[j - 1] : null, ch = v != null && p != null && Math.abs(v - p) >= 0.5;
           const est = HAS_FILE && v != null && !r._s[j];
           const inner = `${v == null ? '<span class="muted" title="Chưa có giá vốn">–</span>' : est ? `<span class="muted" title="Tháng này file chưa có giá: lấy giá gần nhất giữa giá nhập gần nhất và giá vốn đang áp dụng gần nhất">≈ ${M(v)}</span>` : M(v)}${ch ? `<span class="blk"><span class="delta ${v > p ? "bad" : "good"}" title="${v > p ? "Tăng" : "Giảm"} ${M(Math.abs(v - p))} so với tháng trước">${v > p ? "▲" : "▼"} ${pct((v - p) / p)}</span></span>` : ""}`;
@@ -373,7 +376,7 @@
   function exportXlsx() {
     if (!window.XLSX) return Shell.toast("Đang tải bộ ghi Excel, thử lại sau vài giây.", { err: true });
     const ms = months(), rows = filtered();
-    const data = rows.map((r, i) => { const o = { "STT": i + 1, "Phân loại": r.kind === "combo" ? "Combo" : "Đơn lẻ", "Nhóm hàng": r.grpTxt, "SKU": r.code, "Tên": r.name }; costs(r, ms).forEach((v, j) => { o[mLabel(ms[j]) + " - Giá vốn"] = v == null ? "" : Math.round(v); }); return o; });
+    const data = rows.map((r, i) => { const o = { "STT": i + 1, "Phân loại": r.kind === "combo" ? "Combo" : "Đơn lẻ", "Nhóm hàng": r.grpTxt, "SKU": r.code, "Tên": r.name }; const lp = lastPur(r); o["Giá nhập gần nhất"] = lp ? Math.round(lp.v) : ""; o["Ngày về hàng"] = lp ? dmy(lp.d) : ""; costs(r, ms).forEach((v, j) => { o[mLabel(ms[j]) + " - Giá vốn"] = v == null ? "" : Math.round(v); }); return o; });
     const ws = XLSX.utils.json_to_sheet(data); ws["!cols"] = Object.keys(data[0]).map((k) => ({ wch: k === "Tên" ? 40 : k === "SKU" ? 28 : k === "STT" ? 6 : 16 }));
     const wb = XLSX.utils.book_new(); XLSX.utils.book_append_sheet(wb, ws, "Giá vốn");
     XLSX.writeFile(wb, `gia-von-${ms[0]}-den-${ms[ms.length - 1]}.xlsx`);
