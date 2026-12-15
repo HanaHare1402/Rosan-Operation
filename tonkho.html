@@ -277,6 +277,9 @@
     const [py, pm] = from.split("-").map(Number);
     const perTxt = BC.preset === "month" || BC.preset === "last" ? `Tháng ${pm} năm ${py}` : BC.preset === "quarter" ? `Quý ${Math.floor((pm - 1) / 3) + 1} năm ${py}` : `Từ ngày ${fmtD(from)} đến ngày ${fmtD(to)}`;
     const whTxt = BC.wh === "all" ? "Tất cả kho" : whName(BC.wh);
+    // Kho kiểm kho giữa kỳ: phát sinh trước ngày kiểm không tính (đã nằm trong số đếm) → ghi rõ ngay dòng tiêu đề.
+    const cut = [...new Set(whs.filter((w) => BC.wh === "all" || w.id === BC.wh).map((w) => asOf(w.id)).filter((d) => d && d > from && d <= to))];
+    const perShow = perTxt + (cut.length === 1 ? ` · số liệu tính từ ngày kiểm kho ${fmtD(cut[0])}` : cut.length > 1 ? " · một số kho tính từ ngày kiểm kho (xem lưu ý)" : "");
     const mseg = `<div class="seg" role="group" aria-label="Cách xem báo cáo">${[["th", "Tổng hợp"], ["ct", "Sổ chi tiết"]].map(([k, l]) => `<button type="button" data-bcmode="${k}" class="${BC.mode === k ? "on" : ""}" aria-pressed="${BC.mode === k}">${l}</button>`).join("")}</div>`;
     const ct = BC.mode === "ct";
     const bar = `<div class="stkbar">${mseg}${seg}${BC.preset === "custom" ? `<label class="sr-only" for="bcFrom">Từ ngày</label><input type="date" id="bcFrom" value="${esc(from)}" max="${today}"><label class="sr-only" for="bcTo">Đến ngày</label><input type="date" id="bcTo" value="${esc(to)}" max="${today}">` : ""}
@@ -284,9 +287,9 @@
       <input type="search" id="bcq" placeholder="Tìm mã hoặc tên hàng" value="${esc(BC.q)}" aria-label="Tìm mã hoặc tên hàng"><span class="grow"></span>
       <label style="display:inline-flex;gap:6px;align-items:center"><input type="checkbox" id="bcVal" ${BC.val ? "checked" : ""}> Hiện giá trị</label>
       ${!ct && bcFiltered() ? '<button type="button" class="btn ghost sm" id="bcClear">Xoá lọc cột</button>' : ""}${ct ? "" : '<button type="button" class="btn ghost sm" id="bcReset" title="Đưa độ rộng các cột về mặc định">Cột mặc định</button>'}<button type="button" class="btn ghost sm" id="bcExport" ${BC.rows && BC.rows.length ? "" : "disabled"}>Tải Excel</button></div>`;
-    const head = `<div class="bctitle"><h2>${ct ? "Sổ chi tiết vật tư hàng hoá" : "Tổng hợp tồn kho"} ${tip("Đầu kỳ + Nhập mua + Nhập hoàn − Xuất kho ± Xử lý chênh lệch = Cuối kỳ. Nhập mua: phiếu nhập và hàng chuyển từ kho khác đến. Nhập hoàn: hàng khách hoàn về kho. Xuất kho: hàng gửi đi (đơn vị vận chuyển) và chuyển sang kho khác. Xử lý chênh lệch: số điều chỉnh khi duyệt kiểm kho (dương = thừa, tăng tồn; âm = thiếu, giảm tồn). Giá trị = số lượng × giá vốn hiện tại của mã (ở Quản trị → Giá vốn).")}</h2><p>Kho: ${esc(whTxt)}, ${perTxt}</p></div>`;
+    const head = `<div class="bctitle"><h2>${ct ? "Sổ chi tiết vật tư hàng hoá" : "Tổng hợp tồn kho"} ${tip("Đầu kỳ + Nhập mua + Nhập hoàn − Xuất kho ± Xử lý chênh lệch = Cuối kỳ. Nhập mua: phiếu nhập và hàng chuyển từ kho khác đến. Nhập hoàn: hàng khách hoàn về kho. Xuất kho: hàng gửi đi (đơn vị vận chuyển) và chuyển sang kho khác. Xử lý chênh lệch: số điều chỉnh khi duyệt kiểm kho (dương = thừa, tăng tồn; âm = thiếu, giảm tồn). Giá trị = số lượng × giá vốn hiện tại của mã (ở Quản trị → Giá vốn).")}</h2><p>Kho: ${esc(whTxt)}, ${perShow}</p></div>`;
     const notes = BC.notes.map((n) => `<div class="msg muted">${n}</div>`).join("");
-    if (ct && !BC.err && !BC.loading && BC.rows) return vLedger(bar, whTxt, perTxt, notes);
+    if (ct && !BC.err && !BC.loading && BC.rows) return vLedger(bar, whTxt, perShow, notes);
     if (BC.err) return `${bar}<div class="card">${head}<div class="msg neg" role="status">${BC.err}</div></div>`;
     if (BC.loading || !BC.rows) return `${bar}<div class="card">${head}<p class="muted" role="status">Đang tính báo cáo… ${esc(BC.prog)}</p><div class="skel" style="height:12px"></div><div class="skel" style="height:12px"></div></div>`;
     const rows = bcView(), v = BC.val, many = BC.wh === "all" && whs.length > 1;
