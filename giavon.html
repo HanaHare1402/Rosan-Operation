@@ -1,0 +1,209 @@
+<!doctype html>
+<html lang="vi" class="auth-pending">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'unsafe-inline' https://cdnjs.cloudflare.com https://cdn.jsdelivr.net https://challenges.cloudflare.com; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; img-src 'self' data: blob: https://*.supabase.co; connect-src 'self' https://*.supabase.co wss://*.supabase.co; frame-src https://challenges.cloudflare.com">
+<meta name="referrer" content="strict-origin-when-cross-origin">
+<title>Giá vốn - Rosan</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Be+Vietnam+Pro:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap">
+<link rel="icon" type="image/png" href="img/favicon.png">
+<link rel="stylesheet" href="css/app.css?v=20261218a">
+</head>
+<body>
+<div class="app">
+  <aside></aside>
+  <main class="cfpage">
+    <div class="stickhead"><header class="page-h"><div><h1 id="title">Giá vốn</h1><p class="sub" id="subtitle">Giá vốn từng mã hàng theo tháng: đơn lẻ và combo, theo nhóm hàng</p></div>
+      <div class="page-actions"><div class="fresh" id="fresh" role="status"></div></div></header></div>
+    <div id="view"><div class="card"><div class="skel" style="height:14px"></div><div class="skel" style="height:220px;margin-top:12px"></div></div></div>
+  </main>
+</div>
+<script defer src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
+<script src="config.js?v=20261212c"></script>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.109.0/dist/umd/supabase.js"></script>
+<script src="js/auth.js?v=20261218a"></script>
+<script src="js/shell.js?v=20261218a"></script>
+<script>
+(async function () {
+  const ME = await Auth.requireAuth();
+  if (!ME.role) { location.replace("login"); return; }
+  const sb = Auth.sb;
+  document.documentElement.classList.remove("auth-pending");
+  Shell.render(ME, "giavon");
+  const $ = (s) => document.querySelector(s);
+  if (!(Auth.VIEWS[ME.role] || []).includes("giavon")) {
+    $("#view").innerHTML = `<div class="card">${Shell.empty("lock", "Không có quyền", "Màn Giá vốn dành cho kế toán, quản lý và admin.", '<a class="btn ghost sm" href="./">Về bảng điều hành</a>')}</div>`;
+    return;
+  }
+
+  // ---------- tiện ích ----------
+  const esc = (s) => String(s == null ? "" : s).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
+  const nf = new Intl.NumberFormat("vi-VN");
+  const N = (v) => nf.format(Math.round(v || 0));
+  const M = (v) => v == null ? "–" : nf.format(Math.round(v));
+  const pad = (n) => String(n).padStart(2, "0");
+  const isoD = (d) => d.getFullYear() + "-" + pad(d.getMonth() + 1) + "-" + pad(d.getDate());
+  const tip = (t) => `<span class="tip" tabindex="0" role="note" aria-label="${esc(t)}" data-tip="${esc(t)}">?</span>`;
+  const store = { get(k, d) { try { const v = localStorage.getItem("gv_" + k); return v == null ? d : v; } catch (e) { return d; } }, set(k, v) { try { localStorage.setItem("gv_" + k, v); } catch (e) {} } };
+  const low = (s) => String(s == null ? "" : s).trim().toLowerCase();
+  const today = isoD(new Date()), curMonth = today.slice(0, 7);
+  const mAdd = (m, k) => { const [y, mo] = m.split("-").map(Number); const d = new Date(y, mo - 1 + k, 1); return d.getFullYear() + "-" + pad(d.getMonth() + 1); };
+  const mEnd = (m) => { const [y, mo] = m.split("-").map(Number); return isoD(new Date(y, mo, 0)); };
+  const mLabel = (m) => `Tháng ${+m.slice(5, 7)}/${m.slice(0, 4)}`;
+  const pct = (v) => (Math.abs(v) * 100).toFixed(1).replace(".", ",") + "%";
+  async function fetchAll(mk) { let out = []; for (let i = 0; ; i += 1000) { const r = await mk().range(i, i + 999); if (r.error) return r; out = out.concat(r.data || []); if (!r.data || r.data.length < 1000) return { data: out }; } }
+
+  const METHOD = "Cách tính hiện tại (tạm thời): giá vốn của tháng = đơn giá (VNĐ) của lần nhập gần nhất tính đến ngày cuối tháng, lấy từ dữ liệu nhập hàng ở Cài đặt → Giá vốn. Chưa có lần nhập nào trước đó thì lấy lần nhập sớm nhất. Combo = tổng giá vốn từng món × số lượng món trong combo. Ô có ▲ / ▼: giá đổi so với tháng liền trước (tăng là xấu, giảm là tốt).";
+
+  // ---------- trạng thái ----------
+  let loading = true, loadedAt = null, err = "", ROWS = [], minMonth = curMonth;
+  const S = { per: store.get("per", "6"), kind: store.get("kind", "all"), grp: "all", q: "", show: 150 };
+
+  // ---------- tải dữ liệu ----------
+  async function load() {
+    loading = true; err = ""; paint();
+    const [w, r, k, p, a] = await Promise.all([
+      sb.from("warehouses").select("id,name,active,sort").order("sort"),
+      sb.rpc("stock_report_all"),
+      sb.rpc("stock_kit_list_all"),
+      fetchAll(() => sb.from("purchases").select("id,code,name_en,purchase_date,unit_cost_vnd").order("id")),
+      sb.from("product_alias").select("pos_key,cost_code"),
+    ]);
+    loading = false; loadedAt = new Date();
+    const e = [w, r, p].find((x) => x.error);
+    if (e) { err = e.error.message; return paint(); }
+    build(w.data || [], r.data || [], k.error ? [] : (k.data || []), p.data || [], a.error ? [] : (a.data || []));
+    paint();
+  }
+
+  // Giá nhập theo mã / tên tiếng Anh; tra giá tại một ngày giống hàm cost_at trên database.
+  function build(whs, stock, kits, purch, alias) {
+    const AL = new Map(alias.map((x) => [low(x.pos_key), x.cost_code]));
+    const byCode = new Map(), byName = new Map();
+    const put = (m, key, x) => { if (!key) return; if (!m.has(key)) m.set(key, []); m.get(key).push(x); };
+    purch.forEach((x) => { const v = { id: x.id, d: x.purchase_date, v: +x.unit_cost_vnd }; put(byCode, low(x.code), v); put(byName, low(x.name_en), v); if (x.purchase_date && x.purchase_date.slice(0, 7) < minMonth) minMonth = x.purchase_date.slice(0, 7); });
+    const hist = (code, name) => {
+      const k = low(AL.get(low(code)) || code), seen = new Set(), out = [];
+      [byCode.get(k), byName.get(low(name)), byName.get(k)].forEach((l) => (l || []).forEach((x) => { if (!seen.has(x.id)) { seen.add(x.id); out.push(x); } }));
+      return out.sort((x, y) => x.d < y.d ? -1 : x.d > y.d ? 1 : x.id - y.id);
+    };
+    const at = (h, day) => { if (!h.length) return null; let v = null; for (const x of h) { if (x.d <= day) v = x.v; else break; } return v == null ? h[0].v : v; };
+    const whName = new Map(whs.map((x) => [x.id, String(x.name || x.id).replace(/^kho\s+/i, "")]));
+    const whName2 = (id) => { const n = whName.get(id) || id; return n.charAt(0).toUpperCase() + n.slice(1); };
+    // Đơn lẻ: mỗi mã trong kho một dòng; mã nằm ở nhiều kho thì ghi các nhóm cách nhau dấu phẩy.
+    const P = new Map();
+    stock.forEach((x) => { const key = low(x.product_key || x.code); let o = P.get(key); if (!o) { o = { key, kind: "don", code: x.code, name: x.name || "", grp: new Set() }; P.set(key, o); } if (!o.name && x.name) o.name = x.name; o.grp.add(whName2(x.wh_id)); });
+    P.forEach((o) => { const h = hist(o.code, o.name); o.at = (day) => at(h, day); o.n = h.length; });
+    const single = (code) => P.get(low(code));
+    // Combo: mã bán trên POS gồm nhiều món (khai báo ở Kho hàng → Combo, hoặc tự tách theo tên "A + B", "A x2").
+    const C = [];
+    kits.forEach((x) => {
+      const parts = (x.parts || []).filter((y) => y && y.code);
+      if (!parts.length || (parts.length === 1 && +(parts[0].qty || 1) === 1 && low(parts[0].code) === low(x.code))) return;
+      const items = parts.map((y) => { const s = single(y.code); return { code: y.code, qty: +y.qty || 1, s, h: s ? null : hist(y.code, "") }; });
+      const grp = new Set(); items.forEach((y) => y.s && y.s.grp.forEach((g) => grp.add(g)));
+      C.push({ key: "c:" + low(x.code), kind: "combo", code: x.code, grp,
+        name: items.map((y) => (y.s && y.s.name ? y.s.name : y.code) + (y.qty !== 1 ? " × " + N(y.qty) : "")).join(" + "),
+        at: (day) => { let t = 0; for (const y of items) { const v = y.s ? y.s.at(day) : at(y.h, day); if (v == null) return null; t += v * y.qty; } return t; } });
+    });
+    const cmp = (a, b) => [...a.grp].join(", ").localeCompare([...b.grp].join(", "), "vi") || String(a.code).localeCompare(String(b.code), "vi");
+    ROWS = [...[...P.values()].sort(cmp), ...C.sort(cmp)].map((o) => Object.assign(o, { grpTxt: [...o.grp].join(", ") || "Chưa rõ kho" }));
+  }
+
+  // ---------- kỳ ----------
+  function months() {
+    if (S.per === "6" || S.per === "12") { const n = +S.per; return [...Array(n)].map((_, i) => mAdd(curMonth, i - n + 1)); }
+    const y = S.per.slice(1); return [...Array(12)].map((_, i) => y + "-" + pad(i + 1)).filter((m) => m <= curMonth);
+  }
+  const years = () => { const out = []; for (let y = +curMonth.slice(0, 4); y >= +minMonth.slice(0, 4); y--) out.push(String(y)); return out; };
+
+  function filtered() {
+    const q = low(S.q);
+    return ROWS.filter((r) => (S.kind === "all" || r.kind === S.kind) && (S.grp === "all" || r.grp.has(S.grp))
+      && (!q || low(r.code).includes(q) || low(r.name).includes(q)));
+  }
+  // Giá từng tháng của một dòng (tính một lần cho mỗi kỳ).
+  function costs(r, ms) { const k = ms.join(","); if (r._k !== k) { r._k = k; r._c = ms.map((m) => r.at(mEnd(m))); } return r._c; }
+
+  // ---------- vẽ ----------
+  function fresh() {
+    $("#fresh").innerHTML = loading ? '<span class="muted">Đang tải…</span>' : loadedAt ? `<span class="muted">Cập nhật ${pad(loadedAt.getHours())}:${pad(loadedAt.getMinutes())}</span><button type="button" class="ibtn sm" id="reload" aria-label="Tải lại" title="Tải lại">${Shell.icon("refresh")}</button>` : "";
+  }
+  function paint() { fresh(); const a = document.activeElement, id = a && a.id, pos = a && a.selectionStart; $("#view").innerHTML = view(); if (id && $("#" + id)) { const el = $("#" + id); el.focus(); if (pos != null && el.setSelectionRange) try { el.setSelectionRange(pos, pos); } catch (e) {} } }
+
+  function view() {
+    if (loading && !loadedAt) return `<div class="kpis kpis4">${'<div class="kpi"><div class="skel" style="height:12px;width:55%"></div><div class="skel" style="height:26px;width:70%;margin-top:10px"></div></div>'.repeat(4)}</div><div class="card"><p class="muted" role="status">Đang tải giá vốn…</p><div class="skel" style="height:220px"></div></div>`;
+    if (err) return `<div class="card">${Shell.empty("alert", "Chưa tải được giá vốn", esc(err), '<button type="button" class="btn ghost sm" id="reload2">Thử lại</button>')}</div>`;
+    if (!ROWS.length) return `<div class="card">${Shell.empty("inbox", "Chưa có mã hàng nào", "Danh sách mã hàng lấy từ Kho hàng. Kho cần được kiểm kho ít nhất một lần để có danh sách mã.", '<a class="btn sm" href="tonkho#kiem">Mở Kiểm kho</a>')}</div>`;
+    const ms = months(), last = ms.length - 1, rows = filtered();
+    const grps = [...new Set(ROWS.flatMap((r) => [...r.grp]))].sort((a, b) => a.localeCompare(b, "vi"));
+    const yrs = years();
+    const bar = `<div class="stkbar">
+      <div class="seg" role="group" aria-label="Phân loại">${[["all", "Tất cả"], ["don", "Đơn lẻ"], ["combo", "Combo"]].map(([k, l]) => `<button type="button" data-kind="${k}" class="${S.kind === k ? "on" : ""}" aria-pressed="${S.kind === k}">${l}</button>`).join("")}</div>
+      <label class="sr-only" for="gvPer">Kỳ</label><select id="gvPer">${[["6", "6 tháng gần nhất"], ["12", "12 tháng gần nhất"], ...yrs.map((y) => ["y" + y, "Năm " + y])].map(([k, l]) => `<option value="${k}" ${S.per === k ? "selected" : ""}>${l}</option>`).join("")}</select>
+      <label class="sr-only" for="gvGrp">Nhóm hàng</label><select id="gvGrp"><option value="all">Tất cả nhóm hàng</option>${grps.map((g) => `<option value="${esc(g)}" ${S.grp === g ? "selected" : ""}>${esc(g)}</option>`).join("")}</select>
+      <input type="search" id="gvQ" placeholder="Tìm SKU hoặc tên" value="${esc(S.q)}" aria-label="Tìm SKU hoặc tên"><span class="grow"></span>
+      <button type="button" class="btn ghost sm" id="gvXlsx" ${rows.length ? "" : "disabled"}>Tải Excel</button></div>`;
+
+    // Chỉ số: tính trên các dòng đang lọc, tháng cuối của kỳ so với tháng liền trước.
+    let nDon = 0, nCombo = 0, miss = 0, up = 0, dn = 0;
+    rows.forEach((r) => { r.kind === "don" ? nDon++ : nCombo++; const c = costs(r, ms), v = c[last], p = last > 0 ? c[last - 1] : null; if (v == null) miss++; else if (p != null && Math.abs(v - p) >= 0.5) (v > p ? up++ : dn++); });
+    const lm = mLabel(ms[last]);
+    const kpis = `<div class="kpis kpis4">
+      <div class="kpi primary"><div class="l">Mã hàng đang xem ${tip("Đơn lẻ: mã hàng trong kho. Combo: mã bán trên POS gồm nhiều món (khai báo ở Kho hàng → Combo, hoặc tự tách theo tên “A + B”, “A x2”).")}</div><div class="v">${N(rows.length)}</div><div class="n">${N(nDon)} đơn lẻ · ${N(nCombo)} combo</div></div>
+      <div class="kpi"><div class="l">Tăng giá trong ${lm.toLowerCase()} ${tip("Số mã có giá vốn cuối tháng cao hơn tháng liền trước.")}</div><div class="v">${N(up)}</div><div class="n">${up ? '<span class="delta bad">▲ tăng so với tháng trước</span>' : '<span class="delta flat">không mã nào tăng</span>'}</div></div>
+      <div class="kpi"><div class="l">Giảm giá trong ${lm.toLowerCase()} ${tip("Số mã có giá vốn cuối tháng thấp hơn tháng liền trước.")}</div><div class="v">${N(dn)}</div><div class="n">${dn ? '<span class="delta good">▼ giảm so với tháng trước</span>' : '<span class="delta flat">không mã nào giảm</span>'}</div></div>
+      <div class="kpi"><div class="l">Chưa có giá vốn ${tip("Mã chưa khớp được với dữ liệu nhập hàng (combo: thiếu giá ít nhất một món). Gán mã ở Cài đặt → Giá vốn.")}</div><div class="v">${N(miss)}</div><div class="n">${miss ? `<span class="pill p-warn">Cần bổ sung</span> <a class="lnk" href="admin#giavon">Mở Cài đặt → Giá vốn</a>` : '<span class="pill p-good">✓ Đủ giá vốn</span>'}</div></div></div>`;
+
+    const title = `<div class="bctitle"><h2>Bảng giá vốn ${tip(METHOD)}</h2><p>Nhóm hàng: ${S.grp === "all" ? "Tất cả" : esc(S.grp)}, ${ms.length > 1 ? `từ ${mLabel(ms[0]).toLowerCase()} đến ${lm.toLowerCase()}` : lm.toLowerCase()}</p></div>`;
+    if (!rows.length) return bar + kpis + `<div class="card">${title}${Shell.empty("filter", "Không có mã nào khớp bộ lọc", "Thử bỏ bớt điều kiện lọc hoặc đổi từ khoá tìm.", '<button type="button" class="btn ghost sm" id="gvClear">Xoá lọc</button>')}</div>`;
+
+    const W = [48, 96, 100, 180, 190], MW = 104, tw = W.reduce((a, b) => a + b, 0) + MW * ms.length;
+    const cg = `<colgroup>${W.map((w) => `<col style="width:${w}px">`).join("")}${ms.map(() => `<col style="width:${MW}px">`).join("")}</colgroup>`;
+    const head = `<thead><tr><th>STT</th><th class="l">Phân loại</th><th class="l">Nhóm hàng</th><th class="l stk">SKU</th><th class="l">Tên</th>${ms.map((m) => `<th style="white-space:normal">${mLabel(m)}<div class="sub2" style="text-transform:none;letter-spacing:0">Giá vốn</div></th>`).join("")}</tr></thead>`;
+    const shown = rows.slice(0, S.show);
+    const body = shown.map((r, i) => {
+      const c = costs(r, ms);
+      return `<tr><td class="muted">${N(i + 1)}</td><td class="l">${r.kind === "combo" ? '<span class="pill p-info">Combo</span>' : "Đơn lẻ"}</td><td class="l" title="${esc(r.grpTxt)}">${esc(r.grpTxt)}</td><td class="l stk" title="${esc(r.code)}"><b>${esc(r.code)}</b></td><td class="l wrap">${esc(r.name) || '<span class="muted">–</span>'}</td>`
+        + c.map((v, j) => { const p = j > 0 ? c[j - 1] : null, ch = v != null && p != null && Math.abs(v - p) >= 0.5;
+          return `<td>${v == null ? '<span class="muted" title="Chưa có giá vốn">–</span>' : M(v)}${ch ? `<div><span class="delta ${v > p ? "bad" : "good"}" title="${v > p ? "Tăng" : "Giảm"} ${M(Math.abs(v - p))} so với tháng trước">${v > p ? "▲" : "▼"} ${pct((v - p) / p)}</span></div>` : ""}</td>`; }).join("") + "</tr>";
+    }).join("");
+    const more = rows.length > S.show ? `<div style="text-align:center;margin-top:10px"><button type="button" class="btn ghost sm" id="gvMore">Xem thêm ${N(Math.min(150, rows.length - S.show))} mã (còn ${N(rows.length - S.show)})</button></div>` : "";
+    return bar + kpis + `<div class="card">${title}<div class="tw rzbox"><table class="rztab" style="min-width:${tw}px;width:100%">${cg}${head}<tbody>${body}</tbody></table></div>${more}</div>`;
+  }
+
+  // ---------- Excel ----------
+  function exportXlsx() {
+    if (!window.XLSX) return Shell.toast("Đang tải bộ ghi Excel, thử lại sau vài giây.", { err: true });
+    const ms = months(), rows = filtered();
+    const data = rows.map((r, i) => { const o = { "STT": i + 1, "Phân loại": r.kind === "combo" ? "Combo" : "Đơn lẻ", "Nhóm hàng": r.grpTxt, "SKU": r.code, "Tên": r.name }; costs(r, ms).forEach((v, j) => { o[mLabel(ms[j]) + " - Giá vốn"] = v == null ? "" : Math.round(v); }); return o; });
+    const ws = XLSX.utils.json_to_sheet(data); ws["!cols"] = Object.keys(data[0]).map((k) => ({ wch: k === "Tên" ? 40 : k === "SKU" ? 28 : k === "STT" ? 6 : 16 }));
+    const wb = XLSX.utils.book_new(); XLSX.utils.book_append_sheet(wb, ws, "Giá vốn");
+    XLSX.writeFile(wb, `gia-von-${ms[0]}-den-${ms[ms.length - 1]}.xlsx`);
+  }
+
+  // ---------- sự kiện ----------
+  document.addEventListener("click", (e) => {
+    const b = e.target.closest("button"); if (!b) return;
+    if (b.id === "reload" || b.id === "reload2") return load();
+    if (b.dataset.kind) { S.kind = b.dataset.kind; store.set("kind", S.kind); S.show = 150; return paint(); }
+    if (b.id === "gvMore") { S.show += 150; return paint(); }
+    if (b.id === "gvClear") { S.kind = "all"; S.grp = "all"; S.q = ""; store.set("kind", "all"); return paint(); }
+    if (b.id === "gvXlsx") return exportXlsx();
+  });
+  document.addEventListener("change", (e) => {
+    const t = e.target;
+    if (t.id === "gvPer") { S.per = t.value; store.set("per", S.per); return paint(); }
+    if (t.id === "gvGrp") { S.grp = t.value; S.show = 150; return paint(); }
+  });
+  let qt = null;
+  document.addEventListener("input", (e) => { if (e.target.id === "gvQ") { clearTimeout(qt); const v = e.target.value; qt = setTimeout(() => { S.q = v; S.show = 150; paint(); }, 200); } });
+
+  await load();
+})();
+</script>
+</body>
+</html>
