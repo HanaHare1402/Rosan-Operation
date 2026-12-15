@@ -164,12 +164,13 @@ async function handle(req: Request): Promise<Response> {
     // 3) So với bảng purchases.
     const have: any[] = [];
     for (let i = 0; ; i += 1000) {
-      const { data, error } = await sb.from("purchases").select("id,code,purchase_date,unit_cost_vnd,row_hash,note").order("id").range(i, i + 999);
+      const { data, error } = await sb.from("purchases").select("id,code,name_en,purchase_date,unit_cost_vnd,row_hash,note").order("id").range(i, i + 999);
       if (error) throw error;
       have.push(...(data || [])); if (!data || data.length < 1000) break;
     }
     const manual = new Set(have.filter((x) => x.note !== AUTO).map((x) => semKey(x.code, x.purchase_date, x.unit_cost_vnd)));
     const auto = new Map(have.filter((x) => x.note === AUTO).map((x) => [x.row_hash, x.id]));
+    const byId = new Map(have.map((x) => [x.id, x]));
     const want = new Map<string, any>(), seen = new Map<string, number>();
     for (const x of res.ok) {
       const k = semKey(x.code, x.purchase_date, x.unit_cost_vnd);
@@ -180,29 +181,53 @@ async function handle(req: Request): Promise<Response> {
     }
     const add = [...want.values()].filter((x) => !auto.has(x.row_hash));
     const del = [...auto.entries()].filter(([h]) => !want.has(h)).map(([, id]) => id);
-    // Mỗi lần ghi, database đánh dấu tính lại các đơn có sản phẩm đó: ghi nhiều dòng một lúc dễ quá giới hạn thời gian.
-    // Nên ghi từng nhóm nhỏ; nhóm nào quá giờ thì chia đôi rồi thử lại; hết ~100 giây thì dừng, lần sau (mỗi giờ) làm tiếp.
+    // Lần nhập mới nhất ghi trước (cuối file thường là hàng mới về).
+    add.sort((a, b) => (a.purchase_date < b.purchase_date ? 1 : a.purchase_date > b.purchase_date ? -1 : 0));
     const isTimeout = (e: any) => /timeout|canceling statement|57014/i.test(String(e?.message || e?.code || e));
-    const write = async <T>(items: T[], run: (part: T[]) => Promise<any>) => {
-      let i = 0, size = 50, failed = 0;
-      while (i < items.length && Date.now() - t0 < 100_000) {
+    const noFn = (e: any) => /PGRST202|could not find the function|does not exist/i.test(String(e?.message || "") + " " + String(e?.code || ""));
+    // Ghi từng nhóm; nhóm nào quá giờ thì chia đôi rồi thử lại; hết giờ thì dừng, lần sau (mỗi giờ) làm tiếp.
+    const write = async <T>(items: T[], first: number, run: (part: T[]) => Promise<any>, until = 100_000) => {
+      let i = 0, size = first, failed = 0;
+      while (i < items.length && Date.now() - t0 < until) {
         const part = items.slice(i, i + size);
         const { error } = await run(part);
-        if (!error) { i += part.length; if (size < 50) size = Math.min(50, size * 2); continue; }
+        if (!error) { i += part.length; if (size < first) size = Math.min(first, size * 2); continue; }
         if (!isTimeout(error)) throw error;
         if (size > 1) { size = Math.max(1, Math.floor(size / 2)); continue; }
         failed++; i++;                                      // 1 dòng vẫn quá giờ: bỏ qua lần này, lần sau thử lại
       }
       return { done: i - failed, left: items.length - i, failed };
     };
-    const d1 = await write(del, (part) => sb.from("purchases").delete().in("id", part));
-    const a1 = d1.left ? { done: 0, left: add.length, failed: 0 }
-      : await write(add, (part) => sb.from("purchases").upsert(part, { onConflict: "row_hash", ignoreDuplicates: true }));
+    // Cách nhanh (cần chạy SQL 20261220000000_cost_sheet_fast.sql): ghi không đánh dấu đơn, đánh dấu sau theo từng nhóm mã.
+    let d1 = { done: 0, left: del.length, failed: 0 }, a1 = { done: 0, left: add.length, failed: 0 }, fast = true;
+    const probe = await sb.rpc("cost_sheet_apply", { p_add: [], p_del: [] });
+    if (probe.error && noFn(probe.error)) fast = false;
+    else if (probe.error) throw probe.error;
+    const pend: [string, string][] = Array.isArray(cfg.mark) ? cfg.mark : [];
+    if (fast) {
+      d1 = await write(del, 500, (part) => sb.rpc("cost_sheet_apply", { p_add: [], p_del: part }));
+      if (!d1.left) a1 = await write(add, 300, (part) => sb.rpc("cost_sheet_apply", { p_add: part, p_del: [] }));
+      for (const id of del.slice(0, d1.done)) { const x = byId.get(id); if (x) pend.push([x.code || "", x.name_en || ""]); }
+      for (const x of add.slice(0, a1.done + a1.failed)) pend.push([x.code || "", x.name_en || ""]);
+      cfg.mark = pend;                                      // lưu ngay, lỡ bước sau lỗi thì lần sau vẫn đánh dấu
+    } else {
+      d1 = await write(del, 50, (part) => sb.from("purchases").delete().in("id", part));
+      if (!d1.left) a1 = await write(add, 50, (part) => sb.from("purchases").upsert(part, { onConflict: "row_hash", ignoreDuplicates: true }));
+    }
     last.added = a1.done; last.removed = d1.done; last.kept = want.size - add.length; last.same_as_manual = res.ok.length - want.size;
     last.write_left = d1.left + a1.left + d1.failed + a1.failed;
+    last.fast = fast;
+    // Đánh dấu tính lại giá vốn các đơn có sản phẩm vừa đổi giá nhập (từng nhóm mã nhỏ).
+    if (pend.length) {
+      const seenK = new Set<string>(), uniq = pend.filter(([c, n]) => { const k = c.toLowerCase() + "|" + n.toLowerCase(); if (seenK.has(k)) return false; seenK.add(k); return true; });
+      const m1 = await write(uniq, 20, (part) => sb.rpc("mark_orders_by_products",
+        { p_codes: part.map((x) => x[0]).filter(Boolean), p_names: part.map((x) => x[1]).filter(Boolean), p_pos_keys: [] }), 115_000);
+      cfg.mark = uniq.slice(m1.done + m1.failed);   // phần chưa kịp đánh dấu: lần sau làm tiếp
+      last.mark_left = cfg.mark.length;
+    } else cfg.mark = [];
     // 4) Tính lại giá vốn các đơn (như khi tải file tay), tối đa ~90 giây; phần còn lại lần sau làm tiếp.
     let rc = 0, remaining = 0;
-    while (Date.now() - t0 < 90_000) {
+    while (Date.now() - t0 < 125_000) {
       const { data, error } = await sb.rpc("recompute_batch", { p_limit: 2000 });
       if (error) break;
       const x = data && data[0]; if (!x) break;
