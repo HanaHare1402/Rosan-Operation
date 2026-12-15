@@ -1237,6 +1237,7 @@
     const parts = [`đọc được ${nf.format(L.read || 0)} dòng đã về hàng`, `thêm ${nf.format(L.added || 0)} dòng mới`];
     if (L.removed) parts.push(`bỏ ${nf.format(L.removed)} dòng cũ đã sửa / xoá trong file`);
     if (L.bad) parts.push(`bỏ qua ${nf.format(L.bad)} dòng thiếu ngày hoặc đơn giá`);
+    if (L.write_left) parts.push(`còn ${nf.format(L.write_left)} dòng chưa ghi xong, web tự ghi tiếp ở lần cập nhật sau (hoặc bấm “Cập nhật ngay”)`);
     if (L.recompute_left) parts.push(`còn ${nf.format(L.recompute_left)} đơn chờ tính lại giá vốn (lần sau làm tiếp)`);
     say($("#gsMsg"), `${head}<br>Kết quả: ${parts.join(", ")}.`, "pos");
   }
