@@ -9,8 +9,9 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Be+Vietnam+Pro:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap">
+<script src="js/i18n.js?v=20261219a"></script>
 <link rel="icon" type="image/png" href="img/favicon.png">
-<link rel="stylesheet" href="css/app.css?v=20261218a">
+<link rel="stylesheet" href="css/app.css?v=20261219a">
 </head>
 <body>
 <div class="authwrap auth2 auth3">
@@ -59,7 +60,7 @@
     </div>
   </div>
   </div>
-  <p class="authfoot">Tài khoản do quản trị viên cấp · Cần hỗ trợ, liên hệ Vy Hà<br><a href="policy" target="_blank" rel="noopener">Quy định sử dụng &amp; bảo mật</a></p>
+  <p class="authfoot">Tài khoản do quản trị viên cấp · Cần hỗ trợ, liên hệ Vy Hà<br><a href="policy" target="_blank" rel="noopener">Quy định sử dụng &amp; bảo mật</a> · <button class="lnk" type="button" id="langLnk" translate="no"></button></p>
   </div>
   </main>
 </div>
@@ -68,6 +69,7 @@
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.109.0/dist/umd/supabase.js"></script>
 <script src="js/auth.js?v=20261218a"></script>
 <script>
+(function () { const b = document.getElementById("langLnk"); if (!window.I18N) { b.remove(); return; } const en = I18N.lang === "en"; b.textContent = en ? "Tiếng Việt" : "English"; b.onclick = () => I18N.set(en ? "vi" : "en"); })();
 (async function () {
   const $ = (s) => document.querySelector(s);
   const show = (id) => ["unconfigured", "loginBox", "recoverBox", "pendingBox"].forEach((x) => ($("#" + x).hidden = x !== id));

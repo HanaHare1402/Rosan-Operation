@@ -9,8 +9,9 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Be+Vietnam+Pro:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap">
+<script src="js/i18n.js?v=20261219a"></script>
 <link rel="icon" type="image/png" href="img/favicon.png">
-<link rel="stylesheet" href="css/app.css?v=20261218a">
+<link rel="stylesheet" href="css/app.css?v=20261219a">
 </head>
 <body>
 <div class="app">
@@ -208,7 +209,7 @@
 <script src="config.js?v=20261212c"></script>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.109.0/dist/umd/supabase.js"></script>
 <script src="js/auth.js?v=20261218a"></script>
-<script src="js/shell.js?v=20261218a"></script>
+<script src="js/shell.js?v=20261219a"></script>
 <script defer src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
 <script>
 (async function () {
@@ -255,7 +256,15 @@
   const SETS = Shell.settings(me), HUB = SETS.reduce((n, g) => n + g.items.length, 0) > 1;
   function renderHub() {
     $("#tab-hub").innerHTML = `<div class="setgrid">${SETS.map((g) => `<section class="card setgroup"><h2>${Shell.icon(g.ic)}<span>${esc(g.title)}</span></h2>${g.items.map((it) =>
-      `<a class="setitem" href="${esc(it.href.replace(/^admin#/, "#"))}"><span class="t"><b>${esc(it.label)}</b>${it.cnt ? `<span class="cnt" id="${it.cnt}" aria-label="số việc cần xử lý">${esc(String(Shell.counts[it.cnt] || ""))}</span>` : ""}</span><span class="d">${esc(it.desc)}</span></a>`).join("")}</section>`).join("")}</div>`;
+      `<a class="setitem" href="${esc(it.href.replace(/^admin#/, "#"))}"><span class="t"><b>${esc(it.label)}</b>${it.cnt ? `<span class="cnt" id="${it.cnt}" aria-label="số việc cần xử lý">${esc(String(Shell.counts[it.cnt] || ""))}</span>` : ""}</span><span class="d">${esc(it.desc)}</span></a>`).join("")}</section>`).join("")}${langCard()}</div>`;
+    $("#tab-hub").querySelectorAll("[data-lang]").forEach((b) => (b.onclick = () => { if (window.I18N && b.dataset.lang !== I18N.lang) I18N.set(b.dataset.lang); }));
+  }
+  // Ngôn ngữ giao diện (lưu trên máy này, áp dụng cho mọi trang).
+  function langCard() {
+    if (!window.I18N) return "";
+    const L = I18N.lang;
+    return `<section class="card setgroup"><h2>${Shell.icon("globe")}<span>Ngôn ngữ</span></h2><p class="hint">Chọn ngôn ngữ hiển thị. Lưu trên máy này; tên sản phẩm, tên người và dữ liệu nhập vào giữ nguyên.</p>
+      <div class="seg" role="group" aria-label="Ngôn ngữ" translate="no">${[["vi", "Tiếng Việt"], ["en", "English"]].map(([k, l]) => `<button type="button" data-lang="${k}" class="${L === k ? "on" : ""}" aria-pressed="${L === k}">${l}</button>`).join("")}</div></section>`;
   }
   function go(t) {
     const hub = HUB && (t === "caidat" || !t || !allowedTab(t));
