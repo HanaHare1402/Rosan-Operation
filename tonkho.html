@@ -76,7 +76,10 @@
     const ck = String(code || "").trim().toLowerCase(), key = ck + "|" + String(name || "").trim().toLowerCase();
     if (PUR.h.has(key)) return PUR.h.get(key);
     const k = String(PUR.al.get(ck) || code || "").trim().toLowerCase(), seen = new Set(), out = [];
-    [PUR.byCode.get(k), PUR.byName.get(String(name || "").trim().toLowerCase()), PUR.byName.get(k)].forEach((l) => (l || []).forEach((x) => { if (!seen.has(x.id)) { seen.add(x.id); out.push(x); } }));
+    // Thêm: mã trang Cài đặt → Giá vốn đã tự khớp, và tên tiếng Anh trên POS (tên trong kho thường là tiếng Việt).
+    const au = String(PUR.auto.get(ck) || "").trim().toLowerCase();
+    [PUR.byCode.get(k), PUR.byName.get(String(name || "").trim().toLowerCase()), PUR.byName.get(k), au && PUR.byCode.get(au),
+      ...(PUR.pn.get(ck) || []).map((n) => PUR.byName.get(n))].forEach((l) => (l || []).forEach((x) => { if (!seen.has(x.id)) { seen.add(x.id); out.push(x); } }));
     out.sort((a, b) => a.d < b.d ? -1 : a.d > b.d ? 1 : a.id - b.id); PUR.h.set(key, out); return out;
   }
   const mEndOf = (m) => { const [y, mo] = m.split("-").map(Number); return isoD(new Date(y, mo, 0)); };
@@ -141,7 +144,7 @@
   async function fetchAll(mk) { let out = []; for (let i = 0; ; i += 1000) { const r = await mk().range(i, i + 999); if (r.error) return r; out = out.concat(r.data || []); if (!r.data || r.data.length < 1000) return { data: out }; } }
   async function loadAll() {
     loading = true; err = ""; paint();
-    const [w, r, c, mv, pw, nt, im, al, aj, dr, cmr, pur, pal] = await Promise.all([
+    const [w, r, c, mv, pw, nt, im, al, aj, dr, cmr, pur, pal, ppn, aco] = await Promise.all([
       sb.from("warehouses").select("*").order("sort").order("name"),
       sb.rpc("stock_report_all"),
       fetchAll(() => sb.from("stock_counts").select("wh_id,as_of,qty,created_by_name,created_at").order("as_of", { ascending: false }).order("id")),
@@ -155,6 +158,8 @@
       fetchAll(() => sb.from("cost_monthly").select("sku_key,month,cost_vnd").order("sku_key").order("month")),
       SEE_COST ? fetchAll(() => sb.from("purchases").select("id,code,name_en,purchase_date,unit_cost_vnd").order("id")) : Promise.resolve({ data: [] }),
       SEE_COST ? sb.from("product_alias").select("pos_key,cost_code") : Promise.resolve({ data: [] }),
+      SEE_COST ? fetchAll(() => sb.from("pos_products").select("variation_id,code,name").order("variation_id")) : Promise.resolve({ data: [] }),
+      SEE_COST ? sb.rpc("admin_cost_overview") : Promise.resolve({ data: [] }),
     ]);
     DRAFT_OK = !dr.error; DRAFTS = dr.error ? [] : (dr.data || []);
     loading = false;
@@ -171,7 +176,10 @@
     if (pur && !pur.error && (pur.data || []).length) {
       const byCode = new Map(), byName = new Map(), put = (m, k, x) => { if (!k) return; if (!m.has(k)) m.set(k, []); m.get(k).push(x); };
       pur.data.forEach((x) => { const v = { id: x.id, d: x.purchase_date, v: +x.unit_cost_vnd }; put(byCode, String(x.code || "").trim().toLowerCase(), v); put(byName, String(x.name_en || "").trim().toLowerCase(), v); });
-      PUR = { byCode, byName, al: new Map(((pal && !pal.error && pal.data) || []).map((x) => [String(x.pos_key).toLowerCase(), x.cost_code])), h: new Map() };
+      // pn: mã → các tên trên POS (bảng pos_products, cần SQL 20261219000000); auto: mã → mã trong file nhập hàng mà Cài đặt → Giá vốn tự khớp.
+      const pn = new Map(); ((ppn && !ppn.error && ppn.data) || []).forEach((x) => { const k = String(x.code || "").trim().toLowerCase(), n = String(x.name || "").trim().toLowerCase(); if (!k || !n) return; if (!pn.has(k)) pn.set(k, []); if (!pn.get(k).includes(n)) pn.get(k).push(n); });
+      const auto = new Map(((aco && !aco.error && aco.data) || []).filter((x) => x.code && x.cost_code).map((x) => [String(x.code).trim().toLowerCase(), x.cost_code]));
+      PUR = { byCode, byName, pn, auto, al: new Map(((pal && !pal.error && pal.data) || []).map((x) => [String(x.pos_key).toLowerCase(), x.cost_code])), h: new Map() };
     }
     R.forEach((x) => { x.cost0 = x.cost; const fc = costFor(x, today.slice(0, 7)); if (fc != null) x.cost = fc; });
     ADJ = aj && !aj.error ? (aj.data || []) : MOVES.filter((m) => m.kind === "dieu_chinh");
@@ -299,7 +307,9 @@
   const bcFiltered = () => Object.values(BC.f).some(Boolean);
   const bcView = () => { const q = pk(BC.q), f = BC.f, fc = pk(f.code), fn = pk(f.name);
     return (BC.rows || []).filter((r) => (!q || pk(r.code).includes(q) || pk(r.name).includes(q)) && (!fc || pk(r.code).includes(fc)) && (!fn || pk(r.name).includes(fn))
-      && BCG.every(([k]) => numOk(r[k], f[k]))); };
+      && BCG.every(([k]) => numOk(r[k], f[k])) && (!BC.nc || bcNoCost(r))); };
+  // Còn tồn (đầu kỳ hoặc cuối kỳ) nhưng chưa có giá vốn → cột giá trị để trống.
+  const bcNoCost = (r) => r.cost == null && (r.close > 0 || r.open > 0);
   // Tìm không ra mã: nếu mã có trong kho nhưng cả kỳ đều 0 (không tồn, không phát sinh) thì nói rõ vì sao bị ẩn.
   function bcMissHint() {
     const q = pk(BC.q); if (!q) return "Không có mã nào khớp điều kiện lọc.";
@@ -334,7 +344,7 @@
     const rows = bcView(), v = BC.val, many = BC.wh === "all" && whs.length > 1;
     if (!BC.rows.length) return `${bar}<div class="card">${head}${notes}${Shell.empty("inbox", "Kỳ này chưa có số", "Không có tồn và không có phát sinh trong kỳ đã chọn.", "")}</div>`;
     const T = rows.reduce((t, r) => { BCG.forEach(([k]) => { t[k] += r[k]; t[k + "V"] += r.cost == null ? 0 : r[k] * r.cost; }); return t; }, Object.fromEntries(BCG.flatMap(([k]) => [[k, 0], [k + "V", 0]])));
-    const noCost = rows.filter((r) => r.cost == null && (r.open || r.close || r.nin || r.nout)).length;
+    const ncRows = (BC.rows || []).filter(bcNoCost), noCost = ncRows.length;
     const qn = (x) => x ? `<span class="${x < 0 ? "neg" : ""}">${x < 0 ? "−" : ""}${Q(Math.abs(x))}</span>` : '<span class="z">–</span>';
     const vn = (x, c) => c == null ? '<span class="muted">–</span>' : x ? `<span class="${x < 0 ? "neg" : ""}">${M(x * c)}</span>` : '<span class="z">–</span>';
     const pair = (x, c) => `<td>${qn(x)}</td>${v ? `<td>${vn(x, c)}</td>` : ""}`;
@@ -358,9 +368,10 @@
     const tp = (k) => `<td><b>${Q(T[k])}</b></td>${v ? `<td><b>${M(T[k + "V"])}</b></td>` : ""}`;
     const foot = `<tr><td class="l" colspan="2"><b>Tổng cộng</b> <span class="muted">${N(rows.length)} dòng</span></td>${grp.map(([k]) => tp(k)).join("")}</tr>`;
     // Lưu ý về số liệu gom vào một dòng, bấm mới mở: không chiếm chỗ của bảng.
-    const nNote = BC.notes.length + (noCost && v ? 1 : 0);
-    const noteBox = nNote ? `<details class="rznote"><summary>${N(nNote)} lưu ý về số liệu${noCost && v ? ` · ${N(noCost)} mã chưa có giá vốn` : ""}</summary>${noCost && v ? `<div class="msg warn">${N(noCost)} mã chưa có giá vốn nên chưa tính được giá trị (cột giá trị để “–”). Bổ sung ở Quản trị → Giá vốn.</div>` : ""}${notes}</details>` : "";
-    return `${bar}<div class="card">${head}${noteBox}
+    const nNote = BC.notes.length;
+    const noteBox = nNote ? `<details class="rznote"><summary>${N(nNote)} lưu ý về số liệu</summary>${notes}</details>` : "";
+    const ncBox = noCost || BC.nc ? `<div class="msg neg" role="status" style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-bottom:10px">${Shell.icon("alert", ' style="width:16px;height:16px;flex:none" aria-hidden="true"')}<span><b>Cảnh báo: ${N(noCost)} mã còn tồn nhưng chưa có giá vốn</b> nên giá trị tồn đang thiếu (cột giá trị để “–”): ${ncRows.slice(0, 5).map((r) => esc(r.code)).join(", ")}${noCost > 5 ? "…" : ""}</span><span class="grow"></span><button type="button" class="btn ghost sm" id="bcNc" aria-pressed="${!!BC.nc}">${BC.nc ? "Xem tất cả mã" : "Chỉ xem các mã này"}</button><a class="btn sm" href="giavon${noCost === 1 ? "?q=" + encodeURIComponent(ncRows[0].code) : ""}">Nhập giá vốn</a></div>` : "";
+    return `${bar}<div class="card">${head}${ncBox}${noteBox}
       <div class="tw rzbox"><table class="rztab" id="tBc" style="min-width:${tw}px">${colgroup}<thead>${thead}</thead><tbody>${body || `<tr><td class="l muted" colspan="${2 + grp.length * (v ? 2 : 1)}">${bcMissHint()}</td></tr>`}</tbody><tfoot>${foot}</tfoot></table></div>
       ${rows.length > LIM ? `<p class="hint keep" style="margin-top:10px">Hiện ${N(LIM)} / ${N(rows.length)} dòng (tổng cộng tính đủ mọi dòng). Tìm theo mã / tên, hoặc tải Excel để xem đủ.</p>` : ""}</div>`;
   }
@@ -593,7 +604,7 @@
   function vTon() {
     if (S.detail) return vDetail(S.detail);
     const whs = activeWH(), unmapped = POSWH.filter((p) => !p.wh_id);
-    const STC = { het: "var(--bad)", sap: "var(--warn)", lau: "var(--info)", on: "var(--good)", chua: "var(--faint)" };
+    const STC = { het: "var(--bad)", sap: "var(--warn)", lau: "var(--info)", on: "var(--good)", chua: "var(--faint)", nocost: "var(--bad)" };
     // Chọn kho bằng ô sổ xuống (như POS): chọn kho nào thì bảng bên dưới là sản phẩm và tồn của kho đó.
     const whOpt = (id, name) => `<option value="${esc(id)}" ${S.wh === id ? "selected" : ""}>${esc(name)}${id !== "all" && !asOf(id) ? " (chưa kiểm kho)" : ""}</option>`;
     const whMeta = S.wh === "all" ? `${N(whs.length)} kho${whs.some((w) => !asOf(w.id)) ? ` · ${N(whs.filter((w) => !asOf(w.id)).length)} kho chưa kiểm kho` : ""}` : asOf(S.wh) ? "Kiểm kho đầu ngày " + fmtD(asOf(S.wh)) : "";
@@ -604,8 +615,11 @@
     const over = all.filter((a) => a.av != null && a.av < 0);
     const dups = dupGroups();
     const pend = CAN_APPROVE ? DRAFTS.filter((d) => d.status === "cho_duyet") : [];
+    // Còn tồn nhưng chưa có giá vốn → giá trị tồn bị thiếu.
+    const isNoCost = (a) => SEE_COST && a.on > 0 && a.cost == null, noc = all.filter(isNoCost);
     const attn = [
       pend.length ? `<div class="arow">${ico("inbox", "i-amber")}<div><b>${N(pend.length)} phiếu kiểm kho chờ duyệt</b><span class="muted">${pend.slice(0, 3).map((d) => esc(whName(d.wh_id)) + " (" + fmtD(d.as_of) + ", " + esc(d.created_by_name || "") + ")").join(", ")}. Tồn chưa đổi cho tới khi duyệt.</span></div><button type="button" class="lnk" data-go="kiem">Xem và duyệt</button></div>` : "",
+      noc.length ? `<div class="arow">${ico("alert", "i-red")}<div><b>${N(noc.length)} mã còn tồn nhưng chưa có giá vốn</b><span class="muted">Giá trị tồn của các mã này đang tính bằng 0: ${noc.slice(0, 4).map((a) => esc(a.code) + " (" + Q(a.on) + ")").join(", ")}${noc.length > 4 ? "…" : ""}</span></div><button type="button" class="lnk" data-st="nocost">Xem</button><a class="lnk" href="giavon">Nhập giá vốn</a></div>` : "",
       over.length ? `<div class="arow">${ico("alert", "i-red")}<div><b>${N(over.length)} mã đang bán quá số hàng</b><span class="muted">Thường do thiếu phiếu nhập hoặc mã chưa có trong lần kiểm kho. ${over.slice(0, 4).map((a) => esc(a.name || a.code) + " (" + Q(a.av) + ")").join(", ")}${over.length > 4 ? "…" : ""}</span></div><button type="button" class="lnk" data-st="het">Xem</button></div>` : "",
       dups.length ? `<div class="arow">${ico("box", "i-amber")}<div><b>${N(dups.length)} sản phẩm bị tách thành nhiều mã</b><span class="muted">Trùng tên, hoặc tên của mã này là mã của sản phẩm kia, nên tồn bị chia ra nhiều dòng: ${dups.slice(0, 3).map((g) => esc(g.name)).join(", ")}${dups.length > 3 ? "…" : ""}</span></div>${CAN_WRITE ? '<button type="button" class="lnk" data-go="combo">Xem và gộp</button>' : ""}</div>` : "",
       unmapped.length ? `<div class="arow">${ico("plug", "i-amber")}<div><b>${N(unmapped.reduce((t, p) => t + +p.orders, 0))} đơn chưa biết trừ kho nào</b><span class="muted">Kho trên POS chưa gán: ${unmapped.slice(0, 3).map((p) => "“" + esc(p.pos_name) + "”").join(", ")}${unmapped.length > 3 ? "…" : ""}</span></div>${CAN_CFG ? '<button type="button" class="lnk" data-go="kho">Gán kho</button>' : '<span class="muted">Báo quản lý</span>'}</div>` : "",
@@ -615,9 +629,9 @@
 
     // Lọc trạng thái kèm số mã.
     const cnt = (st) => all.filter((a) => a.st === st).length;
-    const chips = [["all", "Tất cả", all.length], ["het", "Hết hàng", cnt("het")], ["sap", "Sắp hết", cnt("sap")], ["lau", "Tồn lâu", cnt("lau")], ["on", "Ổn", cnt("on")], ...(cnt("chua") ? [["chua", "Chưa kiểm kho", cnt("chua")]] : [])]
+    const chips = [["all", "Tất cả", all.length], ["het", "Hết hàng", cnt("het")], ["sap", "Sắp hết", cnt("sap")], ["lau", "Tồn lâu", cnt("lau")], ["on", "Ổn", cnt("on")], ...(cnt("chua") ? [["chua", "Chưa kiểm kho", cnt("chua")]] : []), ...(noc.length ? [["nocost", "Chưa có giá vốn", noc.length]] : [])]
       .map(([k, l, n]) => `<button type="button" class="stchip${S.st === k ? " on" : ""}" data-st="${k}" aria-pressed="${S.st === k}">${k === "all" ? "" : `<b style="--dc:${STC[k]}"></b>`}${l}<span>${N(n)}</span></button>`).join("");
-    let rows = all.filter((a) => S.st === "all" || a.st === S.st);
+    let rows = all.filter((a) => S.st === "all" || (S.st === "nocost" ? isNoCost(a) : a.st === S.st));
     const q = pk(S.q); if (q) rows = rows.filter((a) => pk(a.code).includes(q) || pk(a.name).includes(q));
     // Sắp xếp: mặc định theo mức cần chú ý (hết hàng trước); bấm tiêu đề cột để sắp theo cột đó, bấm lần nữa để đảo chiều.
     const SK = { code: (a) => pk(a.code), name: (a) => pk(a.name || a.code), tn: (a) => a.tn, av: (a) => a.av ?? -Infinity, pend: (a) => a.pend, on: (a) => a.on ?? -Infinity, value: (a) => a.value, st: (a) => a.cover };
@@ -638,7 +652,7 @@
         <td>${neg(a.av)}</td>
         <td>${a.pend ? Q(a.pend) : '<span class="muted">0</span>'}</td>
         <td><b>${neg(a.on)}</b></td>
-        ${SEE_COST ? `<td>${a.cost == null ? (a.on > 0 ? '<span class="muted" title="Chưa có giá vốn">chưa có giá vốn</span>' : '<span class="muted">–</span>') : M(a.value)}</td>` : ""}
+        ${SEE_COST ? `<td>${a.cost == null ? (a.on > 0 ? `<a class="lnk danger" href="giavon?q=${encodeURIComponent(a.code)}" title="Bấm để nhập giá vốn cho mã này">${Shell.icon("alert", ' style="width:13px;height:13px" aria-hidden="true"')} chưa có giá vốn</a>` : '<span class="muted">–</span>') : M(a.value)}</td>` : ""}
         <td class="l">${stPill(a.st)}<div class="sub2">${a.av == null ? "" : a.s30 ? "đủ bán " + coverTxt(a).replace(/<[^>]+>/g, "") + " · bán TB " + Q(Math.round(a.avg * 10) / 10) + " / ngày" : "30 ngày chưa bán"}</div></td></tr>`).join("");
     const th = (k, label, tk, cls) => { const on = S.sort && S.sort.k === k; return `<th class="${cls || ""}" aria-sort="${on ? (S.sort.dir > 0 ? "ascending" : "descending") : "none"}"><button type="button" class="thbtn" data-stsort="${k}" title="Bấm để sắp xếp">${label}<span class="sarr" aria-hidden="true">${on ? (S.sort.dir > 0 ? "↑" : "↓") : "↕"}</span></button>${tk ? " " + tip(tk) : ""}</th>`; };
     const head = `<tr>${th("code", "Mã SP", "", "l")}${th("name", "Tên sản phẩm", "", "l")}${NT ? th("tn", "Tổng nhập", DEF.tn) : ""}${th("av", "Có thể bán", DEF.av)}${th("pend", "Chờ gửi", DEF.pend)}${th("on", "Tổng tồn kho", DEF.on)}${SEE_COST ? th("value", "Giá trị tồn", DEF.value) : ""}${th("st", "Trạng thái", DEF.st, "l")}</tr>`;
@@ -1429,6 +1443,7 @@
     const lp = e.target.closest("[data-ledpg]"); if (lp) { BC.page += +lp.dataset.ledpg; paint(); const t = $("#tLed"); if (t) t.closest(".tw").scrollTop = 0; return; }
     const lo = e.target.closest("[data-lord]"); if (lo) { const k = lo.dataset.lord; if (BC.open.has(k)) BC.open.delete(k); else { BC.open.add(k); if (!BC.ord.has(k) || BC.ord.get(k).err) { loadOrders(k); } } paint(); const b = document.querySelector(`[data-lord="${CSS.escape(k)}"]`); if (b) b.focus(); return; }
     const br = e.target.closest("[data-bcrow]"); if (br && !e.target.closest("button,a,input,select")) { BC.mode = "ct"; BC.sel = br.dataset.bcrow; BC.page = 0; return paint(); }
+    if (e.target.closest("#bcNc")) { BC.nc = !BC.nc; BC.page = 0; return paint(); }
     if (e.target.closest("#bcClear")) { Object.keys(BC.f).forEach((k) => { BC.f[k] = ""; }); BC.fopen = false; return paint(); }
     const fo = e.target.closest("[data-bcfo]"); if (fo) { const k = fo.dataset.bcfo, shown = BC.fopen || bcFiltered();
       if (shown && !bcFiltered() && BC.fcol === k) { BC.fopen = false; BC.fcol = ""; paint(); const b = document.querySelector(`[data-bcfo="${k}"]`); if (b) b.focus(); return; }

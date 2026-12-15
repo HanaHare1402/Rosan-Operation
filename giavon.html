@@ -66,36 +66,41 @@
   // ED: ô giá đang sửa tay { r: dòng, m: "yyyy-mm", err, saving }. SHOWN: các dòng đang hiện trong bảng.
   let ED = null, SHOWN = [];
   const CAN_UP = ME.role === "admin" || ME.role === "ke_toan";
-  const S = { per: store.get("per", "6"), kind: store.get("kind", "all"), grp: "all", q: "", show: 150 };
+  const S = { per: store.get("per", "6"), kind: store.get("kind", "all"), grp: "all", q: new URLSearchParams(location.search).get("q") || "", show: 150 };
 
   // ---------- tải dữ liệu ----------
   async function load() {
     loading = true; err = ""; paint();
-    const [w, r, k, p, a, cm] = await Promise.all([
+    const [w, r, k, p, a, cm, ppn, aco] = await Promise.all([
       sb.from("warehouses").select("id,name,active,sort").order("sort"),
       sb.rpc("stock_report_all"),
       sb.rpc("stock_kit_list_all"),
       fetchAll(() => sb.from("purchases").select("id,code,name_en,purchase_date,unit_cost_vnd").order("id")),
       sb.from("product_alias").select("pos_key,cost_code"),
       fetchAll(() => sb.from("cost_monthly").select("sku_key,month,sku,name,kind,grp,cost_vnd").order("sku_key").order("month")),
+      fetchAll(() => sb.from("pos_products").select("variation_id,code,name").order("variation_id")),
+      sb.rpc("admin_cost_overview"),
     ]);
     CM_ERR = cm.error ? (/cost_monthly|relation|schema cache|does not exist/i.test(cm.error.message || "") ? "sql" : cm.error.message) : "";
     loading = false; loadedAt = new Date();
     const e = [w, r, p].find((x) => x.error);
     if (e) { err = e.error.message; return paint(); }
-    build(w.data || [], r.data || [], k.error ? [] : (k.data || []), p.data || [], a.error ? [] : (a.data || []), cm.error ? [] : (cm.data || []));
+    build(w.data || [], r.data || [], k.error ? [] : (k.data || []), p.data || [], a.error ? [] : (a.data || []), cm.error ? [] : (cm.data || []), ppn.error ? [] : (ppn.data || []), aco.error ? [] : (aco.data || []));
     paint();
   }
 
   // Giá nhập theo mã / tên tiếng Anh; tra giá tại một ngày giống hàm cost_at trên database.
-  function build(whs, stock, kits, purch, alias, cmRows) {
+  function build(whs, stock, kits, purch, alias, cmRows, posNames, autoRows) {
     const AL = new Map(alias.map((x) => [low(x.pos_key), x.cost_code]));
+    const PN = new Map(); posNames.forEach((x) => { const c = low(x.code), n = low(x.name); if (!c || !n) return; if (!PN.has(c)) PN.set(c, []); if (!PN.get(c).includes(n)) PN.get(c).push(n); });
+    const AUTO = new Map(autoRows.filter((x) => x.code && x.cost_code).map((x) => [low(x.code), x.cost_code]));
     const byCode = new Map(), byName = new Map();
     const put = (m, key, x) => { if (!key) return; if (!m.has(key)) m.set(key, []); m.get(key).push(x); };
     purch.forEach((x) => { const v = { id: x.id, d: x.purchase_date, v: +x.unit_cost_vnd }; put(byCode, low(x.code), v); put(byName, low(x.name_en), v); if (x.purchase_date && x.purchase_date.slice(0, 7) < minMonth) minMonth = x.purchase_date.slice(0, 7); });
     const hist = (code, name) => {
-      const k = low(AL.get(low(code)) || code), seen = new Set(), out = [];
-      [byCode.get(k), byName.get(low(name)), byName.get(k)].forEach((l) => (l || []).forEach((x) => { if (!seen.has(x.id)) { seen.add(x.id); out.push(x); } }));
+      const k = low(AL.get(low(code)) || code), seen = new Set(), out = [], au = low(AUTO.get(low(code)) || "");
+      // Thêm: mã Cài đặt → Giá vốn đã tự khớp, và tên tiếng Anh trên POS (tên trong kho thường là tiếng Việt).
+      [byCode.get(k), byName.get(low(name)), byName.get(k), au && byCode.get(au), ...(PN.get(low(code)) || []).map((n) => byName.get(n))].forEach((l) => (l || []).forEach((x) => { if (!seen.has(x.id)) { seen.add(x.id); out.push(x); } }));
       return out.sort((x, y) => x.d < y.d ? -1 : x.d > y.d ? 1 : x.id - y.id);
     };
     const at = (h, day) => { if (!h.length) return null; let v = null; for (const x of h) { if (x.d <= day) v = x.v; else break; } return v == null ? h[0].v : v; };
