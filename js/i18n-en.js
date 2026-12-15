@@ -3467,6 +3467,15 @@ window.I18N_EN = {
 "Đơn hàng, doanh số, chi phí, KPI, lợi nhuận gộp gắn với nhân sự của bạn (lấy từ hệ thống POS và dữ liệu do công ty nhập).": "Orders, sales, costs, KPIs and gross profit linked to your staff record (from the POS system and data entered by the company).",
 "Được tự đổi mật khẩu bất cứ lúc nào (biểu tượng ổ khoá ở góc dưới thanh bên).": "You may change your password at any time (lock icon at the bottom of the sidebar).",
 "Chỉ tra cứu khi cần cho công việc (xử lý đơn, giao hàng, chăm sóc, đối soát).": "Look up only when needed for work (order handling, delivery, customer care, reconciliation).",
-"Chung": "General"
+"Chung": "General",
+"Giá nhập gần nhất": "Latest purchase price",
+"về {0}": "arrived {0}",
+"Chưa có lần nhập hàng nào khớp mã này": "No purchase matches this code yet",
+"Đơn giá (VNĐ) của lần nhập hàng gần nhất và ngày về hàng, lấy từ dữ liệu nhập hàng (file nhập hàng / Google Sheet tự cập nhật: cột Đơn giá VND, theo Ngày về hàng). Chỉ để đối chiếu: giá vốn từng tháng vẫn ưu tiên file giá vốn kế toán.": "Unit price (VND) and arrival date of the latest purchase, from purchase data (purchase file / auto-updated Google Sheet: Unit price VND column, by arrival date). For reference only: monthly cost still prefers the accountant's cost file.",
+"{0} dòng đã có sẵn từ file tải tay nên không thêm trùng": "{0} rows already exist from a manual upload, so no duplicates were added",
+"còn {0} dòng chưa ghi xong, web tự ghi tiếp ở lần cập nhật sau (hoặc bấm “Cập nhật ngay”)": "{0} rows not written yet; the web continues at the next update (or click “Update now”)",
+"Xem giá nhập ở": "See purchase prices in",
+"Báo cáo → Giá vốn": "Reports → COGS",
+", cột “Giá nhập gần nhất”. Giá vốn từng tháng vẫn ưu tiên file giá vốn kế toán; tháng file chưa có giá mới lấy giá nhập (ô có dấu ≈).": ", column “Latest purchase price”. Monthly cost still prefers the accountant's cost file; only months missing in the file use the purchase price (cells marked ≈)."
 };
 if (window.I18N && I18N._start) I18N._start();
