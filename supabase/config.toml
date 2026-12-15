@@ -15,3 +15,6 @@ verify_jwt = false
 
 [functions.ad-wallet]
 verify_jwt = false
+
+[functions.cost-sheet]
+verify_jwt = false
