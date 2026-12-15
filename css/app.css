@@ -1341,6 +1341,9 @@ table.rztab th.l .colflt{right:13px}
 table.rztab th:hover>.colflt,.colflt:focus,.colflt.on{opacity:1}
 .colflt:hover{color:var(--ink);border-color:var(--line)}
 .colflt.on{color:var(--accent);border-color:var(--accent)}
+/* Sổ chi tiết: phễu luôn hiện, nằm ngay sau chữ "Số lượng" (không cần rê chuột mới thấy). */
+table.ledtab .colflt{position:static;transform:none;display:inline-grid;vertical-align:middle;margin-left:6px;opacity:1;border-color:var(--line)}
+@media (hover:none){.colflt{opacity:1}}
 .colflt:focus-visible{outline:2px solid var(--accent);outline-offset:1px}
 @media (hover:none){.colflt{opacity:1}}
 /* Trang Cài đặt dạng lưới: mỗi nhóm một thẻ, mỗi mục một dòng bấm được */
