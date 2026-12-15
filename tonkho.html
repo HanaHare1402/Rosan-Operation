@@ -426,9 +426,70 @@
     const pager = pages > 1 ? `<div class="formrow" style="margin-top:10px;justify-content:flex-end;align-items:center"><span class="muted">Mã ${N(BC.page * PER + 1)}–${N(Math.min(gs.length, BC.page * PER + PER))} / ${N(gs.length)}</span><button type="button" class="btn ghost sm" data-ledpg="-1" ${BC.page ? "" : "disabled"}>Trang trước</button><button type="button" class="btn ghost sm" data-ledpg="1" ${BC.page < pages - 1 ? "" : "disabled"}>Trang sau</button></div>` : "";
     const empty = !gs.length ? Shell.empty("inbox", "Không có phát sinh", BC.q ? "Không có mã nào khớp ô tìm có phát sinh trong kỳ. Thử bỏ ô tìm hoặc đổi kỳ." : "Kỳ này không có nhập, xuất nào ở kho đang chọn.", "") : "";
     const nNote = BC.notes.length;
-    return `${bar}${crumbs}<div class="card">${ttl}${nNote ? `<details class="rznote"><summary>${N(nNote)} lưu ý về số liệu</summary>${notes}</details>` : ""}
+    return `${bar}${crumbs}<div class="card">${ttl}${nNote ? `<details class="rznote"><summary>${N(nNote)} lưu ý về số liệu</summary>${notes}</details>` : ""}${selR && CAN_APPROVE ? vRc(selR) : ""}
       ${empty || `<div class="tw rzbox"><table class="rztab ledtab" id="tLed" style="min-width:${tw}px">${cols}<thead>${thead}</thead><tbody>${body}</tbody><tfoot>${foot}</tfoot></table></div>${pager}`}
       ${nIdle > 0 ? `<p class="hint keep" style="margin-top:10px">${N(nIdle)} mã chỉ có tồn, không có phát sinh trong kỳ nên không hiện trong sổ (xem ở Tổng hợp).</p>` : ""}</div>`;
+  }
+  // ---------- Đối chiếu ngày hoàn với POS (một mã, kỳ đang xem) ----------
+  // Lấy mọi đơn hoàn của mã theo từng ngày trên web, hỏi POS thời điểm chuyển sang "Đã hoàn" của từng đơn, so theo ngày.
+  let RC = null;
+  const vnDay = (t) => t ? isoD(new Date(new Date(t).getTime() + 7 * 3600e3 + new Date().getTimezoneOffset() * 60e3)) : "";
+  function vRc(r) {
+    const k = BC.L.key + "|" + BC.sel, R2 = RC && RC.key === k ? RC : null;
+    const head = `<div class="formrow" style="align-items:center;gap:8px;margin:4px 0 10px"><button type="button" class="btn ghost sm" id="rcRun" ${R2 && (R2.run || R2.fixing) ? "disabled" : ""}>${Shell.icon("compare")} ${R2 && R2.rows ? "Đối chiếu lại" : "Đối chiếu ngày hoàn với POS"}</button>
+      <span class="hint keep" style="margin:0">${tip("Web lấy từng đơn hoàn của mã này trong kỳ, hỏi lại POS thời điểm đơn chuyển sang “Đã hoàn” (theo lịch sử trạng thái trên POS) rồi so với ngày web đang ghi. Đơn lệch có thể sửa theo POS bằng một nút.")} So từng đơn hoàn của ${esc(r.code)} với thời điểm hoàn trên POS</span></div>`;
+    if (!R2) return head;
+    if (R2.err) return head + `<div class="msg neg" role="status">${esc(R2.err)}</div>`;
+    if (R2.run) return head + `<p class="muted" role="status">Đang đối chiếu… ${esc(R2.prog)}</p><div class="skel" style="height:10px"></div>`;
+    const rows = R2.rows || [];
+    if (!rows.length) return head + `<div class="msg muted">Kỳ này mã không có đơn hoàn nào trên web.</div>`;
+    const ok = rows.filter((x) => !x.err && x.posDay), noH = rows.filter((x) => !x.err && !x.posDay), bad = rows.filter((x) => x.err);
+    const diff = ok.filter((x) => x.posDay !== x.day);
+    const days = [...new Set(rows.flatMap((x) => [x.day, x.posDay]).filter(Boolean))].sort();
+    const agg = (d, key) => { const l = rows.filter((x) => x[key] === d); return [l.length, l.reduce((a, x) => a + (+x.qty || 0), 0)]; };
+    const tb = `<div class="tw" style="margin-top:6px"><table><thead><tr><th class="l">Ngày hoàn</th><th>Web: số đơn</th><th>Web: SL</th><th>POS: số đơn</th><th>POS: SL</th><th class="l">So sánh</th></tr></thead><tbody>${days.map((d) => { const [wn, wq] = agg(d, "day"), [pn, pq] = agg(d, "posDay"), same = wn === pn && wq === pq;
+      return `<tr><td class="l">${fmtD(d)}</td><td>${N(wn)}</td><td>${Q(wq)}</td><td>${N(pn)}</td><td>${Q(pq)}</td><td class="l">${same ? '<span class="pill p-good">✓ Khớp</span>' : `<span class="pill p-warn">Lệch ${pq - wq > 0 ? "+" : "−"}${Q(Math.abs(pq - wq))}</span>`}</td></tr>`; }).join("")}</tbody></table></div>`;
+    const dl = diff.length ? `<details class="rznote" style="margin-top:8px"><summary>${N(diff.length)} đơn web đang ghi khác ngày POS</summary><div class="tw"><table><thead><tr><th class="l">Mã đơn</th><th class="l">Mã vận đơn</th><th>SL</th><th class="l">Web ghi</th><th class="l">POS: Đã hoàn lúc</th></tr></thead><tbody>${diff.map((x) => `<tr><td class="l">${esc(x.id)}</td><td class="l">${esc(x.tracking || "–")}</td><td>${Q(x.qty)}</td><td class="l">${fmtD(x.day)}</td><td class="l">${esc(new Date(x.pos_returned_at).toLocaleString("vi-VN", { timeZone: "Asia/Ho_Chi_Minh" }))}</td></tr>`).join("")}</tbody></table></div></details>` : "";
+    const sum = diff.length ? `<div class="msg" role="status"><b>${N(diff.length)} / ${N(rows.length)} đơn</b> web đang ghi ngày hoàn khác với POS. ${R2.fixing ? `Đang sửa… ${esc(R2.prog)}` : `<button type="button" class="btn sm" id="rcFix">Sửa ${N(diff.length)} đơn theo POS</button>`}</div>`
+      : ok.length ? `<div class="msg pos" role="status">✓ ${N(ok.length)} đơn: ngày hoàn trên web khớp POS.${R2.fixed ? ` Đã sửa ${N(R2.fixed)} đơn.` : ""}</div>` : "";
+    const nh = noH.length ? `<div class="msg">${N(noH.length)} đơn POS không trả lịch sử trạng thái nên chưa so được. Cậu chụp phần “Chi tiết kỹ thuật” bên dưới gửi tớ nhé.</div>` : "";
+    const be = bad.length ? `<div class="msg neg">${N(bad.length)} đơn chưa hỏi được POS: ${esc(bad[0].err)}</div>` : "";
+    const tech = `<details class="rznote" style="margin-top:8px"><summary>Chi tiết kỹ thuật (để gửi tớ khi cần)</summary><pre style="white-space:pre-wrap;font-size:11.5px;max-height:260px;overflow:auto">${esc(JSON.stringify(rows.slice(0, 3).map((x) => ({ id: x.id, web: x.web_returned_at, pos_status: x.pos_status, history_key: x.history_key, hist: x.hist, sample: x.sample, times: x.times })), null, 1))}</pre></details>`;
+    return head + sum + nh + be + tb + dl + tech;
+  }
+  async function runRc(fixIds) {
+    const r = (BC.rows || []).find((x) => x.wh + "|" + x.pk === BC.sel); if (!r) return;
+    const key = BC.L.key + "|" + BC.sel, [from, to] = bcRange(), last = to < today ? to : today;
+    const prev = RC && RC.key === key ? RC : null;
+    if (fixIds) { RC = Object.assign(prev, { fixing: true, prog: "" }); paint();
+      try { let done = 0; for (let i = 0; i < fixIds.length; i += 20) { RC.prog = `${N(done)} / ${N(fixIds.length)}`; paint(); const x = await Auth.callFn("pos", { action: "return_check", ids: fixIds.slice(i, i + 20), fix: true }); if (x && x.error) throw new Error(x.error); done += Math.min(20, fixIds.length - i); }
+        const n = fixIds.length; BC.key = ""; BC.L.key = ""; RC = null; loadBc(); Shell.toast(`Đã sửa ngày hoàn của ${N(n)} đơn theo POS. Sổ đang tính lại.`); return;
+      } catch (e) { RC = Object.assign(prev, { fixing: false, err: "Chưa sửa được: " + (e.message || e) }); return paint(); } }
+    RC = { key, run: true, prog: "", rows: null, err: "" }; paint();
+    try {
+      // 1) Đơn hoàn từng ngày trên web (cả trước ngày kiểm kho, để thấy đơn web ghi sớm hơn POS).
+      const list = [], seen = new Set();
+      for (let d = from; d <= last; d = addDay(d, 1)) {
+        RC.prog = `đọc đơn hoàn trên web ngày ${fmtD(d)}`; paint();
+        const { data, error } = await sb.rpc("stock_ledger_orders", { p_wh: r.wh, p_pk: r.pk, p_day: d, p_kind: "hoan" }); if (error) throw error;
+        (data || []).forEach((o) => { if (!seen.has(o.id)) { seen.add(o.id); list.push({ id: o.id, tracking: o.tracking, qty: +o.qty || 0, day: d }); } });
+        if (RC.key !== key) return;
+      }
+      // 2) Hỏi POS từng đơn.
+      const byId = new Map(list.map((x) => [String(x.id), x]));
+      for (let i = 0; i < list.length; i += 25) {
+        RC.prog = `hỏi POS ${N(Math.min(i + 25, list.length))} / ${N(list.length)} đơn`; paint();
+        const x = await Auth.callFn("pos", { action: "return_check", ids: list.slice(i, i + 25).map((o) => o.id) });
+        if (x && x.error) throw new Error(x.error);
+        (x.rows || []).forEach((p) => { const o = byId.get(String(p.id)); if (o) Object.assign(o, p, { posDay: vnDay(p.pos_returned_at) }); });
+        if (RC.key !== key) return;
+      }
+      RC = { key, rows: list };
+    } catch (e) {
+      const m = String(e.message || e);
+      RC = { key, err: /return_check|action không hợp lệ/i.test(m) ? "Chức năng đối chiếu chưa được cài lên máy chủ (tự cài sau khi gộp code). Chờ vài phút rồi thử lại." : /stock_ledger_orders|schema cache/i.test(m) ? "Chưa có hàm xem đơn trên database: admin chạy file SQL 20261216000000_stock_ledger.sql." : "Chưa đối chiếu được: " + m };
+    }
+    paint();
   }
   async function loadOrders(ok) {
     const [wh, pkk, day, kind] = ok.split("|"); BC.ord.set(ok, { loading: true }); paint();
@@ -1285,6 +1346,8 @@
     if (e.target.closest("#kSave")) return saveCount();
     if (e.target.closest("#bcExport")) return BC.mode === "ct" ? exportLedger() : exportBc();
     const bm = e.target.closest("[data-bcmode]"); if (bm) { BC.mode = bm.dataset.bcmode; BC.sel = ""; BC.page = 0; return paint(); }
+    if (e.target.closest("#rcRun")) return runRc();
+    if (e.target.closest("#rcFix")) { const ids = ((RC && RC.rows) || []).filter((x) => x.posDay && x.posDay !== x.day).map((x) => x.id); return runRc(ids); }
     if (e.target.closest("#ledAll")) { BC.sel = ""; BC.page = 0; return paint(); }
     const lp = e.target.closest("[data-ledpg]"); if (lp) { BC.page += +lp.dataset.ledpg; paint(); const t = $("#tLed"); if (t) t.closest(".tw").scrollTop = 0; return; }
     const lo = e.target.closest("[data-lord]"); if (lo) { const k = lo.dataset.lord; if (BC.open.has(k)) BC.open.delete(k); else { BC.open.add(k); if (!BC.ord.has(k) || BC.ord.get(k).err) { loadOrders(k); } } paint(); const b = document.querySelector(`[data-lord="${CSS.escape(k)}"]`); if (b) b.focus(); return; }

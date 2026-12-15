@@ -598,6 +598,54 @@ async function handle(req: Request): Promise<Response> {
       });
     }
 
+    // Đối chiếu thời điểm hoàn của từng đơn với POS (kéo lại đơn đầy đủ, có lịch sử trạng thái).
+    // fix = true: ghi lại đơn từ bản đầy đủ để database tính lại ngày gửi / ngày hoàn theo lịch sử trạng thái của POS.
+    if (body.action === "return_check") {
+      if (!role || !["admin", "ke_toan", "quan_ly"].includes(role)) return json({ error: "Chỉ admin, kế toán, quản lý" }, 403);
+      const ids = (Array.isArray(body.ids) ? body.ids : []).map((x: unknown) => String(x)).filter(Boolean).slice(0, 25);
+      if (!ids.length) return json({ ok: true, rows: [] });
+      const { data: web, error } = await sb.from("orders").select("shop_id, pos_order_id, tracking, status, returned_at").in("pos_order_id", ids);
+      if (error) throw error;
+      const shops = new Map<string, { pos: string; key: string } | null>();
+      const shopOf = async (id: string) => {
+        if (!shops.has(id)) {
+          const { data: s } = await sb.from("pos_shops").select("id, pos_shop_id").eq("id", id).maybeSingle();
+          const { data: k } = s ? await sb.rpc("internal_get_pos_key", { p_shop: id }) : { data: null };
+          shops.set(id, s && s.pos_shop_id && k ? { pos: String(s.pos_shop_id), key: String(k) } : null);
+        }
+        return shops.get(id);
+      };
+      const stNum = (x: any) => { const v = x?.status ?? x?.new_status; const n = Number(v && typeof v === "object" ? v.new ?? v.to : v); return Number.isFinite(n) ? n : null; };
+      const rows: any[] = [];
+      const work = async (w: any) => {
+        const row: any = { id: w.pos_order_id, tracking: w.tracking, web_status: w.status, web_returned_at: w.returned_at };
+        try {
+          const sh = await shopOf(w.shop_id);
+          if (!sh) { row.err = "Shop chưa có API key"; return rows.push(row); }
+          const b = await posGet(`/shops/${encodeURIComponent(sh.pos)}/orders/${encodeURIComponent(w.pos_order_id)}`, sh.key);
+          const o = b && typeof b.data === "object" && !Array.isArray(b.data) ? b.data : b?.order ?? b;
+          const h = Array.isArray(o?.status_history) ? o.status_history : Array.isArray(o?.histories) ? o.histories : null;
+          row.has_history = !!h;
+          row.history_key = Array.isArray(o?.status_history) ? "status_history" : Array.isArray(o?.histories) ? "histories" : null;
+          row.pos_status = o?.status ?? null;
+          row.hist = (h || []).map((x: any) => ({ s: stNum(x), at: ts(x?.updated_at ?? x?.inserted_at ?? x?.created_at ?? x?.time) })).filter((x: any) => x.s != null || x.at);
+          row.sample = h && h.length ? Object.fromEntries(Object.entries(h[h.length - 1]).filter(([k]) => !/editor|name|phone|email/i.test(k)).slice(0, 8)) : null;
+          const ret = row.hist.filter((x: any) => (x.s === 5 || x.s === 15) && x.at).map((x: any) => x.at).sort();
+          row.pos_returned_at = ret[0] ?? null;
+          row.times = Object.fromEntries(Object.entries(o || {}).filter(([k, v]) => (/(_at$|^time_|_time$|return)/i.test(k)) && (v == null || typeof v !== "object")));
+          if (body.fix && o && (o.id ?? o.system_id) != null) {
+            await upsertSplit(sb, [mapOrder(w.shop_id, o)]);
+            const { data: a } = await sb.from("orders").select("returned_at").eq("shop_id", w.shop_id).eq("pos_order_id", w.pos_order_id).maybeSingle();
+            row.web_after = a?.returned_at ?? null;
+          }
+        } catch (e) { row.err = (e as Error).message || String(e); }
+        rows.push(row);
+      };
+      const list = web || [];
+      for (let i = 0; i < list.length; i += 5) await Promise.all(list.slice(i, i + 5).map(work));
+      return json({ ok: true, rows });
+    }
+
     if (body.action === "refresh") {
       if (!role) return json({ error: "Tài khoản chưa được cấp quyền" }, 403);
       const fresh = new Date(Date.now() - REFRESH_MIN_GAP_MS).toISOString();
