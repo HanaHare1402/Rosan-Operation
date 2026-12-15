@@ -125,6 +125,13 @@
 
     <!-- ---------- nhật ký ---------- -->
     <section id="tab-giavon" hidden>
+      <div class="card" id="gsCard" hidden>
+        <h2>Tự cập nhật từ Google Sheet</h2>
+        <p class="hint">Web tự đọc file theo dõi đặt hàng <b>mỗi giờ</b> và cập nhật giá nhập (chỉ lấy dòng có trạng thái “Đã về hàng”; ngày nhập lấy theo Ngày về hàng, trống thì theo Ngày đặt hàng). Dòng sửa hoặc xoá trong file thì web cũng sửa / bỏ theo. File cần chia sẻ “Bất kỳ ai có đường liên kết đều xem được”.</p>
+        <div class="formrow"><label class="sr-only" for="gsUrl">Link Google Sheet</label><input id="gsUrl" type="url" autocomplete="off" placeholder="Dán link Google Sheet (mở đúng tab cần lấy rồi chép link trên thanh địa chỉ)" style="flex:1;min-width:220px">
+          <button class="btn" type="button" id="gsSave">Lưu và cập nhật ngay</button><button class="btn ghost" type="button" id="gsRun" hidden>Cập nhật ngay</button><button class="btn ghost" type="button" id="gsOff" hidden>Tắt tự cập nhật</button></div>
+        <div class="msg" id="gsMsg" role="status" style="margin-top:10px"></div>
+      </div>
       <div class="card" id="costUpload">
         <h2>Tải dữ liệu nhập hàng</h2>
         <p class="hint">Giá vốn tính theo <b>giá nhập gần nhất</b>: mỗi sản phẩm trong đơn lấy đơn giá của lần nhập gần nhất tính đến ngày tạo đơn (chưa có lần nhập nào trước đó thì lấy lần nhập sớm nhất). Tải file Excel (.xlsx) hoặc .csv; tải lại cùng file không bị trùng, chỉ thêm dòng mới.</p>
@@ -264,7 +271,7 @@
     document.querySelectorAll("nav a[data-tab]").forEach((a) => a.classList.toggle("on", a.dataset.tab === t));
     $("#title").textContent = TABS[t][0]; if (!$("#subtitle").querySelector(".neg")) $("#subtitle").textContent = TABS[t][1];
     history.replaceState(null, "", "#" + t);
-    ({ danhmuc: renderCat, chuakhaibao: loadUnmapped, taikhoan: loadUsers, pos: loadShops, giavon: loadCosts, nhomsp: loadGroups, nhatky: loadRuns, phanhoi: loadFeedback })[t]();
+    ({ danhmuc: renderCat, chuakhaibao: loadUnmapped, taikhoan: loadUsers, pos: loadShops, giavon: () => { loadCosts(); loadGs(); }, nhomsp: loadGroups, nhatky: loadRuns, phanhoi: loadFeedback })[t]();
   }
   window.addEventListener("hashchange", () => go((location.hash || "").slice(1)));
 
@@ -1203,6 +1210,44 @@
     } catch (err) { say($("#cmMsg"), "Chưa tải được: " + esc(err.message), "neg"); }
     $("#cmImport").disabled = false;
   };
+
+  // ---------- tự cập nhật giá nhập từ Google Sheet (function cost-sheet) ----------
+  let gs = null, gsBusy = false;
+  function gsShow(err) {
+    const on = gs && gs.url && gs.on, L = gs && gs.last;
+    $("#gsRun").hidden = !on; $("#gsOff").hidden = !on;
+    $("#gsSave").textContent = on ? "Lưu link mới" : "Lưu và cập nhật ngay";
+    [$("#gsSave"), $("#gsRun"), $("#gsOff")].forEach((b) => { b.disabled = gsBusy; });
+    if (gsBusy) return say($("#gsMsg"), '<span class="spin" aria-hidden="true"></span> Đang đọc file và cập nhật giá nhập… (có thể mất 1–2 phút)', "muted");
+    if (err) return say($("#gsMsg"), esc(err), "neg");
+    if (!gs) return say($("#gsMsg"), "", "");
+    if (!on) return say($("#gsMsg"), gs.url ? "Đang tắt tự cập nhật. Bấm “Lưu và cập nhật ngay” để bật lại." : "Chưa kết nối file. Dán link Google Sheet rồi bấm “Lưu và cập nhật ngay”.", "muted");
+    if (!L) return say($("#gsMsg"), "Đã bật tự cập nhật mỗi giờ, chưa chạy lần nào.", "muted");
+    const head = `<b>Đang bật tự cập nhật mỗi giờ.</b> Lần gần nhất: ${(() => { const d = new Date(L.at), z = (n) => String(n).padStart(2, "0"); return `${z(d.getHours())}:${z(d.getMinutes())} ngày ${z(d.getDate())}/${z(d.getMonth() + 1)}/${d.getFullYear()}`; })()}${L.by ? " · " + esc(L.by) : ""}`;
+    if (L.error) return say($("#gsMsg"), `${head}<br>${esc(L.error)}`, "neg");
+    const parts = [`đọc được ${nf.format(L.read || 0)} dòng đã về hàng`, `thêm ${nf.format(L.added || 0)} dòng mới`];
+    if (L.removed) parts.push(`bỏ ${nf.format(L.removed)} dòng cũ đã sửa / xoá trong file`);
+    if (L.bad) parts.push(`bỏ qua ${nf.format(L.bad)} dòng thiếu ngày hoặc đơn giá`);
+    if (L.recompute_left) parts.push(`còn ${nf.format(L.recompute_left)} đơn chờ tính lại giá vốn (lần sau làm tiếp)`);
+    say($("#gsMsg"), `${head}<br>Kết quả: ${parts.join(", ")}.`, "pos");
+  }
+  async function loadGs() {
+    if (!canUpload) return; $("#gsCard").hidden = false;
+    try { gs = await Auth.callFn("cost-sheet", { action: "get" }); if (gs.url && !$("#gsUrl").value) $("#gsUrl").value = gs.url; gsShow(); }
+    catch (e) { gsShow(/Failed to send|not found|404/i.test(e.message) ? "Chức năng tự cập nhật đang được cài lên máy chủ, thử lại sau vài phút." : "Chưa tải được: " + e.message); }
+  }
+  async function gsCall(body) {
+    gsBusy = true; gsShow();
+    try { gs = await Auth.callFn("cost-sheet", body); gsBusy = false; gsShow(); if (gs.last && !gs.last.error) loadCosts(); }
+    catch (e) { gsBusy = false; gsShow(e.message); }
+  }
+  $("#gsSave").onclick = () => {
+    const u = $("#gsUrl").value.trim();
+    if (!/docs\.google\.com\/spreadsheets\/d\//.test(u)) { gsShow("Link chưa đúng. Mở file trên Google Sheets, chọn đúng tab (VD: PHILIPPIN), rồi chép link trên thanh địa chỉ dán vào đây."); $("#gsUrl").focus(); return; }
+    gsCall({ action: "save", url: u });
+  };
+  $("#gsRun").onclick = () => gsCall({ action: "sync" });
+  $("#gsOff").onclick = async () => { try { await Auth.callFn("cost-sheet", { action: "off" }); gs.on = false; gsShow(); Shell.toast("Đã tắt tự cập nhật. Dữ liệu đã lấy về vẫn giữ nguyên."); } catch (e) { gsShow(e.message); } };
 
   // ---------- nhóm sản phẩm (theo tháng) ----------
   // Danh sách = sản phẩm bán 60 ngày qua + sản phẩm đã từng xếp nhóm. Giá trị đang áp dụng = dòng của tháng gần nhất ≤ tháng chọn.
