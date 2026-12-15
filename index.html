@@ -597,9 +597,15 @@ function prodTable(rows,withSearch,kpRows,o={}){
     ${g.map((a,i)=>`<tr class="${SEE_COST&&a.gp3<0?'loss':''}"><td class="l"><div style="display:flex;gap:10px;align-items:center"><span class="rank r${i+1}">${i+1}</span>${name(a)}</div></td><td>${rev(a)}</td><td>${N(a.ord)}</td><td>${retPill(retRate(a))}</td><td>${adsC(a.adsP)}</td>${SEE_COST?`<td>${grade(a.lngP)}</td>`:''}</tr>`).join('')||`<tr><td colspan="6">${Shell.empty('box','Chưa có sản phẩm bán ra','Không có đơn trong khoảng đang lọc.')}</td></tr>`}
     </tbody></table></div>${total>g.length&&ALLOWED.includes('sanpham')?`<div style="margin-top:10px"><button class="lnk" data-go="sanpham:">Xem tất cả ${N(total)} sản phẩm</button></div>`:''}`;
   // Giá vốn, LNG, % LNG, % Net: chỉ người xem được chi phí (SEE_COST).
-  const pk=o.pk||'prod',paged=g.length>25,rowsAll=g.length;if(paged)g=pgSlice(pk,g,50);
-  return `<div class="tw"><table class="sthead ptab"><thead><tr><th class="l">Sản phẩm</th>${th('rev','Doanh số')}${th('ord','Số đơn')}${th('qty','Số lượng','','sec')}<th class="sec">Đã giao</th>${th('rr','% hoàn')}${th('ads','% CP ads','p_ads')}${SEE_COST?`<th class="sec">Giá vốn/SP</th>${th('gp','LNG')}${th('lng','% LNG','p_lng')}${th('net','% Net','p_net')}`:''}</tr></thead><tbody>
-  ${g.map(a=>`<tr class="${SEE_COST&&a.gp3<0?'loss':''}"><td class="l">${name(a)}</td><td>${rev(a)}</td><td>${N(a.ord)}</td><td class="sec">${N(a.qty)}</td><td class="sec">${N(a.ok)}</td><td>${retPill(retRate(a))}</td><td>${adsC(a.adsP)}</td>${SEE_COST?`<td class="sec">${a.unit!=null?N(a.unit):'<span class="pill p-bad">Chưa có</span>'}</td><td class="lng">${lng(a)}</td><td>${grade(a.lngP)}</td><td>${grade(a.netP)}</td>`:''}</tr>`).join('')||`<tr><td colspan="11">${PCOND.length&&withSearch?Shell.empty('box','Không có sản phẩm khớp điều kiện','Nới lỏng điều kiện (VD tăng số top, hạ ngưỡng) hoặc chọn khoảng ngày dài hơn.','<button class="btn ghost sm" type="button" id="pcClear">Xoá lọc</button>'):Shell.empty('box','Không có sản phẩm khớp','Thử từ khoá khác hoặc khoảng ngày dài hơn.')}</td></tr>`}
+  const pk=o.pk||'prod',paged=g.length>25,rowsAll=g.length;
+  // Chọn sản phẩm để xuất Excel (chỉ ở bảng chính có ô tìm): PVIS = mọi sản phẩm đang lọc (đủ các trang).
+  const selOn=withSearch&&!o.pk;if(selOn)PVIS=g.slice();
+  const nSel=selOn?g.filter(a=>pSel.has(psKey(a))).length:0,allSel=selOn&&g.length&&nSel===g.length;
+  const selBar=selOn&&g.length?`<div class="tools" style="margin:0 0 10px">${nSel?`<span class="pill p-info">Đã chọn ${N(nSel)} sản phẩm</span><button type="button" class="lnk" id="pSelNone">Bỏ chọn</button>`:`<span class="muted">Tích ô ở đầu dòng để chọn sản phẩm cần xuất.</span>`}<span class="grow"></span><button type="button" class="btn sm" id="pXlsx">${nSel?`Xuất Excel ${N(nSel)} sản phẩm đã chọn`:`Xuất Excel tất cả ${N(g.length)} sản phẩm đang lọc`}</button></div>`:'';
+  const cb=a=>selOn?`<td class="l" style="width:36px"><input type="checkbox" class="psel" data-psel="${esc(psKey(a))}" ${pSel.has(psKey(a))?'checked':''} aria-label="Chọn ${esc(a.name||a.code)}"></td>`:'';
+  if(paged)g=pgSlice(pk,g,50);
+  return `${selBar}<div class="tw"><table class="sthead ptab"><thead><tr>${selOn?`<th class="l" style="width:36px"><input type="checkbox" id="pSelAll" ${allSel?'checked':''} aria-label="Chọn tất cả ${N(rowsAll)} sản phẩm đang lọc" title="Chọn tất cả sản phẩm đang lọc (mọi trang)"></th>`:''}<th class="l">Sản phẩm</th>${th('rev','Doanh số')}${th('ord','Số đơn')}${th('qty','Số lượng','','sec')}<th class="sec">Đã giao</th>${th('rr','% hoàn')}${th('ads','% CP ads','p_ads')}${SEE_COST?`<th class="sec">Giá vốn/SP</th>${th('gp','LNG')}${th('lng','% LNG','p_lng')}${th('net','% Net','p_net')}`:''}</tr></thead><tbody>
+  ${g.map(a=>`<tr class="${SEE_COST&&a.gp3<0?'loss':''}">${cb(a)}<td class="l">${name(a)}</td><td>${rev(a)}</td><td>${N(a.ord)}</td><td class="sec">${N(a.qty)}</td><td class="sec">${N(a.ok)}</td><td>${retPill(retRate(a))}</td><td>${adsC(a.adsP)}</td>${SEE_COST?`<td class="sec">${a.unit!=null?N(a.unit):'<span class="pill p-bad">Chưa có</span>'}</td><td class="lng">${lng(a)}</td><td>${grade(a.lngP)}</td><td>${grade(a.netP)}</td>`:''}</tr>`).join('')||`<tr><td colspan="12">${PCOND.length&&withSearch?Shell.empty('box','Không có sản phẩm khớp điều kiện','Nới lỏng điều kiện (VD tăng số top, hạ ngưỡng) hoặc chọn khoảng ngày dài hơn.','<button class="btn ghost sm" type="button" id="pcClear">Xoá lọc</button>'):Shell.empty('box','Không có sản phẩm khớp','Thử từ khoá khác hoặc khoảng ngày dài hơn.')}</td></tr>`}
   </tbody></table></div>${paged?pager(pk,rowsAll):''}`;
 }
 // Dải tóm tắt trên bảng sản phẩm: đọc lướt là biết bao nhiêu mã, mã nào chạy nhất, bao nhiêu mã lỗ, mã nào hoàn nhiều.
@@ -616,6 +622,20 @@ function prodStrip(rows,kpRows){
     cells.push(['% chi phí ads cao nhất',hi?esc(hi.name||hi.code):'–',hi?`${P(hi.adsP)}${cap?` · trần ${PF(cap)}%`:''}`:'','coins','i-purple'])}
   cells.push(['Hoàn cao nhất',rr?esc(rr.name||rr.code):'–',rr?`${P(retRate(rr))} đơn hoàn`:'Chưa đủ đơn giao / hoàn','alert','i-red']);
   return `<div class="statstrip pstrip ist">${cells.map(([l,v,sub,ic,c])=>`<div>${ico(ic,c)}<div><span class="l">${l}</span><b>${v}</b><span class="muted">${sub}</span></div></div>`).join('')}</div>`;
+}
+// Sản phẩm đã chọn để xuất Excel (khoá = mã + tên), danh sách đang lọc của bảng chính.
+let pSel=new Set(),PVIS=[];const psKey=a=>pkey(a.code)+'|'+pkey(a.name);
+function exportProds(){
+  if(!window.XLSX){Shell.toast('Đang tải bộ ghi Excel, thử lại sau vài giây.',{err:true});return}
+  const pick=PVIS.filter(a=>pSel.has(psKey(a))),list=pick.length?pick:PVIS;if(!list.length)return;
+  const pct=v=>isFinite(v)?Math.round(v*1000)/10:'',num=v=>isFinite(v)?Math.round(v):'';
+  const data=list.map((a,i)=>{const k=pkey(a.name),o={'STT':i+1,'Mã sản phẩm':a.code,'Tên sản phẩm':a.name||'','Tên tiếng Việt':(VINAME&&VINAME.get(k))||'','Nhóm':a.grp||'','Ngách':(NICHE&&NICHE.get(k))||'',
+    'Doanh số':num(a.rev),'Số đơn':a.ord,'Số lượng':a.qty,'Đã giao':a.ok,'% hoàn':pct(retRate(a)),'% CP ads':pct(a.adsP)};
+    if(SEE_COST)Object.assign(o,{'Giá vốn/SP':a.unit!=null?Math.round(a.unit):'','LNG':num(a.gp3),'% LNG':pct(a.lngP),'% Net':pct(a.netP)});return o});
+  const ws=XLSX.utils.json_to_sheet(data);ws['!cols']=Object.keys(data[0]).map(h=>({wch:h==='Tên sản phẩm'||h==='Tên tiếng Việt'?32:h==='Mã sản phẩm'?22:h==='STT'?5:12}));
+  const wb=XLSX.utils.book_new();XLSX.utils.book_append_sheet(wb,ws,'San pham');
+  const [f,t]=rangeDates(),d=x=>isoD(x);XLSX.writeFile(wb,`san-pham-${d(f)}-den-${d(addD(t,-1))}.xlsx`);
+  Shell.toast(`Đã xuất ${N(list.length)} sản phẩm ra Excel.`);
 }
 let pSort=store.get('psort2','rev'),pQ='',pTab=['all','niche','new'].includes(store.get('ptab','all'))?store.get('ptab','all'):'all',pDetail='',pNiche='';
 V.sanpham=()=>{
@@ -1966,6 +1986,8 @@ document.addEventListener('keydown',e=>{if(e.key==='Escape'&&MP){closeM();return
 
 document.addEventListener('submit',e=>{e.preventDefault();if(e.target.id==='ffmForm')submitFfm();if(e.target.id==='kSetForm')saveKSet();if(e.target.id==='adForm')saveAds();if(e.target.id==='plForm')savePL()});
 document.addEventListener('change',e=>{
+  if(e.target.matches&&e.target.matches('.psel')){const k=e.target.dataset.psel;e.target.checked?pSel.add(k):pSel.delete(k);render();const el=[...document.querySelectorAll('.psel')].find(x=>x.dataset.psel===k);if(el)el.focus();return}
+  if(e.target.id==='pSelAll'){PVIS.forEach(a=>e.target.checked?pSel.add(psKey(a)):pSel.delete(psKey(a)));render();const el=document.getElementById('pSelAll');if(el)el.focus();return}
   if(e.target.matches&&e.target.matches('[data-pgper]')){const k=e.target.dataset.pgper,st=pgState(k);st.per=+e.target.value;st.page=0;store.set('per_'+k,String(st.per));render();return}
   if(e.target.matches&&e.target.matches('[data-pggo]')){pgGo(e.target);return}
   if(e.target.id==='fProj')setF('proj',e.target.value);
@@ -2102,7 +2124,7 @@ async function refreshPOS(){
   lastRefresh=Date.now();refreshing=false;showFresh();
   if(changed)loadData();
 }
-document.addEventListener('click',e=>{if(e.target.closest('#refreshNow'))refreshPOS()});
+document.addEventListener('click',e=>{if(e.target.closest('#refreshNow'))refreshPOS();if(e.target.closest('#pXlsx'))exportProds();if(e.target.closest('#pSelNone')){pSel.clear();render()}});
 document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible'&&Date.now()-lastRefresh>60000)refreshPOS()});
 setInterval(()=>{if(document.visibilityState==='visible')refreshPOS()},120000);
 // Mở trang: để số liệu chính hiện trước, vài giây sau mới kéo đơn mới từ POS.
