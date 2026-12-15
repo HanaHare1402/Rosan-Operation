@@ -70,7 +70,31 @@
   let ADJ = [], kFilter = "all", pFilter = "all", pQ = ""; // phiếu điều chỉnh (kiểm lẻ); bộ lọc tab Kiểm kho / Phiếu kho
   // Giá vốn file theo mã: tháng gần nhất có giá, không sau tháng m.
   let CM = new Map();
-  const fileCost = (k, m) => { const l = CM.get(String(k || "").toLowerCase()); if (!l) return null; let v = null; for (const [mm, c] of l) { if (mm <= m) v = c; else break; } return v; };
+  // Lịch sử giá nhập (như hàm cost_at trên database): khớp mã, mã gán tay ở Cài đặt → Giá vốn, tên tiếng Anh.
+  let PUR = null;
+  function purHist(code, name) {
+    const ck = String(code || "").trim().toLowerCase(), key = ck + "|" + String(name || "").trim().toLowerCase();
+    if (PUR.h.has(key)) return PUR.h.get(key);
+    const k = String(PUR.al.get(ck) || code || "").trim().toLowerCase(), seen = new Set(), out = [];
+    [PUR.byCode.get(k), PUR.byName.get(String(name || "").trim().toLowerCase()), PUR.byName.get(k)].forEach((l) => (l || []).forEach((x) => { if (!seen.has(x.id)) { seen.add(x.id); out.push(x); } }));
+    out.sort((a, b) => a.d < b.d ? -1 : a.d > b.d ? 1 : a.id - b.id); PUR.h.set(key, out); return out;
+  }
+  const mEndOf = (m) => { const [y, mo] = m.split("-").map(Number); return isoD(new Date(y, mo, 0)); };
+  // Giá vốn của một mã cho tháng m:
+  //  1) tháng m có trong file đơn giá (Báo cáo → Giá vốn) → giá file;
+  //  2) chưa có → lấy cái gần nhất về thời gian giữa giá nhập gần nhất (≤ cuối tháng m) và giá file của tháng gần nhất trước đó
+  //     (lần nhập rơi vào sau tháng file đó thì giá nhập mới hơn);
+  //  3) không có cả hai → giá nhập sớm nhất, rồi giá database trả về.
+  function costFor(r, m) {
+    const l = CM.get(String(r.pk || "").toLowerCase()) || [];
+    let pf = null; for (const [mm, c] of l) { if (mm === m) return c; if (mm < m) pf = [mm, c]; else break; }
+    let pp = null, first = null;
+    if (PUR) { const h = purHist(r.code, r.name), e = mEndOf(m); first = h.length ? h[0].v : null; for (const x of h) { if (x.d <= e) pp = x; else break; } }
+    if (pf && pp) return pp.d > mEndOf(pf[0]) ? pp.v : pf[1];
+    if (pf) return pf[1];
+    if (pp) return pp.v;
+    return first != null ? first : r.cost0;
+  }
   let MERGED = [], mergeMsg = "", mgRun = null; const mgMan = { open: false, from: "", to: "", err: "" }; const mgOff = new Set(), mgKeep = new Map(); // các mã người dùng đã gộp tay
   let ALIAS = new Map(); // mã cũ (viết thường) → mã hiện tại trên POS
   let IMG = {}; // ảnh sản phẩm từ POS: { mã hoặc tên viết thường: đường dẫn }
@@ -117,7 +141,7 @@
   async function fetchAll(mk) { let out = []; for (let i = 0; ; i += 1000) { const r = await mk().range(i, i + 999); if (r.error) return r; out = out.concat(r.data || []); if (!r.data || r.data.length < 1000) return { data: out }; } }
   async function loadAll() {
     loading = true; err = ""; paint();
-    const [w, r, c, mv, pw, nt, im, al, aj, dr, cmr] = await Promise.all([
+    const [w, r, c, mv, pw, nt, im, al, aj, dr, cmr, pur, pal] = await Promise.all([
       sb.from("warehouses").select("*").order("sort").order("name"),
       sb.rpc("stock_report_all"),
       fetchAll(() => sb.from("stock_counts").select("wh_id,as_of,qty,created_by_name,created_at").order("as_of", { ascending: false }).order("id")),
@@ -129,6 +153,8 @@
       sb.from("stock_moves").select("*").eq("kind", "dieu_chinh").order("created_at", { ascending: false }).limit(300),
       sb.from("stock_count_drafts").select("id,wh_id,as_of,status,n,total,n_diff,plus,minus,ret_from,note,created_by,created_by_name,created_at,reviewed_by_name,reviewed_at,review_note").order("created_at", { ascending: false }).limit(200),
       fetchAll(() => sb.from("cost_monthly").select("sku_key,month,cost_vnd").order("sku_key").order("month")),
+      SEE_COST ? fetchAll(() => sb.from("purchases").select("id,code,name_en,purchase_date,unit_cost_vnd").order("id")) : Promise.resolve({ data: [] }),
+      SEE_COST ? sb.from("product_alias").select("pos_key,cost_code") : Promise.resolve({ data: [] }),
     ]);
     DRAFT_OK = !dr.error; DRAFTS = dr.error ? [] : (dr.data || []);
     loading = false;
@@ -141,7 +167,13 @@
     ALIAS = new Map(al && !al.error ? (al.data || []).map((x) => [x.alias_key, x.code]) : []);
     // Giá vốn theo tháng kế toán tải lên (Báo cáo → Giá vốn): ưu tiên hơn giá nhập gần nhất. Chưa chạy SQL thì bỏ qua.
     CM = new Map(); ((cmr && !cmr.error && cmr.data) || []).forEach((x) => { const k = x.sku_key; if (!CM.has(k)) CM.set(k, []); CM.get(k).push([String(x.month).slice(0, 7), +x.cost_vnd]); });
-    R.forEach((x) => { x.cost0 = x.cost; const fc = fileCost(x.pk, today.slice(0, 7)); if (fc != null) x.cost = fc; });
+    PUR = null;
+    if (pur && !pur.error && (pur.data || []).length) {
+      const byCode = new Map(), byName = new Map(), put = (m, k, x) => { if (!k) return; if (!m.has(k)) m.set(k, []); m.get(k).push(x); };
+      pur.data.forEach((x) => { const v = { id: x.id, d: x.purchase_date, v: +x.unit_cost_vnd }; put(byCode, String(x.code || "").trim().toLowerCase(), v); put(byName, String(x.name_en || "").trim().toLowerCase(), v); });
+      PUR = { byCode, byName, al: new Map(((pal && !pal.error && pal.data) || []).map((x) => [String(x.pos_key).toLowerCase(), x.cost_code])), h: new Map() };
+    }
+    R.forEach((x) => { x.cost0 = x.cost; const fc = costFor(x, today.slice(0, 7)); if (fc != null) x.cost = fc; });
     ADJ = aj && !aj.error ? (aj.data || []) : MOVES.filter((m) => m.kind === "dieu_chinh");
     MERGED = al && !al.error ? (al.data || []).filter((x) => x.manual) : [];
     IMG = im && !im.error && im.data && typeof im.data === "object" ? im.data : {};
@@ -226,7 +258,7 @@
     if (key === BC.key) return; BC.key = key; BC.rows = null; BC.err = ""; BC.notes = []; BC.loading = true; BC.prog = "";
     if (from > to) { BC.loading = false; BC.err = "Ngày bắt đầu phải trước ngày kết thúc."; return paint(); }
     const whs = activeWH().filter((w) => BC.wh === "all" || w.id === BC.wh), end = addDay(to, 1), out = [], notes = [];
-    const cost = new Map(), endM = to.slice(0, 7); R.forEach((r) => { if (cost.has(r.pk)) return; const c = fileCost(r.pk, endM); if (c != null) cost.set(r.pk, c); else if (r.cost0 != null) cost.set(r.pk, r.cost0); });
+    const cost = new Map(), endM = to.slice(0, 7); R.forEach((r) => { if (cost.has(r.pk)) return; const c = costFor(r, endM); if (c != null) cost.set(r.pk, c); });
     const call = async (wh, a, b) => { const { data, error } = await sb.rpc("stock_flow", { p_wh: wh, p_from: a, p_to: b }); if (error) throw error; return data || []; };
     try {
       for (const w of whs) {
@@ -294,7 +326,7 @@
       <input type="search" id="bcq" placeholder="Tìm mã hoặc tên hàng" value="${esc(BC.q)}" aria-label="Tìm mã hoặc tên hàng"><span class="grow"></span>
       <label style="display:inline-flex;gap:6px;align-items:center"><input type="checkbox" id="bcVal" ${BC.val ? "checked" : ""}> Hiện giá trị</label>
       ${!ct && bcFiltered() ? '<button type="button" class="btn ghost sm" id="bcClear">Xoá lọc cột</button>' : ""}${ct ? "" : '<button type="button" class="btn ghost sm" id="bcReset" title="Đưa độ rộng các cột về mặc định">Cột mặc định</button>'}${CAN_APPROVE ? `<button type="button" class="btn ghost sm" id="rfOpen" ${RF.run ? "disabled" : ""} title="Hỏi lại POS thời điểm hoàn của mọi đơn hoàn trong kỳ và sửa đơn web ghi lệch">${Shell.icon("refresh")} Cập nhật ngày hoàn theo POS</button>` : ""}<button type="button" class="btn ghost sm" id="bcExport" ${BC.rows && BC.rows.length ? "" : "disabled"}>Tải Excel</button></div>${vRf(from, to)}`;
-    const head = `<div class="bctitle"><h2>${ct ? "Sổ chi tiết vật tư hàng hoá" : "Tổng hợp tồn kho"} ${tip("Đầu kỳ + Nhập mua + Nhập hoàn − Xuất kho ± Xử lý chênh lệch = Cuối kỳ. Nhập mua: phiếu nhập và hàng chuyển từ kho khác đến. Nhập hoàn: hàng khách hoàn về kho. Xuất kho: hàng gửi đi (đơn vị vận chuyển) và chuyển sang kho khác. Xử lý chênh lệch: số điều chỉnh khi duyệt kiểm kho (dương = thừa, tăng tồn; âm = thiếu, giảm tồn). Giá trị = số lượng × giá vốn của mã: lấy ở Báo cáo → Giá vốn (giá kế toán tải lên của tháng cuối kỳ, hoặc tháng gần nhất trước đó); mã chưa có trong file thì dùng giá nhập gần nhất.")}</h2><p>Kho: ${esc(whTxt)}, ${perShow}</p></div>`;
+    const head = `<div class="bctitle"><h2>${ct ? "Sổ chi tiết vật tư hàng hoá" : "Tổng hợp tồn kho"} ${tip("Đầu kỳ + Nhập mua + Nhập hoàn − Xuất kho ± Xử lý chênh lệch = Cuối kỳ. Nhập mua: phiếu nhập và hàng chuyển từ kho khác đến. Nhập hoàn: hàng khách hoàn về kho. Xuất kho: hàng gửi đi (đơn vị vận chuyển) và chuyển sang kho khác. Xử lý chênh lệch: số điều chỉnh khi duyệt kiểm kho (dương = thừa, tăng tồn; âm = thiếu, giảm tồn). Giá trị = số lượng × giá vốn của tháng cuối kỳ: lấy theo file đơn giá (Báo cáo → Giá vốn); tháng đó chưa có giá trong file thì lấy giá gần nhất về thời gian giữa giá nhập gần nhất và giá vốn đang áp dụng gần nhất (tháng trước đó trong file).")}</h2><p>Kho: ${esc(whTxt)}, ${perShow}</p></div>`;
     const notes = BC.notes.map((n) => `<div class="msg muted">${n}</div>`).join("");
     if (ct && !BC.err && !BC.loading && BC.rows) return vLedger(bar, whTxt, perShow, notes);
     if (BC.err) return `${bar}<div class="card">${head}<div class="msg neg" role="status">${BC.err}</div></div>`;
@@ -386,7 +418,7 @@
   const lcVal = (x) => x.kind === "dc_tru" ? -x.qty : x.qty;   // số ghi vào cột (chênh lệch giảm là số âm)
   function vLedger(bar, whTxt, perTxt, notes) {
     loadLedger();
-    const ttl = `<div class="bctitle"><h2>Sổ chi tiết vật tư hàng hoá ${tip("Các cột giống bảng Tổng hợp. Mỗi mã hàng: dòng Số dư đầu kỳ (= Đầu kỳ), sau đó từng phát sinh theo ngày ghi vào đúng cột Nhập mua / Nhập hoàn / Xuất kho / Xử lý chênh lệch; cột Tồn cộng dồn sau mỗi dòng, dòng cuối bằng Cuối kỳ. Phiếu kho (nhập, chuyển, điều chỉnh) mỗi phiếu một dòng. Đơn POS gửi đi và hoàn về gom theo ngày, bấm “n đơn” để xem từng đơn. Ngày của đơn: ngày gửi hàng / ngày bấm “Đã hoàn” trên POS. Giá trị = số lượng × giá vốn của mã (Báo cáo → Giá vốn, tháng cuối kỳ; chưa có thì giá nhập gần nhất).")}</h2><p>Kho: ${esc(whTxt)}, ${perTxt}</p></div>`;
+    const ttl = `<div class="bctitle"><h2>Sổ chi tiết vật tư hàng hoá ${tip("Các cột giống bảng Tổng hợp. Mỗi mã hàng: dòng Số dư đầu kỳ (= Đầu kỳ), sau đó từng phát sinh theo ngày ghi vào đúng cột Nhập mua / Nhập hoàn / Xuất kho / Xử lý chênh lệch; cột Tồn cộng dồn sau mỗi dòng, dòng cuối bằng Cuối kỳ. Phiếu kho (nhập, chuyển, điều chỉnh) mỗi phiếu một dòng. Đơn POS gửi đi và hoàn về gom theo ngày, bấm “n đơn” để xem từng đơn. Ngày của đơn: ngày gửi hàng / ngày bấm “Đã hoàn” trên POS. Giá trị = số lượng × giá vốn của tháng cuối kỳ (file đơn giá ở Báo cáo → Giá vốn; tháng chưa có giá thì lấy giá gần nhất giữa giá nhập gần nhất và giá vốn đang áp dụng gần nhất).")}</h2><p>Kho: ${esc(whTxt)}, ${perTxt}</p></div>`;
     const selR = BC.sel && (BC.rows || []).find((r) => r.wh + "|" + r.pk === BC.sel);
     const crumbs = `<nav class="crumbs" aria-label="Đường dẫn"><button type="button" class="lnk" data-bcmode="th">Tổng hợp tồn kho</button><span aria-hidden="true">›</span>${selR ? `<button type="button" class="lnk" id="ledAll">Sổ chi tiết</button><span aria-hidden="true">›</span><span>${esc(selR.code)}</span>` : "<span>Sổ chi tiết</span>"}</nav>`;
     if (BC.L.err) return `${bar}${crumbs}<div class="card">${ttl}<div class="msg neg" role="status">${BC.L.err}</div></div>`;
