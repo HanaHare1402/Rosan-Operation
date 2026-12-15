@@ -1525,7 +1525,13 @@ table tr.sel td{background:var(--accent-soft)}
 /* Sổ chi tiết vật tư hàng hoá (tonkho.html#bc) */
 table.rztab tr.bcrow{cursor:pointer}
 table.rztab tr.bcrow:hover td{background:var(--panel-2)}
-table.ledtab tr.grp td{background:var(--accent-soft);border-top:1px solid var(--line-2);color:var(--ink)}
-table.ledtab tr.grp:first-child td{border-top:0}
+table.rztab tr.grp td{background:var(--accent-soft);border-top:1px solid var(--line-2);color:var(--ink)}
+table.rztab tr.grp:first-child td{border-top:0}
+/* Hai sổ nhập xuất tồn: kín bề ngang, chữ to hơn, khung cao hơn cho dễ đọc */
+table.rztab{font-size:13px}
+table.rztab th{font-size:11px}
+table.rztab td{padding:9px 10px}
+.tw.rzbox{max-height:max(380px,calc(100vh - 250px))}
 table.ledtab tr.ledsub td{background:var(--panel-2);font-size:12.5px;color:var(--ink-2)}
 table.ledtab td{white-space:nowrap}
+table.rztab thead tr:nth-child(2) th{white-space:normal;line-height:1.25}

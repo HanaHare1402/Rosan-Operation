@@ -10,7 +10,7 @@
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Be+Vietnam+Pro:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap">
 <link rel="icon" type="image/png" href="img/favicon.png">
-<link rel="stylesheet" href="css/app.css?v=20261216a">
+<link rel="stylesheet" href="css/app.css?v=20261216c">
 </head>
 <body>
 <div class="app">
@@ -254,8 +254,8 @@
   // Các nhóm cột số của báo cáo (Đầu kỳ + Nhập mua + Nhập hoàn − Xuất kho ± Xử lý chênh lệch = Cuối kỳ).
   const BCG = [["open", "Đầu kỳ"], ["mua", "Nhập mua"], ["hoan", "Nhập hoàn"], ["xuat", "Xuất kho"], ["cl", "Xử lý chênh lệch"], ["close", "Cuối kỳ"]];
   BC.f = { code: "", name: "", open: "", mua: "", hoan: "", xuat: "", cl: "", close: "" };
-  const BCW0 = { code: 170, name: 240, open: 100, openV: 120, mua: 100, muaV: 120, hoan: 100, hoanV: 120, xuat: 100, xuatV: 120, cl: 110, clV: 120, close: 100, closeV: 120 };
-  BC.w = (() => { try { return Object.assign({}, BCW0, JSON.parse(store.get("bc_w", "{}"))); } catch (e) { return Object.assign({}, BCW0); } })();
+  const BCW0 = { code: 130, name: 170, open: 72, openV: 104, mua: 72, muaV: 104, hoan: 72, hoanV: 104, xuat: 72, xuatV: 104, cl: 72, clV: 104, close: 72, closeV: 104 };
+  BC.w = (() => { try { return Object.assign({}, BCW0, JSON.parse(store.get("bc_w2", "{}"))); } catch (e) { return Object.assign({}, BCW0); } })();
   const numOk = (v, c) => !c || (c === "nz" ? v !== 0 : c === "neg" ? v < 0 : c === "pos" ? v > 0 : v === 0);
   const bcFiltered = () => Object.values(BC.f).some(Boolean);
   const bcView = () => { const q = pk(BC.q), f = BC.f, fc = pk(f.code), fn = pk(f.name);
@@ -307,14 +307,19 @@
     const colgroup = `<colgroup>${colKeys.map((k) => `<col data-col="${k}" style="width:${BC.w[k]}px">`).join("")}</colgroup>`;
     const thead = (v ? `<tr><th class="l" rowspan="2">Mã hàng${fb("code", "mã hàng")}${rz("code", "Mã hàng")}</th><th class="l" rowspan="2">Tên hàng${fb("name", "tên hàng")}${rz("name", "Tên hàng")}</th>${grp.map(([, g]) => `<th colspan="2" style="text-align:center">${g}</th>`).join("")}</tr><tr>${grp.map(([k, g]) => `<th>Số lượng${fb(k, "số lượng " + g.toLowerCase())}${rz(k, g + " số lượng")}</th><th>Giá trị${rz(k + "V", g + " giá trị")}</th>`).join("")}</tr>`
       : `<tr><th class="l">Mã hàng${fb("code", "mã hàng")}${rz("code", "Mã hàng")}</th><th class="l">Tên hàng${fb("name", "tên hàng")}${rz("name", "Tên hàng")}</th>${grp.map(([k, g]) => `<th>${g}${fb(k, g.toLowerCase())}${rz(k, g)}</th>`).join("")}</tr>`) + frow;
-    const LIM = 300, body = rows.slice(0, LIM).map((r) => `<tr class="bcrow" data-bcrow="${esc(r.wh + "|" + r.pk)}" tabindex="0" title="Bấm để xem sổ chi tiết của mã này"><td class="l"><b>${esc(r.code)}</b>${many ? `<div class="sub2">${esc(whName(r.wh))}</div>` : ""}</td><td class="l" style="white-space:normal">${esc(r.name)}</td>${grp.map(([k]) => pair(r[k], r.cost)).join("")}</tr>`).join("");
+    // Dòng nhóm theo kho (như "Mã kho" của MISA): tổng từng cột của kho, cùng gam màu với sổ chi tiết.
+    const WT = new Map(); rows.forEach((r) => { let t = WT.get(r.wh); if (!t) { t = { n: 0 }; BCG.forEach(([k]) => { t[k] = 0; t[k + "V"] = 0; }); WT.set(r.wh, t); } t.n++; BCG.forEach(([k]) => { t[k] += r[k]; t[k + "V"] += r.cost == null ? 0 : r[k] * r.cost; }); });
+    const gq = (x) => `<b class="${x < 0 ? "neg" : ""}">${x < 0 ? "−" : ""}${Q(Math.abs(x))}</b>`, gv = (x) => `<b class="${x < 0 ? "neg" : ""}">${x < 0 ? "−" : ""}${M(Math.abs(x))}</b>`;
+    let lastWh = null;
+    const LIM = 300, body = rows.slice(0, LIM).map((r) => { const gh = r.wh === lastWh ? "" : (lastWh = r.wh, (() => { const t = WT.get(r.wh); return `<tr class="grp"><td class="l" colspan="2"><b>${esc(whName(r.wh))}</b> <span class="muted">· ${N(t.n)} mã</span></td>${grp.map(([k]) => `<td>${gq(t[k])}</td>${v ? `<td>${gv(t[k + "V"])}</td>` : ""}`).join("")}</tr>`; })());
+      return gh + `<tr class="bcrow" data-bcrow="${esc(r.wh + "|" + r.pk)}" tabindex="0" title="Bấm để xem sổ chi tiết của mã này"><td class="l"><b>${esc(r.code)}</b></td><td class="l" style="white-space:normal">${esc(r.name)}</td>${grp.map(([k]) => pair(r[k], r.cost)).join("")}</tr>`; }).join("");
     const tp = (k) => `<td><b>${Q(T[k])}</b></td>${v ? `<td><b>${M(T[k + "V"])}</b></td>` : ""}`;
     const foot = `<tr><td class="l" colspan="2"><b>Tổng cộng</b> <span class="muted">${N(rows.length)} dòng</span></td>${grp.map(([k]) => tp(k)).join("")}</tr>`;
     // Lưu ý về số liệu gom vào một dòng, bấm mới mở: không chiếm chỗ của bảng.
     const nNote = BC.notes.length + (noCost && v ? 1 : 0);
     const noteBox = nNote ? `<details class="rznote"><summary>${N(nNote)} lưu ý về số liệu${noCost && v ? ` · ${N(noCost)} mã chưa có giá vốn` : ""}</summary>${noCost && v ? `<div class="msg warn">${N(noCost)} mã chưa có giá vốn nên chưa tính được giá trị (cột giá trị để “–”). Bổ sung ở Quản trị → Giá vốn.</div>` : ""}${notes}</details>` : "";
     return `${bar}<div class="card">${head}${noteBox}
-      <div class="tw rzbox"><table class="rztab" id="tBc" style="width:${tw}px">${colgroup}<thead>${thead}</thead><tbody>${body || `<tr><td class="l muted" colspan="${2 + grp.length * (v ? 2 : 1)}">${bcMissHint()}</td></tr>`}</tbody><tfoot>${foot}</tfoot></table></div>
+      <div class="tw rzbox"><table class="rztab" id="tBc" style="min-width:${tw}px">${colgroup}<thead>${thead}</thead><tbody>${body || `<tr><td class="l muted" colspan="${2 + grp.length * (v ? 2 : 1)}">${bcMissHint()}</td></tr>`}</tbody><tfoot>${foot}</tfoot></table></div>
       ${rows.length > LIM ? `<p class="hint keep" style="margin-top:10px">Hiện ${N(LIM)} / ${N(rows.length)} dòng (tổng cộng tính đủ mọi dòng). Tìm theo mã / tên, hoặc tải Excel để xem đủ.</p>` : ""}</div>`;
   }
   function exportBc() {
@@ -365,53 +370,61 @@
     if (x.other) t += (x.kind === "chuyen_den" ? " từ " : " sang ") + x.other;
     if (x.note) t += " · " + x.note; return t; };
   const ledDoc = (x) => x.kind === "ban" ? "Đơn gửi" : x.kind === "hoan" ? "Đơn hoàn" : "PK" + String(x.id || "").padStart(5, "0");
+  // Cột của sổ chi tiết khớp bảng Tổng hợp: Nhập mua · Nhập hoàn · Xuất kho · Xử lý chênh lệch, Tồn cộng dồn (đầu kỳ → cuối kỳ).
+  const LC = { nhap: "mua", chuyen_den: "mua", hoan: "hoan", ban: "xuat", chuyen_di: "xuat", dc_cong: "cl", dc_tru: "cl" };
+  const LCOLS = [["mua", "Nhập mua"], ["hoan", "Nhập hoàn"], ["xuat", "Xuất kho"], ["cl", "Xử lý chênh lệch"]];
+  const lcVal = (x) => x.kind === "dc_tru" ? -x.qty : x.qty;   // số ghi vào cột (chênh lệch giảm là số âm)
   function vLedger(bar, whTxt, perTxt, notes) {
     loadLedger();
-    const ttl = `<div class="bctitle"><h2>Sổ chi tiết vật tư hàng hoá ${tip("Mỗi mã hàng: dòng Số dư đầu kỳ, sau đó từng phát sinh theo ngày, cột Tồn cộng dồn sau mỗi dòng. Phiếu kho (nhập, chuyển, điều chỉnh) mỗi phiếu một dòng. Đơn POS gửi đi và hoàn về gom theo ngày, bấm “n đơn” để xem từng đơn. Ngày của đơn: ngày gửi hàng / ngày bấm “Đã hoàn” trên POS. Giá trị = số lượng × giá vốn hiện tại của mã.")}</h2><p>Kho: ${esc(whTxt)}, ${perTxt}</p></div>`;
+    const ttl = `<div class="bctitle"><h2>Sổ chi tiết vật tư hàng hoá ${tip("Các cột giống bảng Tổng hợp. Mỗi mã hàng: dòng Số dư đầu kỳ (= Đầu kỳ), sau đó từng phát sinh theo ngày ghi vào đúng cột Nhập mua / Nhập hoàn / Xuất kho / Xử lý chênh lệch; cột Tồn cộng dồn sau mỗi dòng, dòng cuối bằng Cuối kỳ. Phiếu kho (nhập, chuyển, điều chỉnh) mỗi phiếu một dòng. Đơn POS gửi đi và hoàn về gom theo ngày, bấm “n đơn” để xem từng đơn. Ngày của đơn: ngày gửi hàng / ngày bấm “Đã hoàn” trên POS. Giá trị = số lượng × giá vốn hiện tại của mã.")}</h2><p>Kho: ${esc(whTxt)}, ${perTxt}</p></div>`;
     const selR = BC.sel && (BC.rows || []).find((r) => r.wh + "|" + r.pk === BC.sel);
     const crumbs = `<nav class="crumbs" aria-label="Đường dẫn"><button type="button" class="lnk" data-bcmode="th">Tổng hợp tồn kho</button><span aria-hidden="true">›</span>${selR ? `<button type="button" class="lnk" id="ledAll">Sổ chi tiết</button><span aria-hidden="true">›</span><span>${esc(selR.code)}</span>` : "<span>Sổ chi tiết</span>"}</nav>`;
     if (BC.L.err) return `${bar}${crumbs}<div class="card">${ttl}<div class="msg neg" role="status">${BC.L.err}</div></div>`;
     if (BC.L.loading || !BC.L.map) return `${bar}${crumbs}<div class="card">${ttl}<p class="muted" role="status">Đang lấy từng dòng phát sinh… ${esc(BC.L.prog)}</p><div class="skel" style="height:12px"></div><div class="skel" style="height:12px"></div></div>`;
     const v = BC.val, gs = ledGroups(), PER = 20, pages = Math.max(1, Math.ceil(gs.length / PER));
     if (BC.page >= pages) BC.page = pages - 1;
-    const many = BC.wh === "all" && activeWH().length > 1, ncol = 3 + (v ? 6 : 3);
-    const qn = (x) => x ? `${x < 0 ? "−" : ""}${Q(Math.abs(x))}` : "";
-    const vv = (x, c) => c == null || !x ? "" : `${x < 0 ? "−" : ""}${M(Math.abs(x * c))}`;
-    const cell = (x, c, cls) => `<td class="${cls || ""}">${qn(x)}</td>${v ? `<td class="${cls || ""}">${vv(x, c)}</td>` : ""}`;
-    const tcell = (x, c) => `<td class="${x < 0 ? "neg" : ""}"><b>${x ? (x < 0 ? "−" : "") + Q(Math.abs(x)) : "0"}</b></td>${v ? `<td class="${x < 0 ? "neg" : ""}"><b>${c == null ? "–" : (x < 0 ? "−" : "") + M(Math.abs(x * c))}</b></td>` : ""}`;
-    let tin = 0, tout = 0, tinV = 0, toutV = 0, tclose = 0, tcloseV = 0;
-    gs.forEach(({ r, lines }) => { const c = r.cost; lines.forEach((x) => { const sg = (LK[x.kind] || [0])[0]; if (sg > 0) { tin += x.qty; tinV += c == null ? 0 : x.qty * c; } else { tout += x.qty; toutV += c == null ? 0 : x.qty * c; } }); tclose += r.close; tcloseV += c == null ? 0 : r.close * c; });
+    const many = BC.wh === "all" && activeWH().length > 1, ncol = 3 + (LCOLS.length + 1) * (v ? 2 : 1);
+    const sgn = (x) => x < 0 ? "−" : "";
+    // Một ô số lượng (+ giá trị): ô trống khi 0; b = in đậm (dòng tổng).
+    const cell = (x, c, b) => { const w = (t) => b ? `<b>${t}</b>` : t, n = x < 0 ? "neg" : "";
+      return `<td class="${n}">${x ? w(sgn(x) + Q(Math.abs(x))) : b ? w("0") : ""}</td>${v ? `<td class="${n}">${c == null ? (x || b ? "–" : "") : x ? w(sgn(x) + M(Math.abs(x * c))) : b ? w("0") : ""}</td>` : ""}`; };
+    const tot = (lines) => { const t = { mua: 0, hoan: 0, xuat: 0, cl: 0 }; lines.forEach((x) => { t[LC[x.kind]] += lcVal(x); }); return t; };
+    const G = { mua: 0, hoan: 0, xuat: 0, cl: 0, close: 0 }, GV = { mua: 0, hoan: 0, xuat: 0, cl: 0, close: 0 };
+    gs.forEach(({ r, lines }) => { const t = tot(lines); LCOLS.forEach(([k]) => { G[k] += t[k]; GV[k] += r.cost == null ? 0 : t[k] * r.cost; }); G.close += r.close; GV.close += r.cost == null ? 0 : r.close * r.cost; });
     const body = gs.slice(BC.page * PER, BC.page * PER + PER).map(({ r, lines }) => {
-      const c = r.cost, gin = lines.reduce((t, x) => t + ((LK[x.kind] || [0])[0] > 0 ? x.qty : 0), 0), gout = lines.reduce((t, x) => t + ((LK[x.kind] || [0])[0] < 0 ? x.qty : 0), 0);
+      const c = r.cost, t = tot(lines);
       let bal = r.open;
       const rowsH = lines.map((x) => {
-        const sg = (LK[x.kind] || [0])[0]; bal += sg * x.qty;
+        bal += (LK[x.kind] || [0])[0] * x.qty;
         const ok = [r.wh, r.pk, x.day, x.kind].join("|"), isOrd = x.kind === "ban" || x.kind === "hoan", op = BC.open.has(ok);
         const more = isOrd ? ` · <button type="button" class="lnk" data-lord="${esc(ok)}" aria-expanded="${op}">${N(x.n || 0)} đơn</button>` : x.by ? ` <span class="muted">· ${esc(x.by)}</span>` : "";
+        const cols = (q) => LCOLS.map(([k]) => cell(k === LC[x.kind] ? q : 0, c)).join("");
         let sub = "";
         if (op) { const o = BC.ord.get(ok);
           sub = !o || o.loading ? `<tr class="ledsub"><td></td><td colspan="${ncol - 1}" class="l muted">Đang lấy danh sách đơn…</td></tr>`
             : o.err ? `<tr class="ledsub"><td></td><td colspan="${ncol - 1}" class="l neg">${o.err}</td></tr>`
             : !o.list.length ? `<tr class="ledsub"><td></td><td colspan="${ncol - 1}" class="l muted">Không thấy đơn.</td></tr>`
-            : o.list.map((d) => `<tr class="ledsub"><td></td><td class="l">${esc(d.id)}</td><td class="l" style="white-space:normal">Mã vận đơn ${esc(d.tracking || "–")}</td>${sg > 0 ? cell(+d.qty, c) + cell(0, c) : cell(0, c) + cell(+d.qty, c)}${cell(0, c)}</tr>`).join(""); }
-        return `<tr><td class="l">${fmtD(x.day)}</td><td class="l">${esc(ledDoc(x))}</td><td class="l" style="white-space:normal">${esc(ledDesc(x))}${more}</td>${sg > 0 ? cell(x.qty, c) + cell(0, c) : cell(0, c) + cell(x.qty, c)}<td class="${bal < 0 ? "neg" : ""}">${bal < 0 ? "−" : ""}${Q(Math.abs(bal))}</td>${v ? `<td class="${bal < 0 ? "neg" : ""}">${c == null ? "–" : (bal < 0 ? "−" : "") + M(Math.abs(bal * c))}</td>` : ""}</tr>${sub}`;
+            : o.list.map((d) => `<tr class="ledsub"><td></td><td class="l">${esc(d.id)}</td><td class="l" style="white-space:normal">Mã vận đơn ${esc(d.tracking || "–")}</td>${cols(+d.qty)}${cell(0, c)}</tr>`).join(""); }
+        return `<tr><td class="l">${fmtD(x.day)}</td><td class="l">${esc(ledDoc(x))}</td><td class="l" style="white-space:normal">${esc(ledDesc(x))}${more}</td>${cols(lcVal(x))}<td class="${bal < 0 ? "neg" : ""}">${sgn(bal)}${Q(Math.abs(bal))}</td>${v ? `<td class="${bal < 0 ? "neg" : ""}">${c == null ? "–" : sgn(bal) + M(Math.abs(bal * c))}</td>` : ""}</tr>${sub}`;
       }).join("");
-      const gh = `<tr class="grp"><td class="l" colspan="3" style="white-space:normal"><b>${esc(r.code)}</b> · ${esc(r.name)}<div class="sub2">${many ? esc(whName(r.wh)) + " · " : ""}Đơn giá ${c == null ? "chưa có giá vốn" : M(c)} · ${N(lines.length)} dòng phát sinh</div></td>${tcell(gin, c)}${tcell(gout, c)}${tcell(r.close, c)}</tr>`;
-      const op = `<tr><td class="l"></td><td class="l"></td><td class="l"><b>Số dư đầu kỳ</b></td>${cell(0, c)}${cell(0, c)}<td><b>${r.open < 0 ? "−" : ""}${Q(Math.abs(r.open))}</b></td>${v ? `<td><b>${c == null ? "–" : (r.open < 0 ? "−" : "") + M(Math.abs(r.open * c))}</b></td>` : ""}</tr>`;
+      const gh = `<tr class="grp"><td class="l" colspan="3" style="white-space:normal"><b>${esc(r.code)}</b> · ${esc(r.name)}<div class="sub2">${many ? esc(whName(r.wh)) + " · " : ""}Đơn giá ${c == null ? "chưa có giá vốn" : M(c)} · ${N(lines.length)} dòng phát sinh</div></td>${LCOLS.map(([k]) => cell(t[k], c, 1)).join("")}${cell(r.close, c, 1)}</tr>`;
+      const op = `<tr><td class="l"></td><td class="l"></td><td class="l"><b>Số dư đầu kỳ</b></td>${LCOLS.map(() => cell(0, c)).join("")}${cell(r.open, c, 1)}</tr>`;
       const none = !lines.length ? `<tr><td></td><td></td><td class="l muted" colspan="${ncol - 2}">Kỳ này mã không có phát sinh.</td></tr>` : "";
       return gh + op + rowsH + none;
     }).join("");
     const nIdle = (BC.sel ? [] : bcView()).length - gs.length;
-    const cols = `<colgroup><col style="width:96px"><col style="width:92px"><col style="width:250px">${(v ? [80, 110, 80, 110, 80, 115] : [90, 90, 100]).map((w) => `<col style="width:${w}px">`).join("")}</colgroup>`;
-    const thead = v ? `<tr><th class="l" rowspan="2">Ngày</th><th class="l" rowspan="2">Chứng từ</th><th class="l" rowspan="2">Diễn giải</th><th colspan="2" style="text-align:center">Nhập</th><th colspan="2" style="text-align:center">Xuất</th><th colspan="2" style="text-align:center">Tồn</th></tr><tr><th>Số lượng</th><th>Giá trị</th><th>Số lượng</th><th>Giá trị</th><th>Số lượng</th><th>Giá trị</th></tr>`
-      : `<tr><th class="l">Ngày</th><th class="l">Chứng từ</th><th class="l">Diễn giải</th><th>Nhập</th><th>Xuất</th><th>Tồn</th></tr>`;
-    const tw = (v ? 1013 : 718);
-    const foot = `<tr><td class="l" colspan="3"><b>Tổng cộng</b> <span class="muted">${N(gs.length)} mã</span></td><td><b>${Q(tin)}</b></td>${v ? `<td><b>${M(tinV)}</b></td>` : ""}<td><b>${Q(tout)}</b></td>${v ? `<td><b>${M(toutV)}</b></td>` : ""}<td><b>${tclose < 0 ? "−" : ""}${Q(Math.abs(tclose))}</b></td>${v ? `<td><b>${tcloseV < 0 ? "−" : ""}${M(Math.abs(tcloseV))}</b></td>` : ""}</tr>`;
+    const W = [104, 84, 220].concat(...[...LCOLS, ["ton"]].map(() => v ? [72, 104] : [96]));
+    const cols = `<colgroup>${W.map((w) => `<col style="width:${w}px">`).join("")}</colgroup>`;
+    const thead = v ? `<tr><th class="l" rowspan="2">Ngày</th><th class="l" rowspan="2">Chứng từ</th><th class="l" rowspan="2">Diễn giải</th>${[...LCOLS, ["ton", "Tồn"]].map(([, g]) => `<th colspan="2" style="text-align:center">${g}</th>`).join("")}</tr><tr>${[...LCOLS, 1].map(() => "<th>Số lượng</th><th>Giá trị</th>").join("")}</tr>`
+      : `<tr><th class="l">Ngày</th><th class="l">Chứng từ</th><th class="l">Diễn giải</th>${[...LCOLS, ["ton", "Tồn"]].map(([, g]) => `<th>${g}</th>`).join("")}</tr>`;
+    const tw = W.reduce((a, b) => a + b, 0);
+    const fc = (k) => `<td class="${G[k] < 0 ? "neg" : ""}"><b>${sgn(G[k])}${Q(Math.abs(G[k]))}</b></td>${v ? `<td class="${GV[k] < 0 ? "neg" : ""}"><b>${sgn(GV[k])}${M(Math.abs(GV[k]))}</b></td>` : ""}`;
+    const foot = `<tr><td class="l" colspan="3"><b>Tổng cộng</b> <span class="muted">${N(gs.length)} mã</span></td>${LCOLS.map(([k]) => fc(k)).join("")}${fc("close")}</tr>`;
     const pager = pages > 1 ? `<div class="formrow" style="margin-top:10px;justify-content:flex-end;align-items:center"><span class="muted">Mã ${N(BC.page * PER + 1)}–${N(Math.min(gs.length, BC.page * PER + PER))} / ${N(gs.length)}</span><button type="button" class="btn ghost sm" data-ledpg="-1" ${BC.page ? "" : "disabled"}>Trang trước</button><button type="button" class="btn ghost sm" data-ledpg="1" ${BC.page < pages - 1 ? "" : "disabled"}>Trang sau</button></div>` : "";
     const empty = !gs.length ? Shell.empty("inbox", "Không có phát sinh", BC.q ? "Không có mã nào khớp ô tìm có phát sinh trong kỳ. Thử bỏ ô tìm hoặc đổi kỳ." : "Kỳ này không có nhập, xuất nào ở kho đang chọn.", "") : "";
     const nNote = BC.notes.length;
     return `${bar}${crumbs}<div class="card">${ttl}${nNote ? `<details class="rznote"><summary>${N(nNote)} lưu ý về số liệu</summary>${notes}</details>` : ""}
-      ${empty || `<div class="tw rzbox"><table class="rztab ledtab" id="tLed" style="width:${tw}px">${cols}<thead>${thead}</thead><tbody>${body}</tbody><tfoot>${foot}</tfoot></table></div>${pager}`}
+      ${empty || `<div class="tw rzbox"><table class="rztab ledtab" id="tLed" style="min-width:${tw}px">${cols}<thead>${thead}</thead><tbody>${body}</tbody><tfoot>${foot}</tfoot></table></div>${pager}`}
       ${nIdle > 0 ? `<p class="hint keep" style="margin-top:10px">${N(nIdle)} mã chỉ có tồn, không có phát sinh trong kỳ nên không hiện trong sổ (xem ở Tổng hợp).</p>` : ""}</div>`;
   }
   async function loadOrders(ok) {
@@ -427,10 +440,11 @@
     gs.forEach(({ r, lines }) => {
       const c = r.cost, b = { "Tên kho": whName(r.wh), "Mã hàng": r.code, "Tên hàng": r.name };
       let bal = r.open;
-      out.push({ ...b, "Ngày": "", "Số chứng từ": "", "Diễn giải": "Số dư đầu kỳ", "Đơn giá": c == null ? "" : c, "Nhập - Số lượng": "", "Nhập - Giá trị": "", "Xuất - Số lượng": "", "Xuất - Giá trị": "", "Tồn - Số lượng": bal, "Tồn - Giá trị": V(bal, c) });
-      lines.forEach((x) => { const sg = (LK[x.kind] || [0])[0]; bal += sg * x.qty;
+      const cols = (x) => Object.fromEntries(LCOLS.flatMap(([k, g]) => { const q = x && LC[x.kind] === k ? lcVal(x) : ""; return [[`${g} - Số lượng`, q], [`${g} - Giá trị`, q === "" ? "" : V(q, c)]]; }));
+      out.push({ ...b, "Ngày": "", "Số chứng từ": "", "Diễn giải": "Số dư đầu kỳ", "Đơn giá": c == null ? "" : c, ...cols(null), "Tồn - Số lượng": bal, "Tồn - Giá trị": V(bal, c) });
+      lines.forEach((x) => { bal += (LK[x.kind] || [0])[0] * x.qty;
         out.push({ ...b, "Ngày": fmtD(x.day), "Số chứng từ": ledDoc(x), "Diễn giải": ledDesc(x) + (x.kind === "ban" || x.kind === "hoan" ? ` (${x.n || 0} đơn)` : ""), "Đơn giá": c == null ? "" : c,
-          "Nhập - Số lượng": sg > 0 ? x.qty : "", "Nhập - Giá trị": sg > 0 ? V(x.qty, c) : "", "Xuất - Số lượng": sg < 0 ? x.qty : "", "Xuất - Giá trị": sg < 0 ? V(x.qty, c) : "", "Tồn - Số lượng": bal, "Tồn - Giá trị": V(bal, c) }); });
+          ...cols(x), "Tồn - Số lượng": bal, "Tồn - Giá trị": V(bal, c) }); });
     });
     const ws = XLSX.utils.json_to_sheet(out); ws["!cols"] = Object.keys(out[0]).map((k) => ({ wch: k === "Tên hàng" || k === "Diễn giải" ? 40 : k === "Mã hàng" || k === "Tên kho" ? 24 : 14 }));
     const wb = XLSX.utils.book_new(); XLSX.utils.book_append_sheet(wb, ws, "So chi tiet");
@@ -1191,8 +1205,8 @@
   function setTab(t) { tab = t; S.detail = null; arm = null; if (t === "kiem" && !KITS) loadKits(); try { history.replaceState(null, "", "#" + t); } catch (e) {} paint(); window.scrollTo(0, 0); }
   // Kéo mép cột để đổi độ rộng (chuột, chạm, hoặc phím mũi tên khi đang đứng ở mép cột); độ rộng được nhớ trên máy.
   const setColW = (k, w) => { w = Math.max(60, Math.min(700, Math.round(w))); BC.w[k] = w; const t = $("#tBc"); if (!t) return; const c = t.querySelector(`col[data-col="${k}"]`); if (c) c.style.width = w + "px";
-    t.style.width = [...t.querySelectorAll("col")].reduce((s, x) => s + (parseFloat(x.style.width) || 0), 0) + "px"; };
-  const saveColW = () => store.set("bc_w", JSON.stringify(BC.w));
+    t.style.minWidth = [...t.querySelectorAll("col")].reduce((s, x) => s + (parseFloat(x.style.width) || 0), 0) + "px"; };
+  const saveColW = () => store.set("bc_w2", JSON.stringify(BC.w));
   let rzDrag = null;
   document.addEventListener("pointerdown", (e) => { const h = e.target.closest && e.target.closest(".colrz"); if (!h) return; e.preventDefault(); rzDrag = { k: h.dataset.rz, x: e.clientX, w: BC.w[h.dataset.rz], h }; h.classList.add("on"); try { h.setPointerCapture(e.pointerId); } catch (x) {} });
   document.addEventListener("pointermove", (e) => { if (rzDrag) setColW(rzDrag.k, rzDrag.w + e.clientX - rzDrag.x); });
@@ -1276,7 +1290,7 @@
     const fo = e.target.closest("[data-bcfo]"); if (fo) { const k = fo.dataset.bcfo, shown = BC.fopen || bcFiltered();
       if (shown && !bcFiltered() && BC.fcol === k) { BC.fopen = false; BC.fcol = ""; paint(); const b = document.querySelector(`[data-bcfo="${k}"]`); if (b) b.focus(); return; }
       BC.fopen = true; BC.fcol = k; paint(); const c = $("#bcf_" + k); if (c) c.focus(); return; }
-    if (e.target.closest("#bcReset")) { BC.w = Object.assign({}, BCW0); store.set("bc_w", "{}"); return paint(); }
+    if (e.target.closest("#bcReset")) { BC.w = Object.assign({}, BCW0); store.set("bc_w2", "{}"); return paint(); }
     const rvb = e.target.closest("[data-rev]"); if (rvb) return openRev(rvb.dataset.rev);
     if (e.target.closest("#revClose")) { rev = null; return paint(); }
     const rvo = e.target.closest("[data-revonly]"); if (rvo && rev) { const n = $("#revNote"); if (n) rev.note = n.value; rev.only = rvo.dataset.revonly; return paint(); }
