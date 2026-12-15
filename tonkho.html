@@ -454,7 +454,7 @@
       : ok.length ? `<div class="msg pos" role="status">✓ ${N(ok.length)} đơn: ngày hoàn trên web khớp POS.${R2.fixed ? ` Đã sửa ${N(R2.fixed)} đơn.` : ""}</div>` : "";
     const nh = noH.length ? `<div class="msg">${N(noH.length)} đơn POS không trả lịch sử trạng thái nên chưa so được. Cậu chụp phần “Chi tiết kỹ thuật” bên dưới gửi tớ nhé.</div>` : "";
     const be = bad.length ? `<div class="msg neg">${N(bad.length)} đơn chưa hỏi được POS: ${esc(bad[0].err)}</div>` : "";
-    const tech = `<details class="rznote" style="margin-top:8px"><summary>Chi tiết kỹ thuật (để gửi tớ khi cần)</summary><pre style="white-space:pre-wrap;font-size:11.5px;max-height:260px;overflow:auto">${esc(JSON.stringify(rows.slice(0, 3).map((x) => ({ id: x.id, web: x.web_returned_at, pos_status: x.pos_status, history_key: x.history_key, hist: x.hist, sample: x.sample, times: x.times })), null, 1))}</pre></details>`;
+    const tech = `<details class="rznote" style="margin-top:8px"><summary>Chi tiết kỹ thuật (để gửi tớ khi cần)</summary><pre style="white-space:pre-wrap;font-size:11.5px;max-height:260px;overflow:auto">${esc(JSON.stringify([...diff, ...rows.filter((x) => !diff.includes(x))].slice(0, 4).map((x) => ({ id: x.id, web: x.web_returned_at, pos_status: x.pos_status, history_key: x.history_key, hist: x.hist, sample: x.sample, times: x.times })), null, 1))}</pre></details>`;
     return head + sum + nh + be + tb + dl + tech;
   }
   async function runRc(fixIds) {
