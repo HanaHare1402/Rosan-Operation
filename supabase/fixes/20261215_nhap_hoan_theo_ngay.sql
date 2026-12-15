@@ -20,6 +20,7 @@ d as (
          (o.returned_at at time zone coalesce(mk.timezone, 'Asia/Ho_Chi_Minh'))::date as ngay_hoan,
          (select w.id from w where lower(btrim(o.warehouse)) = any(w.names) limit 1) as wh_id,
          (select w.ret_from from w where lower(btrim(o.warehouse)) = any(w.names) limit 1) as ret_from,
+         (select w.kiem_kho from w where lower(btrim(o.warehouse)) = any(w.names) limit 1) as kiem_kho,
          p.qty * case when o.status = 5 then coalesce(nullif((i->>'ret')::numeric, 0), coalesce((i->>'quantity')::numeric, 1))
                       when o.status = 15 then coalesce((i->>'ret')::numeric, 0)
                       else coalesce((i->>'quantity')::numeric, 1) end as sl
@@ -40,7 +41,8 @@ n as (
     case when d.wh_id is null then 'Không – tên kho trên đơn chưa khai trong Kho hàng'
          when d.ngay_hoan < t.thang then 'Không – bấm hoàn trước tháng đang xem'
          when d.ngay_hoan >= (t.thang + interval '1 month')::date then 'Không – bấm hoàn sau tháng đang xem'
-         when d.ret_from is not null and d.ngay_hoan < d.ret_from then 'Không – trước mốc kiểm kho (đã nằm trong số đếm)'
+         when d.kiem_kho is null then 'Không – kho chưa kiểm kho'
+         when d.ngay_hoan < greatest(d.kiem_kho, coalesce(d.ret_from, d.kiem_kho)) then 'Không – trước ngày kiểm kho (hàng đã nằm trong số đếm)'
          else 'Có' end as web_cong
   from d, tham_so t
 )
