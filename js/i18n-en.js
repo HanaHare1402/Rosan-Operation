@@ -3476,6 +3476,7 @@ window.I18N_EN = {
 "còn {0} dòng chưa ghi xong, web tự ghi tiếp ở lần cập nhật sau (hoặc bấm “Cập nhật ngay”)": "{0} rows not written yet; the web continues at the next update (or click “Update now”)",
 "Xem giá nhập ở": "See purchase prices in",
 "Báo cáo → Giá vốn": "Reports → COGS",
-", cột “Giá nhập gần nhất”. Giá vốn từng tháng vẫn ưu tiên file giá vốn kế toán; tháng file chưa có giá mới lấy giá nhập (ô có dấu ≈).": ", column “Latest purchase price”. Monthly cost still prefers the accountant's cost file; only months missing in the file use the purchase price (cells marked ≈)."
+", cột “Giá nhập gần nhất”. Giá vốn từng tháng vẫn ưu tiên file giá vốn kế toán; tháng file chưa có giá mới lấy giá nhập (ô có dấu ≈).": ", column “Latest purchase price”. Monthly cost still prefers the accountant's cost file; only months missing in the file use the purchase price (cells marked ≈).",
+"còn {0} mã chờ đánh dấu tính lại giá vốn đơn (lần sau làm tiếp)": "{0} codes still waiting to have order costs recalculated (continues next time)"
 };
 if (window.I18N && I18N._start) I18N._start();

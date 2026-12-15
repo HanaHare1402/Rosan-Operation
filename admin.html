@@ -1238,6 +1238,7 @@
     if (L.removed) parts.push(`bỏ ${nf.format(L.removed)} dòng cũ đã sửa / xoá trong file`);
     if (L.bad) parts.push(`bỏ qua ${nf.format(L.bad)} dòng thiếu ngày hoặc đơn giá`);
     if (L.write_left) parts.push(`còn ${nf.format(L.write_left)} dòng chưa ghi xong, web tự ghi tiếp ở lần cập nhật sau (hoặc bấm “Cập nhật ngay”)`);
+    if (L.mark_left) parts.push(`còn ${nf.format(L.mark_left)} mã chờ đánh dấu tính lại giá vốn đơn (lần sau làm tiếp)`);
     if (L.recompute_left) parts.push(`còn ${nf.format(L.recompute_left)} đơn chờ tính lại giá vốn (lần sau làm tiếp)`);
     if (L.same_as_manual) parts.push(`${nf.format(L.same_as_manual)} dòng đã có sẵn từ file tải tay nên không thêm trùng`);
     say($("#gsMsg"), `${head}<br>Kết quả: ${parts.join(", ")}.<br>Xem giá nhập ở <a href="giavon">Báo cáo → Giá vốn</a>, cột “Giá nhập gần nhất”. Giá vốn từng tháng vẫn ưu tiên file giá vốn kế toán; tháng file chưa có giá mới lấy giá nhập (ô có dấu ≈).`, "pos");
