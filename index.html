@@ -601,7 +601,7 @@ function prodTable(rows,withSearch,kpRows,o={}){
   // Chọn sản phẩm để xuất Excel (chỉ ở bảng chính có ô tìm): PVIS = mọi sản phẩm đang lọc (đủ các trang).
   const selOn=withSearch&&!o.pk;if(selOn)PVIS=g.slice();
   const nSel=selOn?g.filter(a=>pSel.has(psKey(a))).length:0,allSel=selOn&&g.length&&nSel===g.length;
-  const selBar=selOn&&g.length?`<div class="tools" style="margin:0 0 10px">${nSel?`<span class="pill p-info">Đã chọn ${N(nSel)} sản phẩm</span><button type="button" class="lnk" id="pSelNone">Bỏ chọn</button>`:`<span class="muted">Tích ô ở đầu dòng để chọn sản phẩm cần xuất.</span>`}<span class="grow"></span><button type="button" class="btn sm" id="pXlsx">${nSel?`Xuất Excel ${N(nSel)} sản phẩm đã chọn`:`Xuất Excel tất cả ${N(g.length)} sản phẩm đang lọc`}</button></div>`:'';
+  const selBar=selOn&&g.length?`<div class="tools" style="margin:0 0 10px">${nSel?`<span class="pill p-info">Đã chọn ${N(nSel)} sản phẩm</span><button type="button" class="lnk" id="pSelNone">Bỏ chọn</button>`:`<span class="muted">Tích ô ở đầu dòng để chọn sản phẩm cần xuất. Giữ Shift rồi bấm ô khác để chọn cả đoạn ở giữa.</span>`}<span class="grow"></span><button type="button" class="btn sm" id="pXlsx">${nSel?`Xuất Excel ${N(nSel)} sản phẩm đã chọn`:`Xuất Excel tất cả ${N(g.length)} sản phẩm đang lọc`}</button></div>`:'';
   const cb=a=>selOn?`<td class="l" style="width:36px"><input type="checkbox" class="psel" data-psel="${esc(psKey(a))}" ${pSel.has(psKey(a))?'checked':''} aria-label="Chọn ${esc(a.name||a.code)}"></td>`:'';
   if(paged)g=pgSlice(pk,g,50);
   return `${selBar}<div class="tw"><table class="sthead ptab"><thead><tr>${selOn?`<th class="l" style="width:36px"><input type="checkbox" id="pSelAll" ${allSel?'checked':''} aria-label="Chọn tất cả ${N(rowsAll)} sản phẩm đang lọc" title="Chọn tất cả sản phẩm đang lọc (mọi trang)"></th>`:''}<th class="l">Sản phẩm</th>${th('rev','Doanh số')}${th('ord','Số đơn')}${th('qty','Số lượng','','sec')}<th class="sec">Đã giao</th>${th('rr','% hoàn')}${th('ads','% CP ads','p_ads')}${SEE_COST?`<th class="sec">Giá vốn/SP</th>${th('gp','LNG')}${th('lng','% LNG','p_lng')}${th('net','% Net','p_net')}`:''}</tr></thead><tbody>
@@ -624,7 +624,7 @@ function prodStrip(rows,kpRows){
   return `<div class="statstrip pstrip ist">${cells.map(([l,v,sub,ic,c])=>`<div>${ico(ic,c)}<div><span class="l">${l}</span><b>${v}</b><span class="muted">${sub}</span></div></div>`).join('')}</div>`;
 }
 // Sản phẩm đã chọn để xuất Excel (khoá = mã + tên), danh sách đang lọc của bảng chính.
-let pSel=new Set(),PVIS=[];const psKey=a=>pkey(a.code)+'|'+pkey(a.name);
+let pSel=new Set(),PVIS=[],pLast='',pShift=false;const psKey=a=>pkey(a.code)+'|'+pkey(a.name);
 function exportProds(){
   if(!window.XLSX){Shell.toast('Đang tải bộ ghi Excel, thử lại sau vài giây.',{err:true});return}
   const pick=PVIS.filter(a=>pSel.has(psKey(a))),list=pick.length?pick:PVIS;if(!list.length)return;
@@ -1986,7 +1986,11 @@ document.addEventListener('keydown',e=>{if(e.key==='Escape'&&MP){closeM();return
 
 document.addEventListener('submit',e=>{e.preventDefault();if(e.target.id==='ffmForm')submitFfm();if(e.target.id==='kSetForm')saveKSet();if(e.target.id==='adForm')saveAds();if(e.target.id==='plForm')savePL()});
 document.addEventListener('change',e=>{
-  if(e.target.matches&&e.target.matches('.psel')){const k=e.target.dataset.psel;e.target.checked?pSel.add(k):pSel.delete(k);render();const el=[...document.querySelectorAll('.psel')].find(x=>x.dataset.psel===k);if(el)el.focus();return}
+  if(e.target.matches&&e.target.matches('.psel')){const k=e.target.dataset.psel,on=e.target.checked;
+    // Giữ Shift khi bấm: chọn (hoặc bỏ chọn) luôn mọi dòng nằm giữa ô bấm trước và ô này, theo thứ tự đang hiện trên bảng.
+    const ks=PVIS.map(psKey),i=ks.indexOf(k),j=pShift&&pLast?ks.indexOf(pLast):-1;
+    if(i>=0&&j>=0)ks.slice(Math.min(i,j),Math.max(i,j)+1).forEach(x=>on?pSel.add(x):pSel.delete(x));else on?pSel.add(k):pSel.delete(k);
+    pLast=k;pShift=false;render();const el=[...document.querySelectorAll('.psel')].find(x=>x.dataset.psel===k);if(el)el.focus();return}
   if(e.target.id==='pSelAll'){PVIS.forEach(a=>e.target.checked?pSel.add(psKey(a)):pSel.delete(psKey(a)));render();const el=document.getElementById('pSelAll');if(el)el.focus();return}
   if(e.target.matches&&e.target.matches('[data-pgper]')){const k=e.target.dataset.pgper,st=pgState(k);st.per=+e.target.value;st.page=0;store.set('per_'+k,String(st.per));render();return}
   if(e.target.matches&&e.target.matches('[data-pggo]')){pgGo(e.target);return}
@@ -2124,7 +2128,7 @@ async function refreshPOS(){
   lastRefresh=Date.now();refreshing=false;showFresh();
   if(changed)loadData();
 }
-document.addEventListener('click',e=>{if(e.target.closest('#refreshNow'))refreshPOS();if(e.target.closest('#pXlsx'))exportProds();if(e.target.closest('#pSelNone')){pSel.clear();render()}});
+document.addEventListener('click',e=>{if(e.target.matches&&e.target.matches('.psel'))pShift=e.shiftKey;if(e.target.closest('#refreshNow'))refreshPOS();if(e.target.closest('#pXlsx'))exportProds();if(e.target.closest('#pSelNone')){pSel.clear();pLast='';render()}});
 document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible'&&Date.now()-lastRefresh>60000)refreshPOS()});
 setInterval(()=>{if(document.visibilityState==='visible')refreshPOS()},120000);
 // Mở trang: để số liệu chính hiện trước, vài giây sau mới kéo đơn mới từ POS.
