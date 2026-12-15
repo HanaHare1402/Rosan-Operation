@@ -263,12 +263,16 @@
       ${Math.abs(S.cin - S.cout) >= 1 ? `<p class="hint keep" style="margin-top:8px">Chuyển quỹ cộng lại khác 0 vì có tiền chuyển sang quỹ ngoài phạm vi đang xem.</p>` : ""}</div>`;
     // Theo phạm vi: dự án / team / kênh, mỗi dòng thu – chi – thuần.
     const g = new Map(); (SUM || []).forEach((r) => { if (r.m === "truoc" || r.k === "chuyen" || !inScope(r)) return; const k = r[F.by] || ""; const a = g.get(k) || { thu: 0, chi: 0 }; a[r.k] += r.v; g.set(k, a); });
-    const gl = [...g.entries()].map(([k, a]) => ({ k, ...a, net: a.thu - a.chi })).sort((a, b) => (a.k === "") - (b.k === "") || b.thu + b.chi - a.thu - a.chi);
+    // Tồn quỹ đầu / cuối kỳ theo nhóm: cộng số dư các quỹ thuộc dự án / team / kênh đó (quỹ không gắn → "Chung").
+    const bal = new Map(); ft.forEach((x) => { const k = fundDims(x.f)[F.by] || ""; const b = bal.get(k) || { open: 0, close: 0, n: 0 }; b.open += x.open; b.close += x.close; b.n++; bal.set(k, b); if (!g.has(k)) g.set(k, { thu: 0, chi: 0 }); });
+    const gl = [...g.entries()].map(([k, a]) => ({ k, ...a, net: a.thu - a.chi, b: bal.get(k) })).sort((a, b) => (a.k === "") - (b.k === "") || b.thu + b.chi - a.thu - a.chi);
     const seg = `<div class="seg" role="group" aria-label="Xem theo">${[["p", "Dự án"], ["t", "Team"], ["ch", "Kênh"]].map(([k, l]) => `<button type="button" data-by="${k}" class="${F.by === k ? "on" : ""}" aria-pressed="${F.by === k}">${l}</button>`).join("")}</div>`;
-    const grpCard = `<div class="card"><div class="cardhead"><div><h2>Theo ${DIM[F.by][0].toLowerCase()} ${tip("Tiền của mỗi giao dịch thuộc dự án / team / kênh của dòng đó; dòng không ghi thì lấy theo quỹ. “Chung” là tiền chưa gắn.")}</h2></div>${seg}</div>
-      <div class="tw"><table><thead><tr><th class="l">${DIM[F.by][0]}</th><th>Thu</th><th>Chi</th><th>Dòng tiền thuần</th><th>Tỷ trọng chi</th></tr></thead><tbody>
-      ${gl.map((x) => `<tr><td class="l">${x.k ? `<b>${esc(dimName(F.by, x.k))}</b>` : '<span class="muted">Chung (chưa gắn)</span>'}</td><td>${x.thu ? M(x.thu) : '<span class="muted">–</span>'}</td><td>${x.chi ? M(x.chi) : '<span class="muted">–</span>'}</td><td><b>${Mc(x.net)}</b></td><td>${T.chi ? P(x.chi / T.chi) : "–"}</td></tr>`).join("") || `<tr><td class="l muted" colspan="5">Kỳ này chưa có thu chi trong phạm vi đang chọn.</td></tr>`}
-      </tbody></table></div></div>`;
+    const GT = gl.reduce((t, x) => { t.thu += x.thu; t.chi += x.chi; if (x.b) { t.open += x.b.open; t.close += x.b.close; } return t; }, { thu: 0, chi: 0, open: 0, close: 0 });
+    const balCell = (b, v) => b ? `${Mc(v)}${Math.round(v) < 0 ? ' <span class="pill p-bad">âm</span>' : ""}` : '<span class="muted" title="Không có quỹ / tài khoản nào thuộc nhóm này">–</span>';
+    const grpCard = `<div class="card"><div class="cardhead"><div><h2>Theo ${DIM[F.by][0].toLowerCase()} ${tip("Thu, chi: tiền của mỗi giao dịch thuộc dự án / team / kênh của dòng đó; dòng không ghi thì lấy theo quỹ. Tồn quỹ đầu kỳ / cuối kỳ: tổng số dư (quy đổi VNĐ) các quỹ / tài khoản thuộc dự án / team / kênh đó, giống bảng tồn quỹ ở trên. “Chung” là tiền / quỹ chưa gắn. Tồn quỹ đầu kỳ + thu − chi có thể khác cuối kỳ vì có tiền chuyển giữa các quỹ khác nhóm, hoặc giao dịch ghi nhóm khác với nhóm của quỹ.")}</h2></div>${seg}</div>
+      <div class="tw"><table><thead><tr><th class="l">${DIM[F.by][0]}</th><th>Tồn quỹ đầu kỳ</th><th>Thu</th><th>Chi</th><th>Dòng tiền thuần</th><th>Tồn quỹ cuối kỳ</th></tr></thead><tbody>
+      ${gl.map((x) => `<tr><td class="l">${x.k ? `<b>${esc(dimName(F.by, x.k))}</b>` : '<span class="muted">Chung (chưa gắn)</span>'}${x.b ? `<div class="sub2">${N(x.b.n)} quỹ</div>` : ""}</td><td>${balCell(x.b, x.b && x.b.open)}</td><td>${x.thu ? M(x.thu) : '<span class="muted">–</span>'}</td><td>${x.chi ? M(x.chi) + (T.chi ? `<div class="sub2">${P(x.chi / T.chi)} tổng chi</div>` : "") : '<span class="muted">–</span>'}</td><td><b>${Mc(x.net)}</b></td><td><b>${balCell(x.b, x.b && x.b.close)}</b></td></tr>`).join("") || `<tr><td class="l muted" colspan="6">Kỳ này chưa có thu chi trong phạm vi đang chọn.</td></tr>`}
+      </tbody>${gl.length ? `<tfoot><tr><td class="l"><b>Tổng cộng</b></td><td><b>${Mc(GT.open)}</b></td><td><b>${M(GT.thu)}</b></td><td><b>${M(GT.chi)}</b></td><td><b>${Mc(GT.thu - GT.chi)}</b></td><td><b>${Mc(GT.close)}</b></td></tr></tfoot>` : ""}</table></div></div>`;
     return head("Báo cáo dòng tiền tổng quan", "") + tiles + attn + fundCard + grpCard;
   }
 
@@ -312,8 +316,10 @@
     a1.push(["Tổng cộng (VNĐ)", "", "", "", "", R0(c0), "", R0(ft.reduce((s, x) => s + x.thu, 0)), "", R0(ft.reduce((s, x) => s + x.chi, 0)), "", R0(ft.reduce((s, x) => s + x.cin, 0)), "", R0(ft.reduce((s, x) => s + x.cout, 0)), "", R0(c1)]);
     ["p", "t", "ch"].forEach((k) => {
       const g = new Map(); SUM.forEach((r) => { if (r.m === "truoc" || r.k === "chuyen" || !inScope(r)) return; const key = r[k] || ""; const a = g.get(key) || { thu: 0, chi: 0 }; a[r.k] += r.v; g.set(key, a); });
-      a1.push([], [`THEO ${DIM[k][0].toUpperCase()}`], [DIM[k][0], "Thu", "Chi", "Dòng tiền thuần"]);
-      [...g.entries()].sort((a, b) => (a[0] === "") - (b[0] === "") || b[1].thu + b[1].chi - a[1].thu - a[1].chi).forEach(([key, a]) => a1.push([key ? dimName(k, key) : "Chung (chưa gắn)", R0(a.thu), R0(a.chi), R0(a.thu - a.chi)]));
+      const bl = new Map(); ft.forEach((x) => { const key = fundDims(x.f)[k] || ""; const b = bl.get(key) || { open: 0, close: 0 }; b.open += x.open; b.close += x.close; bl.set(key, b); if (!g.has(key)) g.set(key, { thu: 0, chi: 0 }); });
+      a1.push([], [`THEO ${DIM[k][0].toUpperCase()}`], [DIM[k][0], "Tồn quỹ đầu kỳ", "Thu", "Chi", "Dòng tiền thuần", "Tồn quỹ cuối kỳ"]);
+      [...g.entries()].sort((a, b) => (a[0] === "") - (b[0] === "") || b[1].thu + b[1].chi - a[1].thu - a[1].chi).forEach(([key, a]) => { const b = bl.get(key);
+        a1.push([key ? dimName(k, key) : "Chung (chưa gắn)", b ? R0(b.open) : "", R0(a.thu), R0(a.chi), R0(a.thu - a.chi), b ? R0(b.close) : ""]); });
     });
     XLSX.utils.book_append_sheet(wb, sheet(a1, [34, 16, 22, 10, 16, 18, 16, 18, 16, 18, 16, 18, 16, 18, 16, 18], [4, 6, 8, 10, 12, 14]), "Tong quan");
     // 2. Theo hạng mục × tháng
