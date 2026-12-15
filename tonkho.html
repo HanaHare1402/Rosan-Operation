@@ -336,7 +336,7 @@
       <label class="sr-only" for="bcWh">Kho</label><select id="bcWh"><option value="all">Tất cả kho</option>${whs.map((w) => `<option value="${esc(w.id)}" ${w.id === BC.wh ? "selected" : ""}>${esc(w.name)}</option>`).join("")}</select>
       <input type="search" id="bcq" placeholder="Tìm mã hoặc tên hàng" value="${esc(BC.q)}" aria-label="Tìm mã hoặc tên hàng"><span class="grow"></span>
       <label style="display:inline-flex;gap:6px;align-items:center"><input type="checkbox" id="bcVal" ${BC.val ? "checked" : ""}> Hiện giá trị</label>
-      ${!ct && bcFiltered() ? '<button type="button" class="btn ghost sm" id="bcClear">Xoá lọc cột</button>' : ""}${ct ? "" : '<button type="button" class="btn ghost sm" id="bcReset" title="Đưa độ rộng các cột về mặc định">Cột mặc định</button>'}${CAN_APPROVE ? `<button type="button" class="btn ghost sm" id="rfOpen" ${RF.run ? "disabled" : ""} title="Hỏi lại POS thời điểm hoàn của mọi đơn hoàn trong kỳ và sửa đơn web ghi lệch">${Shell.icon("refresh")} Cập nhật ngày hoàn theo POS</button>` : ""}<button type="button" class="btn ghost sm" id="bcExport" ${BC.rows && BC.rows.length ? "" : "disabled"}>Tải Excel</button></div>${vRf(from, to)}`;
+      ${bcFiltered() ? '<button type="button" class="btn ghost sm" id="bcClear">Xoá lọc cột</button>' : ""}${ct ? "" : '<button type="button" class="btn ghost sm" id="bcReset" title="Đưa độ rộng các cột về mặc định">Cột mặc định</button>'}${CAN_APPROVE ? `<button type="button" class="btn ghost sm" id="rfOpen" ${RF.run ? "disabled" : ""} title="Hỏi lại POS thời điểm hoàn của mọi đơn hoàn trong kỳ và sửa đơn web ghi lệch">${Shell.icon("refresh")} Cập nhật ngày hoàn theo POS</button>` : ""}<button type="button" class="btn ghost sm" id="bcExport" ${BC.rows && BC.rows.length ? "" : "disabled"}>Tải Excel</button></div>${vRf(from, to)}`;
     const head = `<div class="bctitle"><h2>${ct ? "Sổ chi tiết vật tư hàng hoá" : "Tổng hợp tồn kho"} ${tip("Đầu kỳ + Nhập mua + Nhập hoàn − Xuất kho ± Xử lý chênh lệch = Cuối kỳ. Nhập mua: phiếu nhập và hàng chuyển từ kho khác đến. Nhập hoàn: hàng khách hoàn về kho. Xuất kho: hàng gửi đi (đơn vị vận chuyển) và chuyển sang kho khác. Xử lý chênh lệch: số điều chỉnh khi duyệt kiểm kho (dương = thừa, tăng tồn; âm = thiếu, giảm tồn). Giá trị = số lượng × giá vốn của tháng cuối kỳ: lấy theo file đơn giá (Báo cáo → Giá vốn); tháng đó chưa có giá trong file thì lấy giá gần nhất về thời gian giữa giá nhập gần nhất và giá vốn đang áp dụng gần nhất (tháng trước đó trong file).")}</h2><p>Kho: ${esc(whTxt)}, ${perShow}</p></div>`;
     const notes = BC.notes.map((n) => `<div class="msg muted">${n}</div>`).join("");
     if (ct && !BC.err && !BC.loading && BC.rows) return vLedger(bar, whTxt, perShow, notes);
@@ -469,15 +469,22 @@
       return gh + op + rowsH + none;
     }).join("");
     const nIdle = (BC.sel ? [] : bcView()).length - gs.length;
-    const W = (v ? [104, 84, 220, 96] : [104, 84, 220]).concat(...[...LCOLS, ["ton"]].map(() => v ? [72, 104] : [96]));
+    // Phễu lọc cột (dùng chung điều kiện với bảng Tổng hợp): lọc mã theo tổng phát sinh của mã trong kỳ.
+    const fsel = (k, label) => `<select id="bcf_${k}" data-bcf="${k}" aria-label="Lọc ${label}">${[["", "Tất cả"], ["nz", "Khác 0"], ["pos", "Lớn hơn 0"], ["neg", "Âm"], ["zero", "Bằng 0"]].map(([o, l]) => `<option value="${o}" ${BC.f[k] === o ? "selected" : ""}>${l}</option>`).join("")}</select>`;
+    const ftxt = (k, label) => `<input type="text" id="bcf_${k}" data-bcf="${k}" value="${esc(BC.f[k])}" placeholder="Lọc ${label}" aria-label="Lọc ${label}">`;
+    const fshow = !BC.sel && (BC.fopen || bcFiltered()), fk = (k) => (k === "ton" ? "close" : k);
+    const fb = (k, label) => BC.sel ? "" : `<button type="button" class="colflt${BC.f[fk(k)] ? " on" : ""}" data-bcfo="${fk(k)}" aria-expanded="${fshow}" aria-label="Lọc cột ${label}${BC.f[fk(k)] ? " (đang lọc)" : ""}" title="Lọc cột ${label} (theo tổng của mã trong kỳ)">${Shell.icon("filter")}</button>`;
+    const LALL = [...LCOLS, ["ton", "Tồn cuối kỳ"]];
+    const frow = !fshow ? "" : `<tr class="frow"><th class="l" colspan="2">${ftxt("code", "mã hàng")}</th><th class="l">${ftxt("name", "tên hàng")}</th>${v ? "<th></th>" : ""}${LALL.map(([k, g]) => `<th>${fsel(fk(k), "số lượng " + g.toLowerCase())}</th>${v ? "<th></th>" : ""}`).join("")}</tr>`;
+    const W = (v ? [104, 84, 220, 96] : [104, 84, 220]).concat(...[...LCOLS, ["ton"]].map(() => v ? [96, 104] : [104]));
     const cols = `<colgroup>${W.map((w) => `<col style="width:${w}px">`).join("")}</colgroup>`;
-    const thead = v ? `<tr><th class="l" rowspan="2">Ngày</th><th class="l" rowspan="2">Chứng từ</th><th class="l" rowspan="2">Diễn giải</th><th rowspan="2">Đơn giá</th>${[...LCOLS, ["ton", "Tồn"]].map(([, g]) => `<th colspan="2" style="text-align:center">${g}</th>`).join("")}</tr><tr>${[...LCOLS, 1].map(() => "<th>Số lượng</th><th>Giá trị</th>").join("")}</tr>`
-      : `<tr><th class="l">Ngày</th><th class="l">Chứng từ</th><th class="l">Diễn giải</th>${[...LCOLS, ["ton", "Tồn"]].map(([, g]) => `<th>${g}</th>`).join("")}</tr>`;
+    const thead = v ? `<tr><th class="l" rowspan="2">Ngày</th><th class="l" rowspan="2">Chứng từ</th><th class="l" rowspan="2">Diễn giải</th><th rowspan="2">Đơn giá</th>${[...LCOLS, ["ton", "Tồn"]].map(([, g]) => `<th colspan="2" style="text-align:center">${g}</th>`).join("")}</tr><tr>${LALL.map(([k, g]) => `<th>Số lượng${fb(k, "số lượng " + g.toLowerCase())}</th><th>Giá trị</th>`).join("")}</tr>${frow}`
+      : `<tr><th class="l">Ngày</th><th class="l">Chứng từ</th><th class="l">Diễn giải</th>${LALL.map(([k, g]) => `<th>${k === "ton" ? "Tồn" : g}${fb(k, g.toLowerCase())}</th>`).join("")}</tr>${frow}`;
     const tw = W.reduce((a, b) => a + b, 0);
     const fc = (k) => `<td class="${G[k] < 0 ? "neg" : ""}"><b>${sgn(G[k])}${Q(Math.abs(G[k]))}</b></td>${v ? `<td class="${GV[k] < 0 ? "neg" : ""}"><b>${sgn(GV[k])}${M(Math.abs(GV[k]))}</b></td>` : ""}`;
     const foot = `<tr><td class="l" colspan="${v ? 4 : 3}"><b>Tổng cộng</b> <span class="muted">${N(gs.length)} mã</span></td>${LCOLS.map(([k]) => fc(k)).join("")}${fc("close")}</tr>`;
     const pager = pages > 1 ? `<div class="formrow" style="margin-top:10px;justify-content:flex-end;align-items:center"><span class="muted">Mã ${N(BC.page * PER + 1)}–${N(Math.min(gs.length, BC.page * PER + PER))} / ${N(gs.length)}</span><button type="button" class="btn ghost sm" data-ledpg="-1" ${BC.page ? "" : "disabled"}>Trang trước</button><button type="button" class="btn ghost sm" data-ledpg="1" ${BC.page < pages - 1 ? "" : "disabled"}>Trang sau</button></div>` : "";
-    const empty = !gs.length ? Shell.empty("inbox", "Không có phát sinh", BC.q ? "Không có mã nào khớp ô tìm có phát sinh trong kỳ. Thử bỏ ô tìm hoặc đổi kỳ." : "Kỳ này không có nhập, xuất nào ở kho đang chọn.", "") : "";
+    const empty = !gs.length && bcFiltered() && !BC.sel ? Shell.empty("filter", "Không có mã nào khớp bộ lọc cột", "Thử đổi hoặc bỏ điều kiện lọc.", '<button type="button" class="btn ghost sm" id="bcClear">Xoá lọc cột</button>') : !gs.length ? Shell.empty("inbox", "Không có phát sinh", BC.q ? "Không có mã nào khớp ô tìm có phát sinh trong kỳ. Thử bỏ ô tìm hoặc đổi kỳ." : "Kỳ này không có nhập, xuất nào ở kho đang chọn.", "") : "";
     const nNote = BC.notes.length;
     return `${bar}${crumbs}<div class="card">${ttl}${nNote ? `<details class="rznote"><summary>${N(nNote)} lưu ý về số liệu</summary>${notes}</details>` : ""}${selR && CAN_APPROVE ? vRc(selR) : ""}
       ${empty || `<div class="tw rzbox"><table class="rztab ledtab" id="tLed" style="min-width:${tw}px">${cols}<thead>${thead}</thead><tbody>${body}</tbody><tfoot>${foot}</tfoot></table></div>${pager}`}
@@ -1504,7 +1511,7 @@
     if (e.target.id === "stq") { S.q = e.target.value; S.page = 0; paint(); return; }
     if (e.target.id === "pq") { pQ = e.target.value; paint(); return; }
     if (e.target.id === "bcq") { BC.q = e.target.value; BC.page = 0; paint(); return; }
-    if (e.target.dataset && e.target.dataset.bcf && e.target.tagName === "INPUT") { BC.f[e.target.dataset.bcf] = e.target.value; paint(); return; }
+    if (e.target.dataset && e.target.dataset.bcf && e.target.tagName === "INPUT") { BC.f[e.target.dataset.bcf] = e.target.value; BC.page = 0; paint(); return; }
     if (e.target.id === "kitq") { kitQ = e.target.value; paint(); return; }
     if (form && e.target.closest(".mline")) { readForm(); document.querySelectorAll(".mline").forEach((r, i) => { const h = document.getElementById("mh" + i); if (h) h.innerHTML = lineHint(form.lines[i]); }); }
   });
@@ -1512,7 +1519,7 @@
     if (e.target.dataset && e.target.dataset.mgon) { if (e.target.checked) mgOff.delete(e.target.dataset.mgon); else mgOff.add(e.target.dataset.mgon); return paint(); }
     if (e.target.dataset && e.target.dataset.mgkeep) { mgKeep.set(e.target.dataset.grp, e.target.dataset.mgkeep); return paint(); }
     if (e.target.id === "whSel") { S.wh = e.target.value; store.set("stk_wh", S.wh); S.page = 0; S.st = "all"; return paint(); }
-    if (e.target.dataset && e.target.dataset.bcf && e.target.tagName === "SELECT") { BC.f[e.target.dataset.bcf] = e.target.value; return paint(); }
+    if (e.target.dataset && e.target.dataset.bcf && e.target.tagName === "SELECT") { BC.f[e.target.dataset.bcf] = e.target.value; BC.page = 0; return paint(); }
     if (e.target.id === "bcWh") { BC.wh = e.target.value; return paint(); }
     if (e.target.id === "bcPreset") { const v = e.target.value; if (v === "custom" && BC.preset !== "custom") { const [f, t] = bcRange(); BC.from = f; BC.to = t; } BC.preset = v; return paint(); }
     if (e.target.id === "bcVal") { BC.val = e.target.checked; return paint(); }
