@@ -425,7 +425,9 @@
     if (BC.L.loading || !BC.L.map) return `${bar}${crumbs}<div class="card">${ttl}<p class="muted" role="status">Đang lấy từng dòng phát sinh… ${esc(BC.L.prog)}</p><div class="skel" style="height:12px"></div><div class="skel" style="height:12px"></div></div>`;
     const v = BC.val, gs = ledGroups(), PER = 20, pages = Math.max(1, Math.ceil(gs.length / PER));
     if (BC.page >= pages) BC.page = pages - 1;
-    const many = BC.wh === "all" && activeWH().length > 1, ncol = 3 + (LCOLS.length + 1) * (v ? 2 : 1);
+    const many = BC.wh === "all" && activeWH().length > 1, ncol = 3 + (v ? 1 : 0) + (LCOLS.length + 1) * (v ? 2 : 1);
+    // Cột Đơn giá (như sổ MISA): chỉ hiện khi bật "Hiện giá trị".
+    const dg = (c) => v ? `<td>${c == null ? '<span class="muted">–</span>' : M(c)}</td>` : "";
     const sgn = (x) => x < 0 ? "−" : "";
     // Một ô số lượng (+ giá trị): ô trống khi 0; b = in đậm (dòng tổng).
     const cell = (x, c, b) => { const w = (t) => b ? `<b>${t}</b>` : t, n = x < 0 ? "neg" : "";
@@ -446,22 +448,22 @@
           sub = !o || o.loading ? `<tr class="ledsub"><td></td><td colspan="${ncol - 1}" class="l muted">Đang lấy danh sách đơn…</td></tr>`
             : o.err ? `<tr class="ledsub"><td></td><td colspan="${ncol - 1}" class="l neg">${o.err}</td></tr>`
             : !o.list.length ? `<tr class="ledsub"><td></td><td colspan="${ncol - 1}" class="l muted">Không thấy đơn.</td></tr>`
-            : o.list.map((d) => `<tr class="ledsub"><td></td><td class="l">${esc(d.id)}</td><td class="l" style="white-space:normal">Mã vận đơn ${esc(d.tracking || "–")}</td>${cols(+d.qty)}${cell(0, c)}</tr>`).join(""); }
-        return `<tr><td class="l">${fmtD(x.day)}</td><td class="l">${esc(ledDoc(x))}</td><td class="l" style="white-space:normal">${esc(ledDesc(x))}${more}</td>${cols(lcVal(x))}<td class="${bal < 0 ? "neg" : ""}">${sgn(bal)}${Q(Math.abs(bal))}</td>${v ? `<td class="${bal < 0 ? "neg" : ""}">${c == null ? "–" : sgn(bal) + M(Math.abs(bal * c))}</td>` : ""}</tr>${sub}`;
+            : o.list.map((d) => `<tr class="ledsub"><td></td><td class="l">${esc(d.id)}</td><td class="l" style="white-space:normal">Mã vận đơn ${esc(d.tracking || "–")}</td>${v ? "<td></td>" : ""}${cols(+d.qty)}${cell(0, c)}</tr>`).join(""); }
+        return `<tr><td class="l">${fmtD(x.day)}</td><td class="l">${esc(ledDoc(x))}</td><td class="l" style="white-space:normal">${esc(ledDesc(x))}${more}</td>${dg(c)}${cols(lcVal(x))}<td class="${bal < 0 ? "neg" : ""}">${sgn(bal)}${Q(Math.abs(bal))}</td>${v ? `<td class="${bal < 0 ? "neg" : ""}">${c == null ? "–" : sgn(bal) + M(Math.abs(bal * c))}</td>` : ""}</tr>${sub}`;
       }).join("");
-      const gh = `<tr class="grp"><td class="l" colspan="3" style="white-space:normal"><b>${esc(r.code)}</b> · ${esc(r.name)}<div class="sub2">${many ? esc(whName(r.wh)) + " · " : ""}Đơn giá ${c == null ? "chưa có giá vốn" : M(c)} · ${N(lines.length)} dòng phát sinh</div></td>${LCOLS.map(([k]) => cell(t[k], c, 1)).join("")}${cell(r.close, c, 1)}</tr>`;
-      const op = `<tr><td class="l"></td><td class="l"></td><td class="l"><b>Số dư đầu kỳ</b></td>${LCOLS.map(() => cell(0, c)).join("")}${cell(r.open, c, 1)}</tr>`;
+      const gh = `<tr class="grp"><td class="l" colspan="${v ? 4 : 3}" style="white-space:normal"><b>${esc(r.code)}</b> · ${esc(r.name)}<div class="sub2">${many ? esc(whName(r.wh)) + " · " : ""}Đơn giá ${c == null ? "chưa có giá vốn" : M(c)} · ${N(lines.length)} dòng phát sinh</div></td>${LCOLS.map(([k]) => cell(t[k], c, 1)).join("")}${cell(r.close, c, 1)}</tr>`;
+      const op = `<tr><td class="l"></td><td class="l"></td><td class="l"><b>Số dư đầu kỳ</b></td>${dg(c)}${LCOLS.map(() => cell(0, c)).join("")}${cell(r.open, c, 1)}</tr>`;
       const none = !lines.length ? `<tr><td></td><td></td><td class="l muted" colspan="${ncol - 2}">Kỳ này mã không có phát sinh.</td></tr>` : "";
       return gh + op + rowsH + none;
     }).join("");
     const nIdle = (BC.sel ? [] : bcView()).length - gs.length;
-    const W = [104, 84, 220].concat(...[...LCOLS, ["ton"]].map(() => v ? [72, 104] : [96]));
+    const W = (v ? [104, 84, 220, 96] : [104, 84, 220]).concat(...[...LCOLS, ["ton"]].map(() => v ? [72, 104] : [96]));
     const cols = `<colgroup>${W.map((w) => `<col style="width:${w}px">`).join("")}</colgroup>`;
-    const thead = v ? `<tr><th class="l" rowspan="2">Ngày</th><th class="l" rowspan="2">Chứng từ</th><th class="l" rowspan="2">Diễn giải</th>${[...LCOLS, ["ton", "Tồn"]].map(([, g]) => `<th colspan="2" style="text-align:center">${g}</th>`).join("")}</tr><tr>${[...LCOLS, 1].map(() => "<th>Số lượng</th><th>Giá trị</th>").join("")}</tr>`
+    const thead = v ? `<tr><th class="l" rowspan="2">Ngày</th><th class="l" rowspan="2">Chứng từ</th><th class="l" rowspan="2">Diễn giải</th><th rowspan="2">Đơn giá</th>${[...LCOLS, ["ton", "Tồn"]].map(([, g]) => `<th colspan="2" style="text-align:center">${g}</th>`).join("")}</tr><tr>${[...LCOLS, 1].map(() => "<th>Số lượng</th><th>Giá trị</th>").join("")}</tr>`
       : `<tr><th class="l">Ngày</th><th class="l">Chứng từ</th><th class="l">Diễn giải</th>${[...LCOLS, ["ton", "Tồn"]].map(([, g]) => `<th>${g}</th>`).join("")}</tr>`;
     const tw = W.reduce((a, b) => a + b, 0);
     const fc = (k) => `<td class="${G[k] < 0 ? "neg" : ""}"><b>${sgn(G[k])}${Q(Math.abs(G[k]))}</b></td>${v ? `<td class="${GV[k] < 0 ? "neg" : ""}"><b>${sgn(GV[k])}${M(Math.abs(GV[k]))}</b></td>` : ""}`;
-    const foot = `<tr><td class="l" colspan="3"><b>Tổng cộng</b> <span class="muted">${N(gs.length)} mã</span></td>${LCOLS.map(([k]) => fc(k)).join("")}${fc("close")}</tr>`;
+    const foot = `<tr><td class="l" colspan="${v ? 4 : 3}"><b>Tổng cộng</b> <span class="muted">${N(gs.length)} mã</span></td>${LCOLS.map(([k]) => fc(k)).join("")}${fc("close")}</tr>`;
     const pager = pages > 1 ? `<div class="formrow" style="margin-top:10px;justify-content:flex-end;align-items:center"><span class="muted">Mã ${N(BC.page * PER + 1)}–${N(Math.min(gs.length, BC.page * PER + PER))} / ${N(gs.length)}</span><button type="button" class="btn ghost sm" data-ledpg="-1" ${BC.page ? "" : "disabled"}>Trang trước</button><button type="button" class="btn ghost sm" data-ledpg="1" ${BC.page < pages - 1 ? "" : "disabled"}>Trang sau</button></div>` : "";
     const empty = !gs.length ? Shell.empty("inbox", "Không có phát sinh", BC.q ? "Không có mã nào khớp ô tìm có phát sinh trong kỳ. Thử bỏ ô tìm hoặc đổi kỳ." : "Kỳ này không có nhập, xuất nào ở kho đang chọn.", "") : "";
     const nNote = BC.notes.length;
