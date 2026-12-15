@@ -286,7 +286,7 @@
       <label class="sr-only" for="bcWh">Kho</label><select id="bcWh"><option value="all">Tất cả kho</option>${whs.map((w) => `<option value="${esc(w.id)}" ${w.id === BC.wh ? "selected" : ""}>${esc(w.name)}</option>`).join("")}</select>
       <input type="search" id="bcq" placeholder="Tìm mã hoặc tên hàng" value="${esc(BC.q)}" aria-label="Tìm mã hoặc tên hàng"><span class="grow"></span>
       <label style="display:inline-flex;gap:6px;align-items:center"><input type="checkbox" id="bcVal" ${BC.val ? "checked" : ""}> Hiện giá trị</label>
-      ${!ct && bcFiltered() ? '<button type="button" class="btn ghost sm" id="bcClear">Xoá lọc cột</button>' : ""}${ct ? "" : '<button type="button" class="btn ghost sm" id="bcReset" title="Đưa độ rộng các cột về mặc định">Cột mặc định</button>'}<button type="button" class="btn ghost sm" id="bcExport" ${BC.rows && BC.rows.length ? "" : "disabled"}>Tải Excel</button></div>`;
+      ${!ct && bcFiltered() ? '<button type="button" class="btn ghost sm" id="bcClear">Xoá lọc cột</button>' : ""}${ct ? "" : '<button type="button" class="btn ghost sm" id="bcReset" title="Đưa độ rộng các cột về mặc định">Cột mặc định</button>'}${CAN_APPROVE ? `<button type="button" class="btn ghost sm" id="rfOpen" ${RF.run ? "disabled" : ""} title="Hỏi lại POS thời điểm hoàn của mọi đơn hoàn trong kỳ và sửa đơn web ghi lệch">${Shell.icon("refresh")} Cập nhật ngày hoàn theo POS</button>` : ""}<button type="button" class="btn ghost sm" id="bcExport" ${BC.rows && BC.rows.length ? "" : "disabled"}>Tải Excel</button></div>${vRf(from, to)}`;
     const head = `<div class="bctitle"><h2>${ct ? "Sổ chi tiết vật tư hàng hoá" : "Tổng hợp tồn kho"} ${tip("Đầu kỳ + Nhập mua + Nhập hoàn − Xuất kho ± Xử lý chênh lệch = Cuối kỳ. Nhập mua: phiếu nhập và hàng chuyển từ kho khác đến. Nhập hoàn: hàng khách hoàn về kho. Xuất kho: hàng gửi đi (đơn vị vận chuyển) và chuyển sang kho khác. Xử lý chênh lệch: số điều chỉnh khi duyệt kiểm kho (dương = thừa, tăng tồn; âm = thiếu, giảm tồn). Giá trị = số lượng × giá vốn hiện tại của mã (ở Quản trị → Giá vốn).")}</h2><p>Kho: ${esc(whTxt)}, ${perShow}</p></div>`;
     const notes = BC.notes.map((n) => `<div class="msg muted">${n}</div>`).join("");
     if (ct && !BC.err && !BC.loading && BC.rows) return vLedger(bar, whTxt, perShow, notes);
@@ -430,6 +430,39 @@
       ${empty || `<div class="tw rzbox"><table class="rztab ledtab" id="tLed" style="min-width:${tw}px">${cols}<thead>${thead}</thead><tbody>${body}</tbody><tfoot>${foot}</tfoot></table></div>${pager}`}
       ${nIdle > 0 ? `<p class="hint keep" style="margin-top:10px">${N(nIdle)} mã chỉ có tồn, không có phát sinh trong kỳ nên không hiện trong sổ (xem ở Tổng hợp).</p>` : ""}</div>`;
   }
+  // ---------- Cập nhật ngày hoàn theo POS cho mọi mã trong kỳ ----------
+  // Lấy mã mọi đơn hoàn trong kỳ, hỏi POS lịch sử trạng thái của từng đơn (25 đơn một lượt), ghi lại đơn web ghi lệch.
+  const RF = { open: false, run: false, total: 0, done: 0, fixed: 0, err: "", fin: false, range: "" };
+  function vRf(from, to) {
+    if (!RF.open && !RF.run && !RF.fin && !RF.err) return "";
+    const per = `${fmtD(from)} – ${fmtD(to < today ? to : today)}`;
+    if (RF.err) return `<div class="msg neg" role="status">${esc(RF.err)} <button type="button" class="btn ghost sm" id="rfClose">Đóng</button></div>`;
+    if (RF.run) { const p = RF.total ? Math.round(RF.done / RF.total * 100) : 0;
+      return `<div class="msg" role="status"><b>Đang cập nhật ngày hoàn theo POS (${esc(RF.range)})…</b> ${RF.total ? `Đã kiểm ${N(RF.done)} / ${N(RF.total)} đơn · sửa ${N(RF.fixed)} đơn lệch.` : "Đang lấy danh sách đơn hoàn…"} Cậu cứ để trang mở, đừng tải lại.
+        <div class="bar" style="height:6px;border-radius:4px;margin-top:6px;overflow:hidden"><div style="width:${p}%;height:100%;background:var(--accent)"></div></div></div>`; }
+    if (RF.fin) return `<div class="msg pos" role="status">✓ Đã kiểm ${N(RF.total)} đơn hoàn (${esc(RF.range)}), sửa ${N(RF.fixed)} đơn ghi lệch ngày so với POS. Báo cáo đã tính lại. <button type="button" class="btn ghost sm" id="rfClose">Đóng</button></div>`;
+    return `<div class="msg" role="status"><b>Cập nhật ngày hoàn theo POS cho mọi mã hàng, kỳ ${per}.</b> Web hỏi lại POS từng đơn hoàn trong kỳ, đơn nào web ghi khác thời điểm chuyển sang “Đã hoàn” trên POS thì sửa theo POS. Mất khoảng 1 phút cho mỗi 500 đơn; trong lúc chạy cậu để trang mở.
+      <div class="formrow" style="margin-top:8px"><button type="button" class="btn sm" id="rfGo">Bắt đầu cập nhật</button><button type="button" class="btn ghost sm" id="rfClose">Huỷ</button></div></div>`;
+  }
+  async function runRf() {
+    const [from, to0] = bcRange(), to = to0 < today ? to0 : today;
+    Object.assign(RF, { open: false, run: true, total: 0, done: 0, fixed: 0, err: "", fin: false, range: `${fmtD(from)} – ${fmtD(to)}` }); paint();
+    try {
+      const r = await Auth.callFn("pos", { action: "return_ids", from, to }); const ids = (r && r.ids) || [];
+      RF.total = ids.length; paint();
+      for (let i = 0; i < ids.length; i += 25) {
+        let x = null;
+        for (let t = 0; t < 3 && !x; t++) { try { x = await Auth.callFn("pos", { action: "return_check", ids: ids.slice(i, i + 25), fix: "diff" }); } catch (e) { if (t === 2) throw e; await new Promise((ok) => setTimeout(ok, 2000)); } }
+        RF.fixed += ((x && x.rows) || []).filter((y) => y.fixed).length; RF.done = Math.min(ids.length, i + 25); paint();
+      }
+      Object.assign(RF, { run: false, fin: true }); BC.key = ""; BC.L.key = ""; RC = null; loadBc(); paint();
+    } catch (e) {
+      const m = String(e.message || e);
+      Object.assign(RF, { run: false, err: /return_ids|action không hợp lệ/i.test(m) ? "Chức năng cập nhật chưa được cài lên máy chủ (tự cài vài phút sau khi gộp code). Thử lại sau ít phút." : `Dừng ở ${N(RF.done)} / ${N(RF.total)} đơn (đã sửa ${N(RF.fixed)}): ${m}. Bấm lại nút để chạy tiếp, đơn đã đúng sẽ được bỏ qua.` });
+      paint();
+    }
+  }
+
   // ---------- Đối chiếu ngày hoàn với POS (một mã, kỳ đang xem) ----------
   // Lấy mọi đơn hoàn của mã theo từng ngày trên web, hỏi POS thời điểm chuyển sang "Đã hoàn" của từng đơn, so theo ngày.
   let RC = null;
@@ -1346,6 +1379,9 @@
     if (e.target.closest("#kSave")) return saveCount();
     if (e.target.closest("#bcExport")) return BC.mode === "ct" ? exportLedger() : exportBc();
     const bm = e.target.closest("[data-bcmode]"); if (bm) { BC.mode = bm.dataset.bcmode; BC.sel = ""; BC.page = 0; return paint(); }
+    if (e.target.closest("#rfOpen")) { Object.assign(RF, { open: true, fin: false, err: "" }); return paint(); }
+    if (e.target.closest("#rfClose")) { Object.assign(RF, { open: false, fin: false, err: "" }); return paint(); }
+    if (e.target.closest("#rfGo")) return runRf();
     if (e.target.closest("#rcRun")) return runRc();
     if (e.target.closest("#rcFix")) { const ids = ((RC && RC.rows) || []).filter((x) => x.posDay && x.posDay !== x.day).map((x) => x.id); return runRc(ids); }
     if (e.target.closest("#ledAll")) { BC.sel = ""; BC.page = 0; return paint(); }

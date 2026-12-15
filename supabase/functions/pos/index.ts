@@ -231,6 +231,23 @@ function dayBounds(day: string, tz: string): [number, number] {
   return [from, to];
 }
 
+// Danh sách đơn của POS không kèm lịch sử trạng thái, nên web không biết đơn chuyển sang "Đã hoàn" lúc nào.
+// Đơn đang ở Đã hoàn / Hoàn một phần: hỏi POS bản đầy đủ của đơn (có lịch sử) để database lấy đúng thời điểm hoàn.
+const hasHistory = (o: any) => Array.isArray(o?.status_history) || Array.isArray(o?.histories);
+async function withHistory(shop: Shop, key: string, rows: ReturnType<typeof mapOrder>[], deadline: number) {
+  const need = rows.map((r, i) => [r, i] as const).filter(([r]) => (r.status === 5 || r.status === 15) && !hasHistory(r.raw)).slice(0, 60);
+  for (let j = 0; j < need.length && Date.now() < deadline - 10000; j += 5) {
+    await Promise.all(need.slice(j, j + 5).map(async ([r, i]) => {
+      try {
+        const b = await posGet(`/shops/${encodeURIComponent(shop.pos_shop_id!)}/orders/${encodeURIComponent(r.pos_order_id)}`, key);
+        const o = b && typeof b.data === "object" && !Array.isArray(b.data) ? b.data : b?.order ?? b;
+        if (o && (o.id ?? o.system_id) != null && hasHistory(o)) rows[i] = mapOrder(shop.id, o);
+      } catch { /* giữ bản rút gọn, database dùng mốc cũ */ }
+    }));
+  }
+  return rows;
+}
+
 async function syncShop(sb: ReturnType<typeof adminClient>, shop: Shop, trigger: string, deadline: number) {
   // Lượt khác đang kéo shop này thì bỏ qua, tránh hai lượt ghi chồng nhau.
   const { data: locked, error: le } = await sb.rpc("internal_lock_shop", { p_shop: shop.id });
@@ -314,7 +331,7 @@ async function syncShop(sb: ReturnType<typeof adminClient>, shop: Shop, trigger:
       await writing;            // lượt ghi trước phải xong (và không lỗi) rồi mới ghi tiếp
       // Kéo định kỳ (không phải kéo lần đầu / kéo lại): bỏ qua đơn không đổi gì so với bản đang lưu (cùng giờ cập nhật trên POS).
       // Mỗi lần ghi đơn, database phải tính lại giá vốn, nhân sự, kênh… nên ghi đè đơn không đổi là phí sức máy chủ.
-      writeBatch(backfill ? rows : await onlyChanged(sb, shop.id, rows), last + 1);
+      writeBatch(backfill ? rows : await withHistory(shop, key as string, await onlyChanged(sb, shop.id, rows), deadline), last + 1);
       if (stop) break;
       page = last + 1;
     }
@@ -600,6 +617,21 @@ async function handle(req: Request): Promise<Response> {
 
     // Đối chiếu thời điểm hoàn của từng đơn với POS (kéo lại đơn đầy đủ, có lịch sử trạng thái).
     // fix = true: ghi lại đơn từ bản đầy đủ để database tính lại ngày gửi / ngày hoàn theo lịch sử trạng thái của POS.
+    if (body.action === "return_ids") {
+      if (!role || !["admin", "ke_toan", "quan_ly"].includes(role)) return json({ error: "Chỉ admin, kế toán, quản lý" }, 403);
+      const from = String(body.from || ""), to = String(body.to || "");
+      if (!/^\d{4}-\d\d-\d\d$/.test(from) || !/^\d{4}-\d\d-\d\d$/.test(to)) return json({ error: "Thiếu khoảng ngày" }, 400);
+      const a = new Date(Date.parse(from + "T00:00:00Z") - 86400000).toISOString(), z = new Date(Date.parse(to + "T00:00:00Z") + 2 * 86400000).toISOString();
+      const ids: string[] = [];
+      for (let i = 0; ; i += 1000) {
+        const { data, error } = await sb.from("orders").select("pos_order_id").in("status", [5, 15]).gte("returned_at", a).lt("returned_at", z).order("pos_order_id").range(i, i + 999);
+        if (error) throw error;
+        (data || []).forEach((x: any) => ids.push(String(x.pos_order_id)));
+        if (!data || data.length < 1000) break;
+      }
+      return json({ ok: true, ids: [...new Set(ids)] });
+    }
+
     if (body.action === "return_check") {
       if (!role || !["admin", "ke_toan", "quan_ly"].includes(role)) return json({ error: "Chỉ admin, kế toán, quản lý" }, 403);
       const ids = (Array.isArray(body.ids) ? body.ids : []).map((x: unknown) => String(x)).filter(Boolean).slice(0, 25);
@@ -633,7 +665,10 @@ async function handle(req: Request): Promise<Response> {
           const ret = row.hist.filter((x: any) => (x.s === 5 || x.s === 15) && x.at).map((x: any) => x.at).sort();
           row.pos_returned_at = ret[0] ?? null;
           row.times = Object.fromEntries(Object.entries(o || {}).filter(([k, v]) => (/(_at$|^time_|_time$|return)/i.test(k)) && (v == null || typeof v !== "object")));
-          if (body.fix && o && (o.id ?? o.system_id) != null) {
+          const lech = !!row.pos_returned_at && Math.abs(+new Date(row.pos_returned_at) - +new Date(w.returned_at || 0)) > 60000;
+          row.lech = lech;
+          if (body.fix && o && (o.id ?? o.system_id) != null && (body.fix !== "diff" || lech)) {
+            row.fixed = true;
             await upsertSplit(sb, [mapOrder(w.shop_id, o)]);
             const { data: a } = await sb.from("orders").select("returned_at").eq("shop_id", w.shop_id).eq("pos_order_id", w.pos_order_id).maybeSingle();
             row.web_after = a?.returned_at ?? null;
