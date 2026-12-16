@@ -11,7 +11,7 @@
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Be+Vietnam+Pro:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap">
 <script src="js/i18n.js?v=20261219a"></script>
 <link rel="icon" type="image/png" href="img/favicon.png">
-<link rel="stylesheet" href="css/app.css?v=20261222b">
+<link rel="stylesheet" href="css/app.css?v=20261222c">
 </head>
 <body>
 <div class="app">
@@ -78,7 +78,20 @@
   const byId = (id) => PEOPLE.find((p) => p.id === id);
   const pName = (id) => { const p = byId(id); return p ? p.name : "Chưa giao"; };
   const myPerson = () => PEOPLE.find((p) => p.user_id === ME.id);
-  const canEdit = (t) => IS_MGR || (!!t && !!myPerson() && t.person_id === myPerson().id);
+  // Khoá kết quả tháng cũ (file SQL 20261222000000_kpi_lock.sql): từ ngày lock_day của tháng sau (giờ Việt Nam) chỉ quản lý được sửa.
+  const LOCK = () => ("lock_day" in CFG ? +CFG.lock_day || 0 : 0);
+  const nowVN = () => { try { return new Date().toLocaleString("sv-SE", { timeZone: "Asia/Ho_Chi_Minh" }).slice(0, 10); } catch (e) { return isoD(new Date()); } };
+  const lockFrom = (m) => { const [y, mo] = mAdd(String(m).slice(0, 7) + "-01", 1).split("-").map(Number); return isoD(new Date(y, mo - 1, LOCK())); };
+  const lockLast = (m) => { const [y, mo] = mAdd(String(m).slice(0, 7) + "-01", 1).split("-").map(Number); return isoD(new Date(y, mo - 1, LOCK() - 1)); };   // ngày cuối nhân sự còn sửa được
+  const isLocked = (m) => LOCK() > 0 && !!m && nowVN() >= lockFrom(m);
+  const canEdit = (t) => IS_MGR || (!!t && !!myPerson() && t.person_id === myPerson().id && !isLocked(t.month));
+  function lockMsg(m) {
+    if (!LOCK()) return "";
+    const from = fmtD(lockFrom(m)), lock = Shell.icon("lock", ' width="15" height="15" aria-hidden="true" style="vertical-align:-2px;margin-right:4px"');
+    if (isLocked(m)) return IS_MGR ? `<div class="msg muted" style="margin:0 0 10px">${lock}Tháng ${mLabel(m)} đã khoá với nhân sự từ ${from}. Quản lý vẫn sửa được.</div>`
+      : `<div class="msg warn" style="margin:0 0 10px">${lock}Kế hoạch tháng ${mLabel(m)} đã khoá từ ${from}: chỉ quản lý được cập nhật kết quả. Cần sửa gì, cậu nhờ quản lý nhé.</div>`;
+    return `<div class="msg muted" style="margin:0 0 10px">${lock}Hạn cập nhật kết quả tháng ${mLabel(m)}: hết ngày ${fmtD(lockLast(m))}. Từ ${from} chỉ quản lý được sửa.</div>`;
+  }
 
   // ---------- tải dữ liệu ----------
   const isMissing = (e) => e && (/does not exist|could not find|schema cache/i.test(e.message || "") || ["42P01", "42883", "PGRST202", "PGRST205"].includes(e.code));
@@ -234,7 +247,8 @@
       ${dashboard(m, ps)}
       <div class="card"><div class="cardhead"><div><h2>Kết quả từng người</h2><p class="hint">Bấm tên để xem danh sách việc. Xếp loại: từ 90 điểm Xuất sắc, 75 Tốt, 60 Đạt, dưới 60 Cần cải thiện.</p></div></div>
       <div class="tw"><table><thead><tr><th class="l">Người</th><th>Việc xong / tổng ${HAS_GOAL ? tip("Dòng Đạt mục tiêu: số việc có kết quả thực tế đạt mục tiêu / số việc đã đặt mục tiêu (không tính việc huỷ).") : ""}</th><th>Hoàn thành ${tip("Việc đã xong / việc đã đến hạn, có hệ số theo mức ưu tiên.")}</th><th>Đúng hạn ${tip("Việc xong không trễ hạn / việc đã đến hạn.")}</th><th>Quản lý đánh giá ${tip("Điểm chất lượng quản lý chấm (1–5) cho việc đã xong, quy ra %. Chưa chấm việc nào thì điểm KPI chỉ tính các phần còn lại. Dòng nhỏ bên dưới là điểm nhân sự tự đánh giá để đối chiếu.")}</th><th>Điểm KPI ${tip(kpiFormula() + ", thang 100.")}</th></tr></thead><tbody>${rows}</tbody></table></div></div>
-      ${lateCard}${histCard}${trendCard(m)}`;
+      ${lateCard}${histCard}${trendCard(m)}
+      <details class="card kgcard"><summary><h2>Cách tính điểm KPI</h2><span class="muted">Bấm để xem công thức và ví dụ</span></summary>${kpiGuide()}</details>`;
   }
 
   // ---------- biểu đồ (dashboard) ----------
@@ -367,7 +381,7 @@
     const head = HAS_GOAL ? `<th class="l">Mục tiêu ${tip("Điều cần đạt của việc, ghi bằng con số (VD Tỷ lệ hoàn ≤ 30%) hoặc bằng chữ (VD Nộp tờ khai thuế trước ngày 20). Người phụ trách hoặc quản lý đặt khi lên kế hoạch; việc từ tháng này trở đi bắt buộc phải có.")}</th><th class="l">Kết quả ${tip("Mục tiêu con số: điền số thực tế ngay trong ô (gõ 30 hoặc 30,5), trang tự so: Tối thiểu (≥) đạt khi từ mục tiêu trở lên; Tối đa (≤), VD tỷ lệ hoàn, đạt khi không vượt mục tiêu. Mục tiêu bằng chữ: chọn Đạt / Chưa đạt.")}</th>`
       : `<th class="l">Kết quả gần nhất</th>`;
     return bar + `<div class="card"><p class="hint keep" style="margin-bottom:10px">${N(list.length)} việc${list.length < all.length ? ` (lọc từ ${N(all.length)})` : ""} · bấm tên việc để xem chi tiết${IS_MGR ? ", sửa và chấm điểm" : canEdit(list.find(canEdit)) ? " và ghi kết quả, tự đánh giá việc của bạn" : ""}.</p>
-      ${miss ? `<div class="msg warn" style="margin:0 0 10px">${N(miss)} việc chưa có mục tiêu. Bấm <b>Đặt mục tiêu</b> ở từng việc, ghi bằng con số (VD "Tỷ lệ hoàn ≤ 30%") hoặc bằng chữ (VD "Nộp tờ khai thuế trước ngày 20").</div>` : ""}
+      ${lockMsg(MON)}${miss ? `<div class="msg warn" style="margin:0 0 10px">${N(miss)} việc chưa có mục tiêu. Bấm <b>Đặt mục tiêu</b> ở từng việc, ghi bằng con số (VD "Tỷ lệ hoàn ≤ 30%") hoặc bằng chữ (VD "Nộp tờ khai thuế trước ngày 20").</div>` : ""}
       <div class="tw"><table class="ktab"><thead><tr><th class="l">Việc · người phụ trách</th><th>Trạng thái · hạn</th>${head}${HAS_SELF ? `<th>Tự đánh giá ${tip("Người phụ trách tự chấm việc của mình, thang 1–5: 1 Kém, 2 Chưa đạt, 3 Đạt, 4 Tốt, 5 Xuất sắc. Chọn ngay trong ô.")}</th>` : ""}<th>Quản lý đánh giá ${tip("Quản lý chấm chất lượng, thang 1–5. Điểm này vào phần Quản lý đánh giá của điểm KPI.")}</th><th><span class="sr-only">Thao tác</span></th></tr></thead><tbody>
       ${secs.map((g) => `<tr class="grp"><td class="l" colspan="${nCol}"><b>${esc(g.s)}</b> <span class="kgn">· ${N(g.items.length)} việc</span></td></tr>${g.items.map(row).join("")}`).join("")}</tbody></table></div></div>`;
   }
@@ -422,7 +436,7 @@
       <div class="pwhead"><span class="pwico" aria-hidden="true">${Shell.icon("task")}</span><div><h2 id="kdT">${t ? (ro ? "Chi tiết việc" : mgr ? "Sửa việc" : "Báo cáo việc") : "Thêm việc"} · tháng ${mLabel(v.month)}</h2>
         <p class="hint keep">${t ? (ro ? esc(t.title) : mgr ? "Sửa kế hoạch, ghi kết quả và chấm điểm." : esc(t.title)) : "Việc mới của tháng " + mLabel(v.month) + "."}${t && t.updated_by_name ? ` <span class="muted">· Sửa lần cuối: ${esc(t.updated_by_name)}</span>` : ""}</p></div>
         <button class="icon-btn" type="button" data-kclose aria-label="Đóng">${Shell.icon("x")}</button></div>
-      ${plan}${goalF}<h3 class="ksub">Báo cáo</h3>${rep}
+      ${t && !mgr && t.person_id && myPerson() && t.person_id === myPerson().id && isLocked(t.month) ? lockMsg(t.month) : ""}${plan}${goalF}<h3 class="ksub">Báo cáo</h3>${rep}
       ${v.link ? `<p class="hint keep" style="margin:0">Tài liệu: <a href="${/^https?:\/\//.test(v.link) ? esc(v.link) : "#"}" target="_blank" rel="noopener">${esc(v.link)}</a></p>` : ""}
       <div class="msg" id="kdMsg" role="alert"></div>
       <div class="kact">${t && mgr ? '<button type="button" class="lnk danger" id="kdDel">Xoá việc</button>' : ""}<span class="grow"></span><button type="button" class="btn ghost" data-kclose>${ro ? "Đóng" : "Huỷ"}</button>${ro ? "" : '<button type="submit" class="btn" id="kdSave">Lưu</button>'}</div></form>`;
@@ -613,6 +627,33 @@
     XLSX.writeFile(wb, `ke-hoach-cong-viec-${m.slice(0, 7)}.xlsx`);
   }
 
+  // Cách tính điểm KPI viết đầy đủ (lấy đúng trọng số, hệ số đang cài) — cho mọi người cùng hiểu điểm của mình.
+  function kpiGuide() {
+    const pc = (x) => `${N(+x || 0)}%`, hs = (x) => String(+x || 1).replace(".", ",");
+    const parts = [["Hoàn thành", CFG.w_done, .9], ["Đúng hạn", CFG.w_time, .8], ["Quản lý đánh giá", CFG.w_qual, .8], ...(HAS_SELF ? [["Tự đánh giá", CFG.w_self || 0, 1]] : [])];
+    const selfOn = HAS_SELF && +CFG.w_self > 0, on = parts.filter(([, w]) => +w > 0), sumW = on.reduce((a, [, w]) => a + +w, 0);
+    const ex = sumW ? on.reduce((a, [, w, v]) => a + +w * v, 0) / sumW : 0, g = GRADE(ex);
+    return `<div class="kguide">
+      <h3 class="ksub">1. Việc nào được tính</h3>
+      <ul><li>Chỉ tính việc <b>đã đến hạn</b>: việc đã xong, hoặc việc có hạn đã qua (việc không ghi hạn thì hạn là ngày cuối tháng). Việc chưa đến hạn chưa tính.</li>
+        <li>Việc <b>huỷ</b> không tính.</li>
+        <li>Mỗi việc có <b>hệ số</b> theo mức ưu tiên: Cao × ${hs(CFG.p_high)}, Trung bình × ${hs(CFG.p_mid)}, Thấp × ${hs(CFG.p_low)}. Việc hệ số 2 được đếm bằng 2 việc thường.</li></ul>
+      <h3 class="ksub">2. Bốn phần điểm (mỗi phần từ 0% đến 100%)</h3>
+      <ul><li><b>Hoàn thành</b> = tổng hệ số việc đã xong ÷ tổng hệ số việc đã đến hạn.</li>
+        <li><b>Đúng hạn</b> = tổng hệ số việc xong trước hoặc đúng hạn ÷ tổng hệ số việc đã đến hạn. Việc quá hạn chưa xong kéo cả hai phần trên xuống.</li>
+        <li><b>Quản lý đánh giá</b> = điểm quản lý chấm (1–5) trung bình của các việc đã xong (theo hệ số) ÷ 5. VD trung bình 4 điểm = 80%.</li>
+        ${HAS_SELF ? `<li><b>Tự đánh giá</b> = điểm người phụ trách tự chấm (1–5) trung bình của các việc đã xong ÷ 5.${selfOn ? "" : " Hiện trọng số là 0%: chỉ để đối chiếu với điểm quản lý, không tính vào KPI."}</li>` : ""}</ul>
+      <h3 class="ksub">3. Điểm KPI (thang 100)</h3>
+      <p class="kformula">Điểm KPI = ${on.map(([l, w]) => `${pc(w)} × ${l}`).join(" + ") || "–"}</p>
+      <ul><li>Phần nào chưa có số (VD chưa việc nào được chấm điểm) thì bỏ phần đó và chia lại trọng số cho các phần còn lại.</li>
+        <li><b>Xếp loại</b>: từ 90 điểm Xuất sắc · từ 75 Tốt · từ 60 Đạt · dưới 60 Cần cải thiện.</li>
+        <li><b>Điểm KPI bình quân</b> của nhóm = trung bình cộng điểm KPI của những người có việc trong tháng.</li>
+        <li>Tháng đang diễn ra là điểm <b>tạm tính</b>, sẽ thay đổi khi cập nhật kết quả.${LOCK() ? ` Từ ngày ${LOCK()} tháng sau, kết quả tháng trước khoá lại, chỉ quản lý được sửa.` : ""}</li></ul>
+      <h3 class="ksub">Ví dụ</h3>
+      <p>Một người có 10 việc đã đến hạn (đều ưu tiên Trung bình): xong 9 việc, trong đó 8 việc đúng hạn; quản lý chấm trung bình 4/5${selfOn ? ", tự chấm trung bình 5/5" : ""}.<br>
+      → Hoàn thành 90% · Đúng hạn 80% · Quản lý đánh giá 80%${selfOn ? " · Tự đánh giá 100%" : ""}.<br>
+      → Điểm KPI = ${on.map(([, w, v]) => `${pc(w)} × ${N(v * 100)}`).join(" + ")} = <b>${S(ex)} điểm</b>${g ? ` (${g[0]})` : ""}.</p></div>`;
+  }
   // ---------- nhân sự & cách tính ----------
   function vSettings() {
     const cnt = (id) => TASKS.filter((t) => t.person_id === id).length, mgrLinked = PEOPLE.some((p) => p.manager && p.active && p.user_id);
@@ -629,8 +670,8 @@
       ${PEOPLE.length ? `<div class="tw"><table><thead><tr><th class="l">Tên</th><th class="l">Tài khoản đăng nhập</th><th>Quản lý</th><th>Đang làm việc ${tip("Bỏ tích khi người này nghỉ: không giao được việc mới, vẫn giữ lịch sử và điểm các tháng trước.")}</th><th>Số việc</th><th><span class="sr-only">Thao tác</span></th></tr></thead><tbody>${rows}</tbody></table></div>` : Shell.empty("users", "Chưa có ai", "Thêm người ở ô dưới, hoặc tải file kế hoạch để tự thêm theo cột PIC.", "")}
       <div class="stkbar" style="margin-top:12px"><label class="sr-only" for="pNew">Tên người mới</label><input type="text" id="pNew" placeholder="Tên người mới (như cột PIC)" maxlength="80"><button type="button" class="btn ghost sm" id="pAdd">${Shell.icon("plus")} Thêm người</button></div></div>
       <div class="card"><h2>Cách tính điểm KPI</h2>
-      <p class="hint keep">Mỗi tháng, mỗi người có các phần sau, đều tính trên các việc <b>đã đến hạn</b> (đã xong, hoặc hạn đã qua; việc không có hạn thì hạn là cuối tháng). Việc huỷ không tính. Mỗi việc nhân hệ số theo mức ưu tiên.</p>
-      <ul class="hint" style="margin-top:-6px"><li><b>Hoàn thành</b> = việc đã xong ÷ việc đã đến hạn.</li><li><b>Đúng hạn</b> = việc xong trước hoặc đúng hạn ÷ việc đã đến hạn.</li><li><b>Quản lý đánh giá</b> = điểm chất lượng quản lý chấm (1–5) của việc đã xong ÷ 5.</li>${selfCfg ? "<li><b>Tự đánh giá</b> = điểm người phụ trách tự chấm (1–5) của việc đã xong ÷ 5. Để trọng số 0% nếu chỉ muốn xem để đối chiếu với điểm quản lý.</li>" : ""}<li>Phần nào chưa có điểm (chưa chấm việc nào) thì bỏ phần đó, chia lại trọng số cho các phần còn lại.</li></ul>
+      ${kpiGuide()}
+      <h3 class="ksub">Đổi trọng số và hệ số</h3>
       <div class="form kset">
         <label>Trọng số Hoàn thành (%)<input type="number" id="cfD" min="0" max="100" step="1" value="${CFG.w_done}"></label>
         <label>Trọng số Đúng hạn (%)<input type="number" id="cfT" min="0" max="100" step="1" value="${CFG.w_time}"></label>
@@ -640,7 +681,12 @@
         <label>Hệ số việc Trung bình<input type="number" id="cfM" min="0.1" step="0.5" value="${CFG.p_mid}"></label>
         <label>Hệ số việc Thấp<input type="number" id="cfL" min="0.1" step="0.5" value="${CFG.p_low}"></label></div>
       <div class="msg" id="cfMsg" role="status"></div>
-      <div class="kact"><span class="muted">Tổng trọng số hiện tại: ${N(sum)}%</span><span class="grow"></span><button type="button" class="btn" id="cfSave">Lưu cách tính</button></div></div>`;
+      <div class="kact"><span class="muted">Tổng trọng số hiện tại: ${N(sum)}%</span><span class="grow"></span><button type="button" class="btn" id="cfSave">Lưu cách tính</button></div></div>
+      <div class="card"><h2>Khoá cập nhật kết quả ${tip("Đến ngày này của tháng sau (tính theo giờ Việt Nam), kế hoạch tháng trước tự khoá: nhân sự không sửa được kết quả, trạng thái, mục tiêu hay tự đánh giá nữa. Chỉ quản lý vẫn cập nhật được. Đặt 0 nếu không muốn khoá.")}</h2>
+      ${"lock_day" in CFG ? `<div class="form kset"><label>Khoá vào ngày (của tháng sau)<input type="number" id="cfLock" min="0" max="28" step="1" value="${LOCK()}"></label></div>
+        <p class="muted" style="margin:6px 0 0">${LOCK() ? `VD: việc tháng ${mLabel(curMonth)} khoá với nhân sự từ ngày ${fmtD(lockFrom(curMonth))}.` : "Đang tắt: nhân sự sửa được kết quả mọi tháng."}</p>
+        <div class="msg" id="lkMsg" role="status"></div><div class="kact"><span class="grow"></span><button type="button" class="btn" id="lkSave">Lưu ngày khoá</button></div>`
+      : `<div class="msg warn">Chưa bật được tính năng khoá. Admin chạy file SQL <b>20261222000000_kpi_lock.sql</b> trong Supabase → SQL Editor, rồi tải lại trang.</div>`}</div>`;
   }
   async function loadAccs() { if (ACCS || !IS_MGR) return; const { data, error } = await sb.rpc("kpi_accounts"); ACCS = error ? [] : data || []; if (tab === "cd") paint(); }
   async function updPerson(id, row, okMsg) {
@@ -677,6 +723,13 @@
     if (b.dataset.pdel) { const p = byId(b.dataset.pdel); if (!confirm(`Xoá "${p.name}" khỏi danh sách nhân sự? Người này chưa có việc nào nên không mất dữ liệu.`)) return;
       const { error } = await sb.from("kpi_people").delete().eq("id", p.id); if (error) return Shell.toast("Chưa xoá được: " + error.message, { err: true });
       Shell.toast(`Đã xoá ${p.name}.`, { undo: async () => { await sb.from("kpi_people").insert({ id: p.id, name: p.name, user_id: p.user_id, manager: p.manager, active: p.active, sort: p.sort }); load(); } }); return load(); }
+    if (b.id === "lkSave") {
+      const v = $("#cfLock").value.trim(), n = +v, msg = $("#lkMsg");
+      if (v === "" || !Number.isInteger(n) || n < 0 || n > 28) { msg.className = "msg neg"; msg.textContent = "Ngày khoá phải là số nguyên từ 0 đến 28 (0 = không khoá)."; return $("#cfLock").focus(); }
+      const { error } = await sb.from("kpi_config").update({ lock_day: n, updated_at: new Date().toISOString() }).eq("id", 1);
+      if (error) { msg.className = "msg neg"; msg.textContent = "Chưa lưu được: " + error.message; return; }
+      CFG.lock_day = n; Shell.toast(n ? `Đã lưu: kế hoạch mỗi tháng khoá với nhân sự từ ngày ${n} tháng sau.` : "Đã tắt khoá: nhân sự sửa được kết quả mọi tháng."); return paint();
+    }
     if (b.id === "cfSave") {
       const g = (s) => +$(s).value, row = { w_done: g("#cfD"), w_time: g("#cfT"), w_qual: g("#cfQ"), p_high: g("#cfH"), p_mid: g("#cfM"), p_low: g("#cfL") }, msg = $("#cfMsg");
       if ($("#cfS")) row.w_self = g("#cfS");
