@@ -482,7 +482,7 @@
           sub = !o || o.loading ? `<tr class="ledsub"><td></td><td colspan="${ncol - 1}" class="l muted">Đang lấy danh sách đơn…</td></tr>`
             : o.err ? `<tr class="ledsub"><td></td><td colspan="${ncol - 1}" class="l neg">${o.err}</td></tr>`
             : !o.list.length ? `<tr class="ledsub"><td></td><td colspan="${ncol - 1}" class="l muted">Không thấy đơn.</td></tr>`
-            : o.list.map((d) => `<tr class="ledsub"><td></td><td class="l">${esc(d.id)}</td><td class="l" style="white-space:normal">Mã vận đơn ${esc(d.tracking || "–")}</td>${v ? "<td></td>" : ""}${cols(+d.qty)}${cell(0, c)}</tr>`).join(""); }
+            : o.list.map((d) => `<tr class="ledsub"><td></td><td class="l" colspan="2" style="white-space:normal;overflow-wrap:anywhere">Mã đơn <b style="user-select:all">${esc(d.id)}</b> · Mã vận đơn <span style="user-select:all">${esc(d.tracking || "–")}</span></td>${v ? "<td></td>" : ""}${cols(+d.qty)}${cell(0, c)}</tr>`).join(""); }
         return `<tr><td class="l">${fmtD(x.day)}</td><td class="l">${esc(ledDoc(x))}</td><td class="l" style="white-space:normal">${esc(ledDesc(x))}${more}</td>${dg(c)}${cols(lcVal(x))}<td class="${bal < 0 ? "neg" : ""}">${sgn(bal)}${Q(Math.abs(bal))}</td>${v ? `<td class="${bal < 0 ? "neg" : ""}">${c == null ? "–" : sgn(bal) + M(Math.abs(bal * c))}</td>` : ""}</tr>${sub}`;
       }).join("");
       const gh = `<tr class="grp"><td class="l" colspan="${v ? 4 : 3}" style="white-space:normal"><b>${esc(r.code)}</b> · ${esc(r.name)}<div class="sub2">${many ? esc(whName(r.wh)) + " · " : ""}Đơn giá ${c == null ? "chưa có giá vốn" : M(c)} · ${N(lines.length)} dòng phát sinh</div></td>${LCOLS.map(([k]) => cell(t[k], c, 1)).join("")}${cell(r.close, c, 1)}</tr>`;
