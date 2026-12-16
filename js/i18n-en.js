@@ -3626,6 +3626,12 @@ window.I18N_EN = {
 "Không hoàn thành": "Not completed",
 "Kế toán viên": "Accounting staff",
 " (Dòng tiền chỉ có Sổ thu chi; được thêm, sửa số liệu, không được xoá)": " (Cash flow: ledger only; can add and edit, cannot delete)",
-"Cách đặt mục tiêu (bấm để xem)": "How to set a goal (click to view)"
+"Cách đặt mục tiêu (bấm để xem)": "How to set a goal (click to view)",
+"Lịch sử sửa": "Edit history",
+"Lịch sử sửa giao dịch": "Transaction edit history",
+"Thời điểm · người sửa": "Time · edited by",
+"Thay đổi (cũ → mới)": "Changes (old → new)",
+"Xem mọi giao dịch đã sửa": "View all edited transactions",
+"Chưa có lần sửa nào": "No edits yet"
 };
 if (window.I18N && I18N._start) I18N._start();
