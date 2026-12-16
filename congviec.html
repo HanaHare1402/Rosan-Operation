@@ -9,15 +9,15 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Be+Vietnam+Pro:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap">
-<script src="js/i18n.js?v=20261219a"></script>
+<script src="js/i18n.js?v=20261223a"></script>
 <link rel="icon" type="image/png" href="img/favicon.png">
-<link rel="stylesheet" href="css/app.css?v=20261222c">
+<link rel="stylesheet" href="css/app.css?v=20261223a">
 </head>
 <body>
 <div class="app">
   <aside></aside>
   <main>
-    <div class="stickhead"><header class="page-h"><div><h1 id="title">Kế hoạch công việc</h1><p class="sub" id="subtitle">Kế hoạch, báo cáo hằng tuần và điểm KPI từng người theo tháng</p></div>
+    <div class="stickhead"><header class="page-h"><div><h1 id="title">Kế hoạch công việc</h1><p class="sub" id="subtitle">Kế hoạch, báo cáo hằng tuần và KPI % từng người theo tháng</p></div>
       <div class="page-actions"><div class="fresh" id="fresh" role="status"></div></div></header></div>
     <div id="bar"></div>
     <div class="tabs" id="tabs" role="tablist" aria-label="Phần của trang Kế hoạch công việc"></div>
@@ -50,7 +50,7 @@
   const nf = new Intl.NumberFormat("vi-VN");
   const N = (v) => nf.format(Math.round(v || 0));
   const P = (v) => v == null ? "–" : (v * 100).toFixed(1).replace(".", ",") + "%";
-  const S = (v) => v == null ? "–" : (v * 100).toFixed(1).replace(".", ",");          // điểm KPI thang 100
+  const S = (v) => v == null ? "–" : (v * 100).toFixed(1).replace(".", ",") + "%";      // KPI % (0–110%)
   const pad = (n) => String(n).padStart(2, "0");
   const isoD = (d) => d.getFullYear() + "-" + pad(d.getMonth() + 1) + "-" + pad(d.getDate());
   const fmtD = (s) => { if (!s) return "–"; const [y, m, d] = String(s).slice(0, 10).split("-"); return `${d}/${m}/${y}`; };
@@ -65,13 +65,21 @@
   const STATUS = { todo: ["Chưa bắt đầu", "p-mute"], doing: ["Đang làm", "p-doing"], done: ["Hoàn thành", "p-good"], cancel: ["Huỷ", "p-mute"] };
   const PRIO = ["Cao", "Trung bình", "Thấp"];
   const FREQ = ["Hàng ngày", "Hàng tuần", "Hàng tháng", "Hàng quý", "Phát sinh"];
-  const QUAL = { 1: "1 – Kém", 2: "2 – Chưa đạt", 3: "3 – Đạt", 4: "4 – Tốt", 5: "5 – Xuất sắc" };
-  const GRADE = (k) => k == null ? null : k >= .9 ? ["Xuất sắc", "p-good"] : k >= .75 ? ["Tốt", "p-good"] : k >= .6 ? ["Đạt", "p-warn"] : ["Cần cải thiện", "p-bad"];
+  // Cơ chế KPI: mỗi việc chấm Thời hạn (T) và Chất lượng (Q) theo thang 0–110; điểm việc S = w_time% × T + w_qual% × Q (Q "Không đạt" thì S = 0).
+  // Cột quality / self_quality (1–5) lưu 5 mức chất lượng: 5 Xuất sắc 110 · 4 Đạt 100 · 3 Khá 80 · 2 Trung bình 60 · 1 Không đạt 0.
+  const QLV = { 5: ["Xuất sắc", 110, "Không phải sửa, vượt yêu cầu (tự phát hiện và xử lý sai sót)"], 4: ["Đạt", 100, "Đúng yêu cầu, sửa nhỏ không quá 1 lần"], 3: ["Khá", 80, "Phải sửa 2 lần"], 2: ["Trung bình", 60, "Sửa nhiều lần, nhưng chưa ảnh hưởng ra bên ngoài"], 1: ["Không đạt", 0, "Phải làm lại, hoặc gây sai sót cho khách hàng / cơ quan thuế"] };
+  const QUAL = Object.fromEntries([5, 4, 3, 2, 1].map((k) => [k, `${QLV[k][0]} (${QLV[k][1]} điểm)`]));
+  const TLV = [["Xong trước hạn từ 1 ngày trở lên", 110], ["Đúng hạn", 100], ["Trễ 1 ngày", 80], ["Trễ 2–3 ngày", 60], ["Trễ trên 3 ngày", 30], ["Không hoàn thành", 0]];
+  const COEF = [[1, 1.2, "Từ 100% trở lên"], [.9, 1, "90% đến dưới 100%"], [.8, .9, "80% đến dưới 90%"], [.7, .7, "70% đến dưới 80%"], [.5, .5, "50% đến dưới 70%"], [-Infinity, 0, "Dưới 50%"]];
+  const MIN_SCORED = 5;   // tháng có ít hơn 5 việc được chấm thì tạm tính hệ số 1,0
+  const fmtC = (c) => c == null ? "–" : c ? c.toFixed(1).replace(".", ",") : "0";
+  const coefOf = (k) => k == null ? null : COEF.find(([lo]) => k >= lo - 1e-9)[1];
+  const GRADE = (k) => { const c = coefOf(k); return c == null ? null : [`Hệ số ${fmtC(c)}`, c >= 1 ? "p-good" : c >= .7 ? "p-warn" : "p-bad"]; };
 
   // ---------- trạng thái ----------
-  let IS_MGR = false, CAN_READ = false, PEOPLE = [], TASKS = [], CFG = { w_done: 40, w_time: 30, w_qual: 30, p_high: 2, p_mid: 1, p_low: 1 }, ACCS = null;
+  let IS_MGR = false, CAN_READ = false, PEOPLE = [], TASKS = [], CFG = { w_done: 0, w_time: 40, w_qual: 60, p_high: 3, p_mid: 2, p_low: 1 }, ACCS = null;
   let HAS_SELF = false, HAS_GOAL = false, HAS_MET = false, dbErr = "", loading = true, loadedAt = null, IMP = null, busy = "";
-  const TABS = () => [["tq", "Tổng quan"], ["kh", "Kế hoạch tháng"], ...(IS_MGR ? [["cd", "Nhân sự & cách tính"]] : [])];
+  const TABS = () => [["tq", "Tổng quan"], ["kh", "Kế hoạch tháng"], ["cc", "Cơ chế KPI & lương"], ...(IS_MGR ? [["cd", "Nhân sự & cài đặt"]] : [])];
   let tab = location.hash.slice(1) || "tq";
   let MON = store.get("kpi_month", curMonth);
   const FL = { who: "", st: "", q: "" };
@@ -108,6 +116,8 @@
         sb.from("kpi_config").select("*").maybeSingle(),
       ]);
       PEOPLE = pp; TASKS = tt; if (cf && cf.data) CFG = cf.data;
+      // Cấu hình còn theo cách tính cũ (có trọng số Hoàn thành / Tự đánh giá) thì dùng cơ chế mới mặc định: T 40% · Q 60% · W 3/2/1. Quản lý lưu lại trong tab cài đặt là ghi đè.
+      if (+CFG.w_done > 0 || +CFG.w_self > 0) Object.assign(CFG, { w_done: 0, w_time: 40, w_qual: 60, p_high: 3, p_mid: 2, p_low: 1 }, "w_self" in CFG ? { w_self: 0 } : {});
       // Cột "tự đánh giá" có từ file SQL 20261214010000; chưa chạy thì ẩn cột này, trang vẫn dùng được.
       HAS_SELF = TASKS.length ? "self_quality" in TASKS[0] : !(await sb.from("kpi_tasks").select("self_quality").limit(1)).error;
       // Mục tiêu đo được + kết quả thực tế có từ file SQL 20261214020000; chưa chạy thì giữ cột "Kết quả gần nhất" như cũ.
@@ -149,28 +159,50 @@
   const monTasks = (m) => TASKS.filter((t) => t.month === m);
 
   // ---------- tính điểm ----------
-  // Việc "đã đến hạn" = đã xong, hoặc hạn (không có hạn thì cuối tháng) đã qua tính đến hôm nay / cuối tháng. Việc huỷ không tính.
-  // Hoàn thành = việc xong / việc đến hạn; Đúng hạn = việc xong không trễ hạn / việc đến hạn; Quản lý đánh giá = điểm 1–5 quản lý chấm ÷ 5.
-  // Tự đánh giá = điểm người phụ trách tự chấm ÷ 5 (trọng số mặc định 0%: chỉ để so với điểm quản lý).
-  // Mỗi việc nhân hệ số theo mức ưu tiên. Điểm KPI = trung bình có trọng số của 3 phần (phần chưa có số thì bỏ, chia lại trọng số).
+  // Cơ chế KPI (tab "Cơ chế KPI & lương"): mỗi việc có trọng số W theo mức ưu tiên (Cao 3 · Trung bình 2 · Thấp 1),
+  // điểm việc S = 40% Thời hạn + 60% Chất lượng; KPI % = Σ(W × S) ÷ Σ W; hệ số KPI tra theo bảng COEF.
+  // Tỷ lệ hoàn thành / đúng hạn vẫn tính để tham khảo (việc đến hạn = đã xong, hoặc hạn đã qua), không vào KPI.
   const PW = (t) => t.priority === "Cao" ? +CFG.p_high || 1 : t.priority === "Thấp" ? +CFG.p_low || 1 : +CFG.p_mid || 1;
   const asOf = (m) => m === curMonth ? today : mEnd(m) < today ? mEnd(m) : today;
   const isLate = (t) => t.status !== "done" && t.status !== "cancel" && (t.deadline || mEnd(t.month)) < asOf(t.month);
+  // Điểm thời hạn T của một việc (null = chưa chấm được: chưa xong và tháng chưa hết).
+  const dayN = (d) => Date.parse(d + "T00:00:00Z") / 864e5;
+  function tScore(t) {
+    if (t.status === "done") { if (!t.done_day || !t.deadline) return 100; const d = dayN(t.done_day) - dayN(t.deadline); return d <= -1 ? 110 : d <= 0 ? 100 : d <= 1 ? 80 : d <= 3 ? 60 : 30; }
+    return mEnd(t.month) < today ? 0 : null;     // hết tháng mà chưa xong: Không hoàn thành
+  }
+  const qScore = (t) => t.quality ? QLV[t.quality][1] : null;
+  // Việc đủ thông tin mới tính KPI: có hạn, mức ưu tiên và tiêu chí "Đạt" (kết quả cần đạt hoặc mục tiêu).
+  const missInfo = (t) => [!t.deadline && "hạn", !t.priority && "mức ưu tiên", !((t.target || "").trim() || (t.goal_metric || "").trim()) && "tiêu chí Đạt"].filter(Boolean);
+  // Điểm việc S (0–110) hoặc null (chưa đủ để chấm). Không hoàn thành hoặc chất lượng Không đạt thì S = 0.
+  function taskS(t) {
+    if (t.status === "cancel" || missInfo(t).length) return null;
+    const T = tScore(t); if (T == null) return null;
+    if (t.status !== "done") return 0;
+    const Q = qScore(t); if (Q == null) return null;
+    if (+t.quality === 1) return 0;
+    const wT = +CFG.w_time, wQ = +CFG.w_qual, sw = wT + wQ || 100;
+    return (wT * T + wQ * Q) / sw;
+  }
   function calc(list, m) {
     const asof = asOf(m), end = mEnd(m);
-    let n = 0, nd = 0, over = 0, sw = 0, dw = 0, tw = 0, qw = 0, qs = 0, nq = 0, sqw = 0, sqs = 0, nsq = 0;
+    let n = 0, nd = 0, over = 0, sw = 0, dw = 0, tw = 0, sqw = 0, sqs = 0, nsq = 0, kw = 0, ks = 0, ns = 0, pend = 0, miss = 0, tW = 0, tS = 0, qW = 0, qS = 0;
     for (const t of list) {
       if (t.status === "cancel") continue; n++;
       const w = PW(t), dl = t.deadline || end, done = t.status === "done";
       if (done) nd++;
+      if (missInfo(t).length) miss++;
+      const sc = taskS(t);
+      if (sc != null) { kw += w; ks += w * sc; ns++; const T = tScore(t); tW += w; tS += w * T; if (done) { qW += w; qS += w * qScore(t); } }
+      else if (done && !missInfo(t).length && !t.quality) pend++;
+      if (done && t.self_quality) { sqw += w; sqs += w * QLV[t.self_quality][1]; nsq++; }
       if (!done && dl >= asof) continue;          // chưa đến hạn
       sw += w;
-      if (done) { dw += w; if (!t.done_day || t.done_day <= dl) tw += w; if (t.quality) { qw += w; qs += w * t.quality; nq++; } if (t.self_quality) { sqw += w; sqs += w * t.self_quality; nsq++; } } else over++;
+      if (done) { dw += w; if (!t.done_day || t.done_day <= dl) tw += w; } else over++;
     }
-    const r = { n, nd, over, nq, nsq, self: sqw ? sqs / (sqw * 5) : null, due: sw, done: sw ? dw / sw : null, time: sw ? tw / sw : null, qual: qw ? qs / (qw * 5) : null };
-    const parts = [[+CFG.w_done, r.done], [+CFG.w_time, r.time], [+CFG.w_qual, r.qual], [+CFG.w_self || 0, r.self]].filter(([w, v]) => w > 0 && v != null);
-    const W = parts.reduce((s, [w]) => s + w, 0);
-    r.kpi = W ? parts.reduce((s, [w, v]) => s + w * v, 0) / W : null;
+    const r = { n, nd, over, ns, pend, miss, due: sw, done: sw ? dw / sw : null, time: sw ? tw / sw : null,
+      tAvg: tW ? tS / tW : null, qAvg: qW ? qS / qW : null, self: sqw ? sqs / sqw : null, kpi: kw ? ks / kw / 100 : null };
+    r.tmp = ns < MIN_SCORED; r.coef = r.kpi == null && !ns ? null : r.tmp ? 1 : coefOf(r.kpi);
     return r;
   }
   function people(m) {     // người có việc trong tháng + điểm
@@ -178,7 +210,7 @@
     return ids.map((id) => ({ id, name: id ? pName(id) : "Chưa giao", r: calc(list.filter((t) => (t.person_id || "") === id), m) }))
       .sort((a, b) => (a.id ? 0 : 1) - (b.id ? 0 : 1) || ((byId(a.id) || {}).sort || 0) - ((byId(b.id) || {}).sort || 0) || a.name.localeCompare(b.name, "vi"));
   }
-  const kpiFormula = () => `${CFG.w_done}% hoàn thành + ${CFG.w_time}% đúng hạn + ${CFG.w_qual}% quản lý đánh giá` + (+CFG.w_self ? ` + ${CFG.w_self}% tự đánh giá` : "");
+  const kpiFormula = () => `KPI % = Σ(W × S) ÷ Σ W; điểm việc S = ${CFG.w_time}% × Thời hạn + ${CFG.w_qual}% × Chất lượng`;
   const avg = (arr) => { const v = arr.filter((x) => x != null); return v.length ? v.reduce((s, x) => s + x, 0) / v.length : null; };
   function teamOf(m) { const ps = people(m).filter((p) => p.id), r = calc(monTasks(m), m); r.kpi = avg(ps.map((p) => p.r.kpi)); return r; }
 
@@ -190,6 +222,7 @@
     const txt = unit === "n" ? N(Math.abs(d)) + " việc" : unit === "pt" ? (Math.abs(d) * 100).toFixed(1).replace(".", ",") + " điểm" : P(Math.abs(d));
     return `<span class="delta ${good ? "good" : "bad"}"><span>${up ? "▲" : "▼"} ${txt}</span> <span class="muted">so với tháng trước</span></span>`;
   }
+  const coefPill = (r) => r.coef == null ? '<span class="pill p-mute">Chưa có số</span>' : `<span class="pill ${r.coef >= 1 ? "p-good" : r.coef >= .7 ? "p-warn" : "p-bad"}">${fmtC(r.coef)}${r.tmp ? " · tạm tính" : ""}</span>`;
   const grade = (k) => { const g = GRADE(k); return g ? `<span class="pill ${g[1]}">${g[0]}</span>` : '<span class="pill p-mute">Chưa có số</span>'; };
   const stPill = (t) => isLate(t) ? `<span class="pill p-bad">Quá hạn</span>` : `<span class="pill ${STATUS[t.status][1]}">${STATUS[t.status][0]}</span>`;
   function paint() {
@@ -203,6 +236,7 @@
     const keep = document.activeElement && document.activeElement.id;
     $("#view").innerHTML = view();
     if ($("#kTrend")) drawTrend();
+    if ($("#rcOut")) ruleCalc(true);
     drawDash();
     if (keep === "kQ") { const e = $("#kQ"); if (e) { e.focus(); e.setSelectionRange(e.value.length, e.value.length); } }
   }
@@ -212,6 +246,7 @@
     if (dbErr) return `<div class="card">${Shell.empty("alert", "Chưa tải được kế hoạch công việc", esc(dbErr), '<button type="button" class="btn ghost sm" id="reload2">Thử lại</button>')}</div>`;
     if (!CAN_READ) return `<div class="card">${Shell.empty("lock", "Tài khoản chưa có trong danh sách nhân sự", "Nhờ quản lý vào tab <b>Nhân sự &amp; cách tính</b> gắn tài khoản của bạn với tên của bạn, rồi tải lại trang.", '<button type="button" class="btn ghost sm" id="reload2">Tải lại</button>')}</div>`;
     if (tab === "cd" && IS_MGR) return vSettings();
+    if (tab === "cc") return vRule();
     if (IMP) return vImport();
     if (!TASKS.length) return `<div class="card">${Shell.empty("inbox", "Chưa có kế hoạch nào", IS_MGR ? "Tải file Excel kế hoạch hằng tháng (mẫu Plan &amp; Report) hoặc thêm việc đầu tiên." : "Quản lý chưa tạo kế hoạch tháng.", IS_MGR ? '<button type="button" class="btn sm" id="impBtn">Tải file kế hoạch (Excel)</button> <button type="button" class="btn ghost sm" data-add>Thêm việc</button>' : "")}</div>`;
     return tab === "kh" ? vPlan() : vOverview();
@@ -222,33 +257,35 @@
     const PvP = Pv ? Object.fromEntries(people(prevM).map((p) => [p.id, p.r])) : {};
     const tile = (cls, l, v, sub, h) => `<div class="kpi ${cls}"><div class="l">${l} ${tip(h)}</div><div class="v">${v}</div><div class="n">${sub || ""}</div></div>`;
     const tiles = `<div class="kpis kpis4 cfk">
-      ${tile("primary k-net", "Điểm KPI bình quân", T.kpi == null ? "–" : S(T.kpi), delta(T.kpi, Pv && Pv.kpi, false, "pt") || grade(T.kpi), `Trung bình điểm KPI (thang 100) của những người có việc trong tháng. Điểm mỗi người = ${kpiFormula()}.`)}
-      ${tile("k-thu", "Tỷ lệ hoàn thành", P(T.done), delta(T.done, Pv && Pv.done), "Việc đã xong / việc đã đến hạn (hạn đã qua hoặc đã xong). Việc quan trọng (Cao) tính hệ số " + CFG.p_high + ". Việc huỷ không tính.")}
+      ${tile("primary k-net", "KPI % bình quân", T.kpi == null ? "–" : S(T.kpi), delta(T.kpi, Pv && Pv.kpi, false, "pt") || grade(T.kpi), `Trung bình KPI % của những người có việc được chấm trong tháng. Mỗi người: ${kpiFormula()}. Xem tab Cơ chế KPI & lương.`)}
+      ${tile("k-thu", "Tỷ lệ hoàn thành", P(T.done), delta(T.done, Pv && Pv.done), "Việc đã xong / việc đã đến hạn (hạn đã qua hoặc đã xong), có trọng số theo mức ưu tiên. Việc huỷ không tính. Số tham khảo, không phải điểm KPI.")}
       ${tile("k-ton", "Tỷ lệ đúng hạn", P(T.time), delta(T.time, Pv && Pv.time), "Việc xong không trễ hạn / việc đã đến hạn. Việc quá hạn chưa xong cũng kéo tỷ lệ này xuống.")}
       ${tile("k-chi", "Việc quá hạn", N(T.over), delta(T.over, Pv && Pv.over, true, "n") || `trên ${N(T.n)} việc của tháng`, "Việc chưa xong mà đã qua hạn (không có hạn thì tính hạn là cuối tháng).")}</div>`;
     const late = monTasks(m).filter(isLate).sort((a, b) => (a.deadline || "").localeCompare(b.deadline || ""));
     const goalOf = (id) => { const l = monTasks(m).filter((t) => (t.person_id || "") === id && t.status !== "cancel" && hasGoal(t)); return [l.filter((t) => goalMet(t) === true).length, l.length]; };
     const rows = ps.map((p) => { const r = p.r, pv = PvP[p.id], [ga, gn] = HAS_GOAL ? goalOf(p.id) : [0, 0];
+      const notes = [r.over && `<span class="neg">${N(r.over)} quá hạn</span>`, r.pend && `<span class="muted">${N(r.pend)} chờ chấm</span>`, r.miss && `<span class="muted">${N(r.miss)} thiếu thông tin</span>`].filter(Boolean).join(" · ");
       return `<tr><td class="l"><button type="button" class="lnk" data-who="${esc(p.id || "none")}" aria-label="Xem việc của ${esc(p.name)}">${esc(p.name)}</button></td>
-        <td>${N(r.nd)} / ${N(r.n)}${r.over ? `<div class="sub2"><span class="neg">${N(r.over)} quá hạn</span></div>` : ""}${gn ? `<div class="sub2 muted">Đạt mục tiêu ${N(ga)} / ${N(gn)}</div>` : ""}</td><td>${P(r.done)}</td><td>${P(r.time)}</td>
-        <td>${r.qual == null ? `<span class="muted">chưa chấm</span>` : P(r.qual)}${r.nq ? `<div class="sub2 muted">${N(r.nq)} việc đã chấm</div>` : ""}${HAS_SELF ? `<div class="sub2">Tự đánh giá: ${r.self == null ? "chưa chấm" : P(r.self)}</div>` : ""}</td>
-        <td><b>${S(r.kpi)}</b> ${p.id ? grade(r.kpi) : ""}${pv ? `<div class="sub2">${delta(r.kpi, pv.kpi, false, "pt")}</div>` : ""}</td></tr>`; }).join("");
+        <td>${N(r.nd)} / ${N(r.n)}${notes ? `<div class="sub2">${notes}</div>` : ""}${gn ? `<div class="sub2 muted">Đạt mục tiêu ${N(ga)} / ${N(gn)}</div>` : ""}</td>
+        <td>${r.tAvg == null ? '<span class="muted">–</span>' : N(Math.round(r.tAvg))}</td>
+        <td>${r.qAvg == null ? '<span class="muted">chưa chấm</span>' : N(Math.round(r.qAvg))}${HAS_SELF && r.self != null ? `<div class="sub2 muted">Tự đánh giá: ${N(Math.round(r.self))}</div>` : ""}</td>
+        <td><b>${S(r.kpi)}</b><div class="sub2 muted">${N(r.ns)} việc được chấm</div>${pv ? `<div class="sub2">${delta(r.kpi, pv.kpi, false, "pt")}</div>` : ""}</td>
+        <td>${p.id ? coefPill(r) : ""}</td></tr>`; }).join("");
     const lateCard = `<div class="card"><div class="cardhead"><div><h2>Việc cần chú ý</h2><p class="hint">Việc đã qua hạn mà chưa xong, hạn sớm nhất ở trên.</p></div>${late.length > 8 ? `<button type="button" class="lnk" data-late>Xem cả ${N(late.length)} việc</button>` : ""}</div>
       ${late.length ? `<div class="tw"><table><thead><tr><th class="l">Việc</th><th class="l">Người</th><th>Hạn</th></tr></thead><tbody>${late.slice(0, 8).map((t) => `<tr><td class="l"><button type="button" class="lnk" data-open="${t.id}" style="text-align:left">${esc(t.title)}</button></td><td class="l">${esc(pName(t.person_id))}</td><td class="neg">${fmtD(t.deadline || mEnd(t.month))}</td></tr>`).join("")}</tbody></table></div>`
         : Shell.empty("check", "Không có việc quá hạn", "Mọi việc đã đến hạn trong tháng đều đã xong.", "")}</div>`;
-    // Điểm KPI qua các tháng (6 tháng gần nhất có kế hoạch, tính đến tháng đang xem).
+    // KPI % qua các tháng (6 tháng gần nhất có kế hoạch, tính đến tháng đang xem).
     const ms = months().filter((x) => x <= m).slice(-6), hist = ms.map((x) => ({ m: x, ps: Object.fromEntries(people(x).map((p) => [p.id, p.r.kpi])), t: teamOf(x).kpi }));
     const ids = [...new Set(hist.flatMap((h) => Object.keys(h.ps)).filter(Boolean))].sort((a, b) => ((byId(a) || {}).sort || 0) - ((byId(b) || {}).sort || 0) || pName(a).localeCompare(pName(b), "vi"));
-    const histCard = ms.length < 2 ? "" : `<div class="card"><h2>Điểm KPI qua các tháng ${tip("Điểm KPI thang 100 của từng người theo tháng. Tháng đang diễn ra là số tạm tính.")}</h2>
+    const histCard = ms.length < 2 ? "" : `<div class="card"><h2>KPI % qua các tháng ${tip("KPI % của từng người theo tháng. Tháng đang diễn ra là số tạm tính.")}</h2>
       <div class="tw"><table><thead><tr><th class="l">Người</th>${ms.map((x) => `<th>${mLabel(x)}</th>`).join("")}</tr></thead><tbody>
       ${ids.map((id) => `<tr><td class="l">${esc(pName(id))}</td>${hist.map((h) => `<td>${h.ps[id] == null ? '<span class="muted">–</span>' : S(h.ps[id])}</td>`).join("")}</tr>`).join("")}
       <tr class="tot"><td class="l"><b>Bình quân</b></td>${hist.map((h) => `<td><b>${S(h.t)}</b></td>`).join("")}</tr></tbody></table></div></div>`;
     return `<div class="bctitle"><h2>Kết quả công việc tháng ${mLabel(m)}</h2><p>${m === curMonth ? "Tạm tính đến " + fmtD(today) : "Cả tháng"} · ${N(ps.filter((p) => p.id).length)} người · ${N(monTasks(m).length)} việc</p></div>${tiles}
       ${dashboard(m, ps)}
-      <div class="card"><div class="cardhead"><div><h2>Kết quả từng người</h2><p class="hint">Bấm tên để xem danh sách việc. Xếp loại: từ 90 điểm Xuất sắc, 75 Tốt, 60 Đạt, dưới 60 Cần cải thiện.</p></div></div>
-      <div class="tw"><table><thead><tr><th class="l">Người</th><th>Việc xong / tổng ${HAS_GOAL ? tip("Dòng Đạt mục tiêu: số việc có kết quả thực tế đạt mục tiêu / số việc đã đặt mục tiêu (không tính việc huỷ).") : ""}</th><th>Hoàn thành ${tip("Việc đã xong / việc đã đến hạn, có hệ số theo mức ưu tiên.")}</th><th>Đúng hạn ${tip("Việc xong không trễ hạn / việc đã đến hạn.")}</th><th>Quản lý đánh giá ${tip("Điểm chất lượng quản lý chấm (1–5) cho việc đã xong, quy ra %. Chưa chấm việc nào thì điểm KPI chỉ tính các phần còn lại. Dòng nhỏ bên dưới là điểm nhân sự tự đánh giá để đối chiếu.")}</th><th>Điểm KPI ${tip(kpiFormula() + ", thang 100.")}</th></tr></thead><tbody>${rows}</tbody></table></div></div>
-      ${lateCard}${histCard}${trendCard(m)}
-      <details class="card kgcard"><summary><h2>Cách tính điểm KPI</h2><span class="muted">Bấm để xem công thức và ví dụ</span></summary>${kpiGuide()}</details>`;
+      <div class="card"><div class="cardhead"><div><h2>Kết quả từng người</h2><p class="hint">Bấm tên để xem danh sách việc. Hệ số KPI theo bảng: từ 100% → 1,2 · 90% → 1,0 · 80% → 0,9 · 70% → 0,7 · 50% → 0,5 · dưới 50% → 0.</p></div></div>
+      <div class="tw"><table><thead><tr><th class="l">Người</th><th>Việc xong / tổng ${HAS_GOAL ? tip("Dòng Đạt mục tiêu: số việc có kết quả thực tế đạt mục tiêu / số việc đã đặt mục tiêu (không tính việc huỷ).") : ""}</th><th>Thời hạn TB ${tip("Điểm thời hạn (T) trung bình của các việc được chấm, có trọng số ưu tiên, thang 0–110: trước hạn 110, đúng hạn 100, trễ 1 ngày 80, trễ 2–3 ngày 60, trễ trên 3 ngày 30, không hoàn thành 0.")}</th><th>Chất lượng TB ${tip("Điểm chất lượng (Q) quản lý chấm, trung bình có trọng số, thang 0–110: Xuất sắc 110, Đạt 100, Khá 80, Trung bình 60, Không đạt 0. Dòng nhỏ là điểm tự đánh giá để đối chiếu.")}</th><th>KPI % ${tip(kpiFormula() + ". Chỉ tính việc đã chấm đủ thời hạn và chất lượng (việc chưa xong khi hết tháng tính 0).")}</th><th>Hệ số KPI ${tip("Tra theo KPI %: từ 100% → 1,2; 90% đến dưới 100% → 1,0; 80% → 0,9; 70% → 0,7; 50% → 0,5; dưới 50% → 0. Tháng có dưới " + MIN_SCORED + " việc được chấm thì tạm tính 1,0. Lương KPI thực nhận = Lương KPI × Hệ số KPI.")}</th></tr></thead><tbody>${rows}</tbody></table></div></div>
+      ${lateCard}${histCard}${trendCard(m)}`;
   }
 
   // ---------- biểu đồ (dashboard) ----------
@@ -264,7 +301,7 @@
     const empty = Shell.empty("inbox", "Chưa có ai được giao việc", "", "");
     const card1 = `<div class="card cfx"><h2>Tiến độ hoàn thành công việc ${tip("Tỷ trọng số việc theo trạng thái của cả nhóm trong tháng (không tính việc huỷ). Quá hạn: chưa xong mà đã qua hạn.")}</h2>${T.n ? '<div class="k3d" id="kDonut"></div>' : Shell.empty("inbox", "Tháng này chưa có việc", "", "")}</div>`;
     const card2 = `<div class="card cfx"><h2>Tỷ lệ hoàn thành theo nhân sự ${tip("Việc đã xong / việc đã đến hạn của từng người, có hệ số theo mức ưu tiên. Bấm vào cột để xem danh sách việc của người đó.")}</h2>${named.length ? '<div class="k3d" id="kCols"></div>' : empty}</div>`;
-    const card3 = `<div class="card cfx"><h2>Điểm KPI từng người ${tip("Điểm KPI thang 100, xếp từ cao xuống thấp. Vạch đứt là các mốc xếp loại 60 (Đạt), 75 (Tốt), 90 (Xuất sắc). Cột xanh: từ 60 điểm; cột đỏ: dưới 60 điểm (Cần cải thiện). Bấm vào cột để xem việc của người đó.")}</h2>${named.length ? '<div class="k3d" id="kKpi"></div>' : empty}</div>`;
+    const card3 = `<div class="card cfx"><h2>KPI % từng người ${tip("KPI % của từng người, xếp từ cao xuống thấp. Vạch đứt là các mốc hệ số: 70% (0,7), 90% (1,0), 100% (1,2). Cột xanh: từ 70%; cột đỏ: dưới 70% (hệ số 0,5 hoặc 0). Bấm vào cột để xem việc của người đó.")}</h2>${named.length ? '<div class="k3d" id="kKpi"></div>' : empty}</div>`;
     return `<div class="grid2 even kdash">${card1}${card2}</div>${card3}`;
   }
   function drawDash() {
@@ -276,18 +313,18 @@
     if (c) c.innerHTML = Chart3D.columns({ W: c.clientWidth, max: 1, ticks: [0, .25, .5, .75, 1], tick: (v) => Math.round(v * 100) + "%", aria: "Tỷ lệ hoàn thành theo nhân sự",
       items: named.map((p) => { const x = cnt[p.id] || {}; return { name: p.name, v: p.r.done, lab: P(p.r.done), c: "in", attrs: `data-who="${esc(p.id)}"`, tip: `${p.name}: hoàn thành ${P(p.r.done)} · ${N(x.done || 0)} / ${N(x.n || 0)} việc xong${x.late ? ` · ${N(x.late)} quá hạn` : ""}` }; }) });
     const k = $("#kKpi");
-    if (k) k.innerHTML = Chart3D.columns({ W: k.clientWidth, max: 1, ticks: [0, .2, .4, .6, .8, 1], tick: (v) => String(Math.round(v * 100)), refs: [{ v: .6, l: "Đạt" }, { v: .75, l: "Tốt" }, { v: .9, l: "Xuất sắc" }], aria: "Điểm KPI từng người",
-      items: named.slice().sort((a, b) => (b.r.kpi ?? -1) - (a.r.kpi ?? -1)).map((p) => { const v = p.r.kpi, g = GRADE(v); return { name: p.name, v, lab: S(v), c: v != null && v < .6 ? "bad" : "out", attrs: `data-who="${esc(p.id)}"`, tip: `${p.name}: ${v == null ? "chưa có số" : S(v) + " điểm, " + g[0]}` }; }) });
+    if (k) k.innerHTML = Chart3D.columns({ W: k.clientWidth, max: 1.1, ticks: [0, .25, .5, .75, 1], tick: (v) => Math.round(v * 100) + "%", refs: [{ v: .7, l: "HS 0,7" }, { v: .9, l: "HS 1,0" }, { v: 1, l: "HS 1,2" }], aria: "KPI % từng người",
+      items: named.slice().sort((a, b) => (b.r.kpi ?? -1) - (a.r.kpi ?? -1)).map((p) => { const v = p.r.kpi, g = GRADE(v); return { name: p.name, v, lab: S(v), c: v != null && v < .7 ? "bad" : "out", attrs: `data-who="${esc(p.id)}"`, tip: `${p.name}: ${v == null ? "chưa có việc được chấm" : "KPI " + S(v) + ", hệ số " + fmtC(p.r.coef) + (p.r.tmp ? " (tạm tính, dưới " + MIN_SCORED + " việc được chấm)" : "")}` }; }) });
   }
 
   // 3) Xu hướng qua các tháng: vẽ sau khi trang hiện (đo đúng độ rộng khung) để chữ và nét giữ kích thước thật.
-  const TL = [["kpi", "Điểm KPI bình quân", "var(--accent)"], ["done", "Tỷ lệ hoàn thành", "var(--info)"], ["time", "Tỷ lệ đúng hạn", "var(--warn)"]];
+  const TL = [["kpi", "KPI % bình quân", "var(--accent)"], ["done", "Tỷ lệ hoàn thành", "var(--info)"], ["time", "Tỷ lệ đúng hạn", "var(--warn)"]];
   let TREND = null;
   function trendCard(m) {
     const ms = months().filter((x) => x <= m).slice(-12);
     if (ms.length < 2) { TREND = null; return ""; }
     TREND = { ms, ser: ms.map((x) => teamOf(x)) };
-    return `<div class="card ktrend"><div class="cardhead"><div><h2>Xu hướng qua các tháng ${tip("Điểm KPI bình quân, tỷ lệ hoàn thành và tỷ lệ đúng hạn của cả nhóm theo tháng (tối đa 12 tháng). Rê chuột hoặc chạm vào một tháng để xem số. Tháng đang diễn ra là số tạm tính.")}</h2></div>
+    return `<div class="card ktrend"><div class="cardhead"><div><h2>Xu hướng qua các tháng ${tip("KPI % bình quân, tỷ lệ hoàn thành và tỷ lệ đúng hạn của cả nhóm theo tháng (tối đa 12 tháng). Rê chuột hoặc chạm vào một tháng để xem số. Tháng đang diễn ra là số tạm tính.")}</h2></div>
       <div class="klegend" style="margin:0">${TL.map(([k, l, c]) => `<span><i style="background:${c};height:${k === "kpi" ? 4 : 3}px;width:16px;border-radius:2px"></i>${l}</span>`).join("")}</div></div>
       <div class="ktw" id="kTrend"></div><div class="kttip" id="kTTip" role="status" hidden></div></div>`;
   }
@@ -296,12 +333,12 @@
     const { ms, ser } = TREND, W = Math.max(280, box.clientWidth), H = W < 520 ? 220 : 280, n = ms.length;
     const L = 40, R = W < 520 ? 44 : 64, T = 18, B = 30, iw = W - L - R, ih = H - T - B, pad = n <= 3 ? Math.min(60, iw / 6) : 14;
     const vals = ser.flatMap((r) => TL.map(([k]) => r[k])).filter((v) => v != null);
-    let lo = Math.min(...vals, .75), step = .25;
-    for (const st of [.05, .1, .2, .25]) { const l2 = Math.floor((lo - .02) / st) * st; if ((1 - l2) / st <= 5) { step = st; lo = Math.max(0, l2); break; } }
-    const x = (i) => L + pad + (n === 1 ? (iw - 2 * pad) / 2 : i * (iw - 2 * pad) / (n - 1)), y = (v) => T + ih - (v - lo) / (1 - lo) * ih;
+    let lo = Math.min(...vals, .75), step = .25; const HI = Math.max(...vals) > 1 ? 1.1 : 1;   // KPI % có thể tới 110%
+    for (const st of [.05, .1, .2, .25]) { const l2 = Math.floor((lo - .02) / st) * st; if ((HI - l2) / st <= 6) { step = st; lo = Math.max(0, l2); break; } }
+    const x = (i) => L + pad + (n === 1 ? (iw - 2 * pad) / 2 : i * (iw - 2 * pad) / (n - 1)), y = (v) => T + ih - (v - lo) / (HI - lo) * ih;
     let g = "";
-    for (let v = lo; v <= 1.0001; v += step) g += `<line x1="${L}" x2="${W - R}" y1="${y(v).toFixed(1)}" y2="${y(v).toFixed(1)}" stroke="var(--line)" ${v > lo + 1e-6 ? 'stroke-dasharray="2 4"' : ""}/><text x="${L - 8}" y="${(y(v) + 4).toFixed(1)}" text-anchor="end" class="kax">${Math.round(v * 100)}</text>`;
-    if (lo < .75) g += `<text x="${W - R + 6}" y="${(y(.75) + 4).toFixed(1)}" class="kax">Tốt</text><line x1="${L}" x2="${W - R}" y1="${y(.75).toFixed(1)}" y2="${y(.75).toFixed(1)}" stroke="var(--line-2)" stroke-dasharray="6 4"/>`;
+    for (let v = lo; v <= HI + 1e-4; v += step) g += `<line x1="${L}" x2="${W - R}" y1="${y(v).toFixed(1)}" y2="${y(v).toFixed(1)}" stroke="var(--line)" ${v > lo + 1e-6 ? 'stroke-dasharray="2 4"' : ""}/><text x="${L - 8}" y="${(y(v) + 4).toFixed(1)}" text-anchor="end" class="kax">${Math.round(v * 100)}</text>`;
+    if (lo < .9) g += `<text x="${W - R + 6}" y="${(y(.9) + 4).toFixed(1)}" class="kax">HS 1,0</text><line x1="${L}" x2="${W - R}" y1="${y(.9).toFixed(1)}" y2="${y(.9).toFixed(1)}" stroke="var(--line-2)" stroke-dasharray="6 4"/>`;
     const every = Math.ceil(n / Math.max(2, Math.floor(iw / 70)));
     ms.forEach((mm, i) => { if (i % every === 0 || i === n - 1) g += `<text x="${x(i).toFixed(1)}" y="${H - 8}" text-anchor="middle" class="kax">${"T" + +mm.slice(5, 7) + "/" + mm.slice(2, 4)}${mm === curMonth ? "*" : ""}</text>`; });
     const ends = [];
@@ -318,7 +355,7 @@
     const cw = n === 1 ? iw : (iw - 2 * pad) / (n - 1);
     g += `<line id="kTG" x1="0" x2="0" y1="${T}" y2="${T + ih}" stroke="var(--muted)" stroke-width="1" visibility="hidden"/>`;
     g += ms.map((mm, i) => { const r = ser[i]; return `<rect class="kthit" data-i="${i}" x="${(x(i) - cw / 2).toFixed(1)}" y="${T}" width="${cw.toFixed(1)}" height="${ih}" fill="transparent" tabindex="0" aria-label="Tháng ${mLabel(mm)}: điểm KPI ${S(r.kpi)}, hoàn thành ${P(r.done)}, đúng hạn ${P(r.time)}"/>`; }).join("");
-    box.innerHTML = `<svg width="${W}" height="${H}" viewBox="0 0 ${W} ${H}" role="img" aria-label="Xu hướng điểm KPI, tỷ lệ hoàn thành và đúng hạn qua ${n} tháng">${g}</svg>`;
+    box.innerHTML = `<svg width="${W}" height="${H}" viewBox="0 0 ${W} ${H}" role="img" aria-label="Xu hướng KPI %, tỷ lệ hoàn thành và đúng hạn qua ${n} tháng">${g}</svg>`;
     const tipEl = $("#kTTip"), gl = box.querySelector("#kTG");
     const show = (i) => { const r = ser[i], mm = ms[i], px = x(i);
       gl.setAttribute("x1", px); gl.setAttribute("x2", px); gl.setAttribute("visibility", "visible");
@@ -335,6 +372,13 @@
     return monTasks(MON).filter((t) => (!FL.who || (FL.who === "none" ? !t.person_id : t.person_id === FL.who))
       && (!FL.st || (FL.st === "late" ? isLate(t) : FL.st === "open" ? t.status !== "done" && t.status !== "cancel" : t.status === FL.st))
       && (!q || [t.title, t.target, t.goal_metric, t.note, t.result, t.section, ...(t.weeks || [])].join(" ").toLowerCase().includes(q)));
+  }
+  // Việc ưu tiên Cao nên ≤ 30% số việc của mỗi người trong tháng (chỉ nhắc quản lý).
+  function hiWarn(all) {
+    if (!IS_MGR) return "";
+    const over = [...new Set(all.map((t) => t.person_id).filter(Boolean))].map((id) => { const l = all.filter((t) => t.person_id === id && t.status !== "cancel"); const h = l.filter((t) => t.priority === "Cao").length; return [id, h, l.length]; })
+      .filter(([, h, n]) => n >= MIN_SCORED && h / n > .3);
+    return over.length ? `<div class="msg warn" style="margin:0 0 10px">Việc ưu tiên Cao nên không quá 30% số việc trong tháng: ${over.map(([id, h, n]) => `${esc(pName(id))} ${N(h)}/${N(n)} việc (${P(h / n)})`).join(" · ")}. Cân nhắc hạ bớt mức ưu tiên.</div>` : "";
   }
   const lastOut = (t) => { const w = (t.weeks || []).map((x, i) => [i, x]).filter(([, x]) => x && x.trim()); return t.result ? ["Kết quả tháng", t.result] : w.length ? [`Tuần ${w[w.length - 1][0] + 1}`, w[w.length - 1][1]] : null; };
   function vPlan() {
@@ -381,17 +425,24 @@
     const head = HAS_GOAL ? `<th class="l">Mục tiêu ${tip("Điều cần đạt của việc, ghi bằng con số (VD Tỷ lệ hoàn ≤ 30%) hoặc bằng chữ (VD Nộp tờ khai thuế trước ngày 20). Người phụ trách hoặc quản lý đặt khi lên kế hoạch; việc từ tháng này trở đi bắt buộc phải có.")}</th><th class="l">Kết quả ${tip("Mục tiêu con số: điền số thực tế ngay trong ô (gõ 30 hoặc 30,5), trang tự so: Tối thiểu (≥) đạt khi từ mục tiêu trở lên; Tối đa (≤), VD tỷ lệ hoàn, đạt khi không vượt mục tiêu. Mục tiêu bằng chữ: chọn Đạt / Chưa đạt.")}</th>`
       : `<th class="l">Kết quả gần nhất</th>`;
     return bar + `<div class="card"><p class="hint keep" style="margin-bottom:10px">${N(list.length)} việc${list.length < all.length ? ` (lọc từ ${N(all.length)})` : ""} · bấm tên việc để xem chi tiết${IS_MGR ? ", sửa và chấm điểm" : canEdit(list.find(canEdit)) ? " và ghi kết quả, tự đánh giá việc của bạn" : ""}.</p>
-      ${lockMsg(MON)}${miss ? `<div class="msg warn" style="margin:0 0 10px">${N(miss)} việc chưa có mục tiêu. Bấm <b>Đặt mục tiêu</b> ở từng việc, ghi bằng con số (VD "Tỷ lệ hoàn ≤ 30%") hoặc bằng chữ (VD "Nộp tờ khai thuế trước ngày 20").</div>` : ""}
-      <div class="tw"><table class="ktab"><thead><tr><th class="l">Việc · người phụ trách</th><th>Trạng thái · hạn</th>${head}${HAS_SELF ? `<th>Tự đánh giá ${tip("Người phụ trách tự chấm việc của mình, thang 1–5: 1 Kém, 2 Chưa đạt, 3 Đạt, 4 Tốt, 5 Xuất sắc. Chọn ngay trong ô.")}</th>` : ""}<th>Quản lý đánh giá ${tip("Quản lý chấm chất lượng, thang 1–5. Điểm này vào phần Quản lý đánh giá của điểm KPI.")}</th><th><span class="sr-only">Thao tác</span></th></tr></thead><tbody>
+      ${lockMsg(MON)}${hiWarn(all)}${miss ? `<div class="msg warn" style="margin:0 0 10px">${N(miss)} việc chưa có mục tiêu. Bấm <b>Đặt mục tiêu</b> ở từng việc, ghi bằng con số (VD "Tỷ lệ hoàn ≤ 30%") hoặc bằng chữ (VD "Nộp tờ khai thuế trước ngày 20").</div>` : ""}
+      <div class="tw"><table class="ktab"><thead><tr><th class="l">Việc · người phụ trách</th><th>Trạng thái · hạn</th>${head}${HAS_SELF ? `<th>Tự đánh giá ${tip("Người phụ trách tự chấm chất lượng việc của mình theo 5 mức: Xuất sắc 110, Đạt 100, Khá 80, Trung bình 60, Không đạt 0. Chỉ để so với điểm quản lý, không vào KPI.")}</th>` : ""}<th>Chất lượng · điểm việc ${tip("Quản lý trực tiếp chấm chất lượng ngay khi nghiệm thu việc: Xuất sắc 110, Đạt 100, Khá 80, Trung bình 60, Không đạt 0. Điểm việc S = 40% Thời hạn + 60% Chất lượng; Không đạt thì S = 0. Việc thiếu hạn, mức ưu tiên hoặc tiêu chí Đạt không tính KPI. Xem tab Cơ chế KPI & lương.")}</th><th><span class="sr-only">Thao tác</span></th></tr></thead><tbody>
       ${secs.map((g) => `<tr class="grp"><td class="l" colspan="${nCol}"><b>${esc(g.s)}</b> <span class="kgn">· ${N(g.items.length)} việc</span></td></tr>${g.items.map(row).join("")}`).join("")}</tbody></table></div></div>`;
   }
 
   // Ô điểm 1–5: chọn ngay trong bảng nếu có quyền, không thì hiện chữ.
-  const QSHORT = { 1: "Kém", 2: "Chưa đạt", 3: "Đạt", 4: "Tốt", 5: "Xuất sắc" };
+  // Ô chất lượng: chọn ngay trong bảng nếu có quyền, không thì hiện chữ. Ô của quản lý kèm điểm việc S.
   function scoreCell(t, col, edit) {
-    const v = t[col], lbl = col === "quality" ? "Quản lý đánh giá" : "Tự đánh giá";
-    if (!edit) return v ? `<b>${v}</b>/5 <span class="muted">${QSHORT[v]}</span>` : '<span class="muted">–</span>';
-    return `<select class="ksc" data-score="${col}" data-id="${t.id}" aria-label="${lbl}: ${esc(t.title)}"><option value="">–</option>${[1, 2, 3, 4, 5].map((k) => `<option value="${k}" ${k === v ? "selected" : ""}>${k} · ${QSHORT[k]}</option>`).join("")}</select>`;
+    const v = t[col], lbl = col === "quality" ? "Quản lý chấm chất lượng" : "Tự đánh giá chất lượng";
+    let extra = "";
+    if (col === "quality") {
+      const mi = t.status === "cancel" ? [] : missInfo(t), sc = taskS(t), T = tScore(t);
+      extra = mi.length ? `<div class="sub2"><span class="pill p-warn">! Không tính KPI</span> <span class="muted">thiếu ${mi.join(", ")}</span></div>`
+        : sc != null ? `<div class="sub2 muted">${t.status === "done" ? `Thời hạn ${T} · ` : ""}Điểm việc S <b>${N(Math.round(sc))}</b></div>`
+        : t.status === "done" && !t.quality ? '<div class="sub2 muted">Thời hạn ' + T + " · chờ chấm chất lượng</div>" : "";
+    }
+    if (!edit) return (v ? `<b>${QLV[v][0]}</b> <span class="muted">(${QLV[v][1]})</span>` : '<span class="muted">–</span>') + extra;
+    return `<select class="ksc" data-score="${col}" data-id="${t.id}" aria-label="${lbl}: ${esc(t.title)}"><option value="">–</option>${[5, 4, 3, 2, 1].map((k) => `<option value="${k}" ${k === v ? "selected" : ""}>${QLV[k][0]} (${QLV[k][1]})</option>`).join("")}</select>` + extra;
   }
 
   // ---------- form việc ----------
@@ -406,7 +457,7 @@
         <label>Phần hành<input type="text" id="kdSec" list="dlSec" value="${esc(v.section)}" placeholder="VD: KẾ TOÁN"></label>
         <label>Người phụ trách<select id="kdWho"><option value="">Chưa giao</option>${PEOPLE.filter((p) => p.active || p.id === v.person_id).map((p) => `<option value="${p.id}" ${p.id === v.person_id ? "selected" : ""}>${esc(p.name)}</option>`).join("")}</select></label>
         <label>Tần suất<select id="kdFreq">${[...new Set([...FREQ, v.freq])].map((f) => `<option ${f === v.freq ? "selected" : ""}>${esc(f)}</option>`).join("")}</select></label>
-        <label>Mức ưu tiên<select id="kdPrio">${PRIO.map((f) => `<option ${f === v.priority ? "selected" : ""}>${f}</option>`).join("")}</select></label>
+        <label><span>Mức ưu tiên ${tip("Trọng số W khi tính KPI: Cao 3 (khẩn cấp: thuế, hoá đơn, báo cáo Ban giám đốc), Trung bình 2, Thấp 1. Việc Cao nên không quá 30% số việc trong tháng. Việc phát sinh do cấp trên giao: tự động Cao.")}</span><select id="kdPrio">${PRIO.map((f) => `<option ${f === v.priority ? "selected" : ""}>${f}</option>`).join("")}</select></label>
         <label>Hạn hoàn thành<input type="date" id="kdDl" value="${v.deadline || ""}"></label>
         ${area("kdTarget", "Kết quả cần đạt", v.target, 2).replace("<label>", '<label style="grid-column:1/-1">')}</div>`
       : `<div class="kros">${txt("Phần hành", v.section)}${txt("Người phụ trách", pName(v.person_id))}${txt("Tần suất · ưu tiên", v.freq + " · " + v.priority)}${txt("Hạn", fmtD(v.deadline))}${txt("Kết quả cần đạt", v.target)}${HAS_GOAL && ro ? txt("Mục tiêu", goalText(v)) : ""}</div>`;
@@ -429,8 +480,8 @@
         <label>Ngày hoàn thành<input type="date" id="kdDone" value="${v.done_day || ""}"></label>
         ${HAS_MET ? `<label id="kdMetL" ${gNum ? "hidden" : ""}><span>Đạt mục tiêu? ${tip("Với mục tiêu ghi bằng chữ: người phụ trách hoặc quản lý chọn Đạt / Chưa đạt khi xong việc. Ghi chi tiết ở Kết quả tháng.")}</span><select id="kdMet"><option value="">Chưa đánh giá</option><option value="1" ${v.goal_met === true ? "selected" : ""}>✓ Đạt</option><option value="0" ${v.goal_met === false ? "selected" : ""}>✗ Chưa đạt</option></select></label>` : ""}
         ${HAS_GOAL ? `<label id="kdActL" ${gNum ? "" : "hidden"}><span>Kết quả thực tế ${tip("Con số đạt được, cùng đơn vị với mục tiêu. VD mục tiêu Tỷ lệ hoàn ≤ 30% thì điền 28 nếu tỷ lệ hoàn thực tế là 28%.")}</span><input type="text" inputmode="decimal" id="kdAct" value="${esc(numOut(v.actual))}" placeholder="Điền số" autocomplete="off"></label>` : ""}
-        ${HAS_SELF ? `<label><span>Tự đánh giá ${tip("Người phụ trách tự chấm: 1 Kém, 2 Chưa đạt, 3 Đạt yêu cầu, 4 Tốt, 5 Xuất sắc.")}</span><select id="kdSQ"><option value="">Chưa chấm</option>${Object.entries(QUAL).map(([k, l]) => `<option value="${k}" ${+k === v.self_quality ? "selected" : ""}>${l}</option>`).join("")}</select></label>` : ""}
-        ${mgr ? `<label><span>Quản lý đánh giá ${tip("Quản lý chấm khi việc đã xong: 1 Kém, 2 Chưa đạt, 3 Đạt yêu cầu, 4 Tốt, 5 Xuất sắc. Dùng cho phần Quản lý đánh giá của điểm KPI.")}</span><select id="kdQ"><option value="">Chưa chấm</option>${Object.entries(QUAL).map(([k, l]) => `<option value="${k}" ${+k === v.quality ? "selected" : ""}>${l}</option>`).join("")}</select></label>` : ""}
+        ${HAS_SELF ? `<label><span>Tự đánh giá ${tip("Người phụ trách tự chấm chất lượng theo 5 mức như quản lý. Chỉ để so sánh, không vào KPI.")}</span><select id="kdSQ"><option value="">Chưa chấm</option>${Object.entries(QUAL).map(([k, l]) => `<option value="${k}" ${+k === v.self_quality ? "selected" : ""}>${l}</option>`).join("")}</select></label>` : ""}
+        ${mgr ? `<label><span>Chất lượng (quản lý chấm) ${tip("Quản lý trực tiếp chấm ngay khi nghiệm thu: Xuất sắc 110 (không phải sửa, vượt yêu cầu) · Đạt 100 (sửa nhỏ ≤ 1 lần) · Khá 80 (sửa 2 lần) · Trung bình 60 (sửa nhiều lần, chưa ảnh hưởng ra ngoài) · Không đạt 0 (làm lại, gây sai sót cho khách hàng / cơ quan thuế; điểm việc = 0).")}</span><select id="kdQ"><option value="">Chưa chấm</option>${Object.entries(QUAL).map(([k, l]) => `<option value="${k}" ${+k === v.quality ? "selected" : ""}>${l}</option>`).join("")}</select></label>` : ""}
         </div><div class="kweeks">${weeks}</div><div class="form">${area("kdRes", "Kết quả tháng", v.result, 2)}${area("kdNote", "Ghi chú", v.note, 2)}</div>`;
     d.innerHTML = `<form method="dialog" novalidate>
       <div class="pwhead"><span class="pwico" aria-hidden="true">${Shell.icon("task")}</span><div><h2 id="kdT">${t ? (ro ? "Chi tiết việc" : mgr ? "Sửa việc" : "Báo cáo việc") : "Thêm việc"} · tháng ${mLabel(v.month)}</h2>
@@ -462,6 +513,8 @@
     d.addEventListener("cancel", (e) => { e.preventDefault(); close(); });
     d.querySelectorAll("[data-kclose]").forEach((b) => b.onclick = close);
     const st = d.querySelector("#kdSt"), dn = d.querySelector("#kdDone");
+    const fq = d.querySelector("#kdFreq"), pr = d.querySelector("#kdPrio");
+    if (fq && pr) fq.onchange = () => { if (fq.value === "Phát sinh" && pr.value !== "Cao") { pr.value = "Cao"; Shell.toast("Việc phát sinh do cấp trên giao được tính ưu tiên Cao."); } };
     if (st) st.onchange = () => { if (st.value === "done" && !dn.value) dn.value = today < mEnd(v.month) ? today : mEnd(v.month); };
     const del = d.querySelector("#kdDel");
     if (del) del.onclick = async () => {
@@ -614,45 +667,97 @@
   function exportXlsx() {
     if (!window.XLSX) return Shell.toast("Đang tải bộ ghi Excel, thử lại sau vài giây.", { err: true });
     const m = MON, list = monTasks(m), aoa = [[`KẾ HOẠCH & BÁO CÁO CÔNG VIỆC THÁNG ${mLabel(m)}`], [],
-      ["STT", "Việc", "Tần suất", "Ưu tiên", "Người phụ trách", "Hạn", "Kết quả cần đạt", "Ghi chú", "Kết quả tuần 1", "Kết quả tuần 2", "Kết quả tuần 3", "Kết quả tuần 4", "Kết quả tuần 5", "Kết quả tháng", "Ngày hoàn thành", "Trạng thái", "Mục tiêu", "Kết quả thực tế", "Đạt mục tiêu", "Tự đánh giá (1–5)", "Quản lý đánh giá (1–5)"]];
+      ["STT", "Việc", "Tần suất", "Ưu tiên", "Người phụ trách", "Hạn", "Kết quả cần đạt", "Ghi chú", "Kết quả tuần 1", "Kết quả tuần 2", "Kết quả tuần 3", "Kết quả tuần 4", "Kết quả tuần 5", "Kết quả tháng", "Ngày hoàn thành", "Trạng thái", "Mục tiêu", "Kết quả thực tế", "Đạt mục tiêu", "Tự đánh giá", "Chất lượng (quản lý chấm)", "Thời hạn T", "Điểm việc S"]];
     let sec = null, k = 0;
     for (const t of list) { if ((t.section || "") !== sec) { sec = t.section || ""; aoa.push(["", sec || "Việc khác"]); }
-      aoa.push([++k, t.title, t.freq, t.priority, pName(t.person_id), fmtD(t.deadline), t.target, t.note, ...[0, 1, 2, 3, 4].map((i) => (t.weeks || [])[i] || ""), t.result, t.done_day ? fmtD(t.done_day) : "", isLate(t) ? "Quá hạn" : STATUS[t.status][0], goalText(t), t.actual == null ? "" : +t.actual, goalMet(t) == null ? "" : goalMet(t) ? "Đạt" : "Chưa đạt", t.self_quality || "", t.quality || ""]); }
-    const ps = people(m), kp = [[`ĐIỂM KPI THÁNG ${mLabel(m)}${m === curMonth ? " (tạm tính đến " + fmtD(today) + ")" : ""}`], [`Điểm = ${kpiFormula()}; hệ số ưu tiên Cao ${CFG.p_high}, Trung bình ${CFG.p_mid}, Thấp ${CFG.p_low}`], [],
-      ["Người", "Số việc", "Đã xong", "Quá hạn", "Hoàn thành (%)", "Đúng hạn (%)", "Tự đánh giá (%)", "Quản lý đánh giá (%)", "Điểm KPI", "Xếp loại"],
-      ...ps.map((p) => { const r = p.r, f = (v) => v == null ? "" : Math.round(v * 1000) / 10; return [p.name, r.n, r.nd, r.over, f(r.done), f(r.time), f(r.self), f(r.qual), f(r.kpi), p.id && GRADE(r.kpi) ? GRADE(r.kpi)[0] : ""]; })];
+      aoa.push([++k, t.title, t.freq, t.priority, pName(t.person_id), fmtD(t.deadline), t.target, t.note, ...[0, 1, 2, 3, 4].map((i) => (t.weeks || [])[i] || ""), t.result, t.done_day ? fmtD(t.done_day) : "", isLate(t) ? "Quá hạn" : STATUS[t.status][0], goalText(t), t.actual == null ? "" : +t.actual, goalMet(t) == null ? "" : goalMet(t) ? "Đạt" : "Chưa đạt", t.self_quality ? QUAL[t.self_quality] : "", t.quality ? QUAL[t.quality] : "", t.status === "cancel" ? "" : tScore(t) ?? "", taskS(t) == null ? (t.status !== "cancel" && missInfo(t).length ? "Không tính: thiếu " + missInfo(t).join(", ") : "") : Math.round(taskS(t) * 10) / 10]); }
+    const ps = people(m), kp = [[`ĐIỂM KPI THÁNG ${mLabel(m)}${m === curMonth ? " (tạm tính đến " + fmtD(today) + ")" : ""}`], [`${kpiFormula()}; trọng số W: Cao ${CFG.p_high}, Trung bình ${CFG.p_mid}, Thấp ${CFG.p_low}. Dưới ${MIN_SCORED} việc được chấm thì hệ số tạm tính 1,0.`], [],
+      ["Người", "Số việc", "Đã xong", "Quá hạn", "Việc được chấm", "Thời hạn TB", "Chất lượng TB", "KPI (%)", "Hệ số KPI"],
+      ...ps.map((p) => { const r = p.r, f = (v) => v == null ? "" : Math.round(v * 10) / 10; return [p.name, r.n, r.nd, r.over, r.ns, f(r.tAvg), f(r.qAvg), r.kpi == null ? "" : Math.round(r.kpi * 1000) / 10, !p.id || r.coef == null ? "" : r.coef + (r.tmp ? " (tạm tính)" : "")]; })];
     const wb = XLSX.utils.book_new(), w1 = XLSX.utils.aoa_to_sheet(aoa), w2 = XLSX.utils.aoa_to_sheet(kp);
-    w1["!cols"] = [6, 46, 12, 11, 18, 11, 40, 30, 30, 30, 30, 30, 30, 34, 14, 13, 28, 12, 11, 12, 14].map((w) => ({ wch: w })); w2["!cols"] = [22, 9, 9, 9, 14, 13, 14, 16, 10, 14].map((w) => ({ wch: w }));
-    XLSX.utils.book_append_sheet(wb, w1, `Tháng ${m.slice(5, 7)}-${m.slice(0, 4)}`); XLSX.utils.book_append_sheet(wb, w2, "Điểm KPI");
+    w1["!cols"] = [6, 46, 12, 11, 18, 11, 40, 30, 30, 30, 30, 30, 30, 34, 14, 13, 28, 12, 11, 18, 22, 11, 12].map((w) => ({ wch: w })); w2["!cols"] = [22, 9, 9, 9, 14, 12, 13, 10, 16].map((w) => ({ wch: w }));
+    XLSX.utils.book_append_sheet(wb, w1, `Tháng ${m.slice(5, 7)}-${m.slice(0, 4)}`); XLSX.utils.book_append_sheet(wb, w2, "KPI");
     XLSX.writeFile(wb, `ke-hoach-cong-viec-${m.slice(0, 7)}.xlsx`);
   }
 
-  // Cách tính điểm KPI viết đầy đủ (lấy đúng trọng số, hệ số đang cài) — cho mọi người cùng hiểu điểm của mình.
+  // ---------- cơ chế KPI & lương (tab cho mọi người đọc) ----------
+  const hs = (x) => String(+x || 0).replace(".", ",");
+  const RTAB = (head, rows, hi, cls) => `<div class="tw"><table class="${cls || "krule"}"><thead><tr>${head.map((h, i) => `<th${i ? "" : ' class="l"'}>${h}</th>`).join("")}</tr></thead><tbody>${rows.map((r, j) => `<tr${hi === j ? ' class="on"' : ""}>${r.map((c, i) => `<td${i ? "" : ' class="l"'}>${c}</td>`).join("")}</tr>`).join("")}</tbody></table></div>`;
+  const EX = [["Lập hoá đơn cho khách", "Cao", "done0", 5], ["Đối chiếu công nợ", "Trung bình", "late1", 4], ["Lưu trữ chứng từ", "Thấp", "early", 3], ["Nộp tờ khai thuế", "Cao", "late3", 4]];
+  const EXT = { early: [110, "Trước hạn 1 ngày"], done0: [100, "Đúng hạn"], late1: [80, "Trễ 1 ngày"], late3: [60, "Trễ 2–3 ngày"] };
   function kpiGuide() {
-    const pc = (x) => `${N(+x || 0)}%`, hs = (x) => String(+x || 1).replace(".", ",");
-    const parts = [["Hoàn thành", CFG.w_done, .9], ["Đúng hạn", CFG.w_time, .8], ["Quản lý đánh giá", CFG.w_qual, .8], ...(HAS_SELF ? [["Tự đánh giá", CFG.w_self || 0, 1]] : [])];
-    const selfOn = HAS_SELF && +CFG.w_self > 0, on = parts.filter(([, w]) => +w > 0), sumW = on.reduce((a, [, w]) => a + +w, 0);
-    const ex = sumW ? on.reduce((a, [, w, v]) => a + +w * v, 0) / sumW : 0, g = GRADE(ex);
+    const wT = +CFG.w_time, wQ = +CFG.w_qual, sw = wT + wQ || 100, W = { Cao: +CFG.p_high, "Trung bình": +CFG.p_mid, "Thấp": +CFG.p_low };
+    const ex = EX.map(([n, pr, tk, q]) => { const T = EXT[tk][0], Q = QLV[q][1], Sc = (wT * T + wQ * Q) / sw; return { n, pr, w: W[pr], tl: EXT[tk][1], T, q, Q, Sc, ws: W[pr] * Sc }; });
+    const sW = ex.reduce((a, x) => a + x.w, 0), sWS = ex.reduce((a, x) => a + x.ws, 0), k = sWS / sW / 100, c = coefOf(k);
+    const r1 = (x) => (Math.round(x * 10) / 10).toLocaleString("vi-VN");
     return `<div class="kguide">
-      <h3 class="ksub">1. Việc nào được tính</h3>
-      <ul><li>Chỉ tính việc <b>đã đến hạn</b>: việc đã xong, hoặc việc có hạn đã qua (việc không ghi hạn thì hạn là ngày cuối tháng). Việc chưa đến hạn chưa tính.</li>
-        <li>Việc <b>huỷ</b> không tính.</li>
-        <li>Mỗi việc có <b>hệ số</b> theo mức ưu tiên: Cao × ${hs(CFG.p_high)}, Trung bình × ${hs(CFG.p_mid)}, Thấp × ${hs(CFG.p_low)}. Việc hệ số 2 được đếm bằng 2 việc thường.</li></ul>
-      <h3 class="ksub">2. Bốn phần điểm (mỗi phần từ 0% đến 100%)</h3>
-      <ul><li><b>Hoàn thành</b> = tổng hệ số việc đã xong ÷ tổng hệ số việc đã đến hạn.</li>
-        <li><b>Đúng hạn</b> = tổng hệ số việc xong trước hoặc đúng hạn ÷ tổng hệ số việc đã đến hạn. Việc quá hạn chưa xong kéo cả hai phần trên xuống.</li>
-        <li><b>Quản lý đánh giá</b> = điểm quản lý chấm (1–5) trung bình của các việc đã xong (theo hệ số) ÷ 5. VD trung bình 4 điểm = 80%.</li>
-        ${HAS_SELF ? `<li><b>Tự đánh giá</b> = điểm người phụ trách tự chấm (1–5) trung bình của các việc đã xong ÷ 5.${selfOn ? "" : " Hiện trọng số là 0%: chỉ để đối chiếu với điểm quản lý, không tính vào KPI."}</li>` : ""}</ul>
-      <h3 class="ksub">3. Điểm KPI (thang 100)</h3>
-      <p class="kformula">Điểm KPI = ${on.map(([l, w]) => `${pc(w)} × ${l}`).join(" + ") || "–"}</p>
-      <ul><li>Phần nào chưa có số (VD chưa việc nào được chấm điểm) thì bỏ phần đó và chia lại trọng số cho các phần còn lại.</li>
-        <li><b>Xếp loại</b>: từ 90 điểm Xuất sắc · từ 75 Tốt · từ 60 Đạt · dưới 60 Cần cải thiện.</li>
-        <li><b>Điểm KPI bình quân</b> của nhóm = trung bình cộng điểm KPI của những người có việc trong tháng.</li>
-        <li>Tháng đang diễn ra là điểm <b>tạm tính</b>, sẽ thay đổi khi cập nhật kết quả.${LOCK() ? ` Từ ngày ${LOCK()} tháng sau, kết quả tháng trước khoá lại, chỉ quản lý được sửa.` : ""}</li></ul>
-      <h3 class="ksub">Ví dụ</h3>
-      <p>Một người có 10 việc đã đến hạn (đều ưu tiên Trung bình): xong 9 việc, trong đó 8 việc đúng hạn; quản lý chấm trung bình 4/5${selfOn ? ", tự chấm trung bình 5/5" : ""}.<br>
-      → Hoàn thành 90% · Đúng hạn 80% · Quản lý đánh giá 80%${selfOn ? " · Tự đánh giá 100%" : ""}.<br>
-      → Điểm KPI = ${on.map(([, w, v]) => `${pc(w)} × ${N(v * 100)}`).join(" + ")} = <b>${S(ex)} điểm</b>${g ? ` (${g[0]})` : ""}.</p></div>`;
+      <h3 class="ksub">1. Cấu trúc lương</h3>
+      <p class="kformula">Tổng lương = Lương cố định + Lương KPI × Hệ số KPI</p>
+      <ul><li><b>Lương cố định</b> (khoảng 70% tổng lương): nhận đủ khi đủ ngày công.</li>
+        <li><b>Lương KPI</b> (khoảng 30% tổng lương): nhân với <b>hệ số KPI</b> của tháng, tính theo bảng ở mục 4.</li></ul>
+
+      <h3 class="ksub">2. Chấm điểm từng việc (thang 0–110)</h3>
+      <p>Mỗi việc chấm 2 tiêu chí. <b>Thời hạn (T)</b> chiếm ${N(wT)}%, trang tự tính từ ngày hoàn thành so với hạn:</p>
+      ${RTAB(["Thời hạn", "Điểm T"], TLV.map(([l, v]) => [l, N(v)]))}
+      <p class="muted">Nếu quản lý đồng ý gia hạn <b>trước</b> hạn cũ thì tính theo hạn mới (quản lý sửa hạn của việc).</p>
+      <p><b>Chất lượng (Q)</b> chiếm ${N(wQ)}%, quản lý trực tiếp chấm khi nghiệm thu việc:</p>
+      ${RTAB(["Mức", "Điểm Q", "Khi nào"], [5, 4, 3, 2, 1].map((i) => [QLV[i][0], N(QLV[i][1]), QLV[i][2]]))}
+      <p class="kformula">Điểm việc S = ${N(wT)}% × T + ${N(wQ)}% × Q</p>
+      <ul><li><b>Luật chặn:</b> chất lượng <b>Không đạt</b> thì S = 0, dù làm đúng hạn.</li>
+        <li>Hết tháng mà việc chưa xong: T = 0 và S = 0 (Không hoàn thành).</li></ul>
+
+      <h3 class="ksub">3. Trọng số theo mức ưu tiên (W)</h3>
+      ${RTAB(["Mức ưu tiên", "Trọng số W", "Dùng cho"], [["Cao", hs(W.Cao), "Việc khẩn cấp: thuế, hoá đơn, báo cáo Ban giám đốc"], ["Trung bình", hs(W["Trung bình"]), "Việc thường xuyên quan trọng"], ["Thấp", hs(W["Thấp"]), "Việc hỗ trợ, lưu trữ"]])}
+      <ul><li>Việc ưu tiên Cao nên <b>không quá 30%</b> số việc trong tháng.</li>
+        <li>Việc phát sinh ngoài kế hoạch do cấp trên giao: tự động ưu tiên <b>Cao</b>.</li></ul>
+
+      <h3 class="ksub">4. KPI % và hệ số KPI</h3>
+      <p class="kformula">KPI % = Σ(W × S) ÷ Σ W</p>
+      ${RTAB(["KPI %", "Hệ số KPI"], COEF.map(([, h, l]) => [l, fmtC(h)]))}
+      <p class="muted">Làm mọi việc đúng hạn và chất lượng Đạt thì KPI = 100%, hệ số 1,2.</p>
+
+      <h3 class="ksub">5. Ví dụ</h3>
+      <p>Lương 10.000.000 đ = 7.000.000 đ cố định + 3.000.000 đ KPI. Trong tháng có 4 việc:</p>
+      ${RTAB(["Việc", "Ưu tiên (W)", "Thời hạn T", "Chất lượng Q", "Điểm việc S", "W × S"], ex.map((x) => [x.n, `${x.pr} (${hs(x.w)})`, `${N(x.T)} <span class="muted">${x.tl}</span>`, `${N(x.Q)} <span class="muted">${QLV[x.q][0]}</span>`, r1(x.Sc), r1(x.ws)]).concat([["<b>Tổng</b>", `<b>Σ W = ${hs(sW)}</b>`, "", "", "", `<b>${r1(sWS)}</b>`]]), null, "kex")}
+      <p>→ KPI % = ${r1(sWS)} ÷ ${hs(sW)} = <b>${S(k)}</b> → hệ số <b>${fmtC(c)}</b> → Lương KPI = 3.000.000 × ${fmtC(c)} = <b>${N(3e6 * c)} đ</b> → Tổng lương = <b>${N(7e6 + 3e6 * c)} đ</b>.</p>
+
+      <h3 class="ksub">6. Quy tắc vận hành</h3>
+      <ul><li>Mỗi việc phải có <b>hạn</b>, <b>mức ưu tiên</b> và <b>tiêu chí "Đạt"</b> (kết quả cần đạt hoặc mục tiêu). Thiếu một trong ba thì việc đó không tính vào KPI.</li>
+        <li>Quản lý trực tiếp chấm chất lượng <b>ngay khi nghiệm thu</b> từng việc, không dồn đến cuối tháng.</li>
+        <li>Tối thiểu <b>${MIN_SCORED} việc được chấm</b> mỗi tháng; ít hơn thì hệ số tạm tính 1,0.</li>
+        <li>Có khiếu nại về điểm thì báo trong vòng <b>3 ngày làm việc</b>.</li>
+        <li>Việc phát sinh do cấp trên giao: tự động ưu tiên Cao.</li>
+        <li>Áp dụng thử 2–3 tháng, sau đó điều chỉnh.${LOCK() ? ` Từ ngày ${LOCK()} tháng sau, kết quả tháng trước khoá lại, chỉ quản lý được sửa.` : ""}</li></ul></div>`;
+  }
+  function vRule() {
+    const ps = people(MON).filter((p) => p.id), me = myPerson();
+    const def = ps.find((p) => me && p.id === me.id) || ps[0];
+    const calcBox = `<div class="card"><h2>Tính thử lương tháng ${mLabel(MON)}</h2><p class="hint keep">Nhập lương cố định và lương KPI của một người, chọn người để lấy KPI % tháng này (hoặc tự nhập KPI %). Chỉ tính trên máy của cậu, không lưu.</p>
+      <div class="form kset">
+        <label>Lương cố định (đ)<input type="text" inputmode="numeric" id="rcF" value="7.000.000" autocomplete="off"></label>
+        <label>Lương KPI (đ)<input type="text" inputmode="numeric" id="rcK" value="3.000.000" autocomplete="off"></label>
+        <label>Lấy KPI % của<select id="rcP">${ps.map((p) => `<option value="${esc(p.id)}" ${def && p.id === def.id ? "selected" : ""}>${esc(p.name)}</option>`).join("")}<option value="">Tự nhập KPI %</option></select></label>
+        <label>KPI % <input type="text" inputmode="decimal" id="rcV" autocomplete="off" placeholder="VD 94"></label></div>
+      <div class="kcalc" id="rcOut" aria-live="polite"></div></div>`;
+    return `<div class="card"><div class="cardhead"><div><h2>Cơ chế tính lương KPI</h2><p class="hint keep">Áp dụng cho mọi người có việc trong Kế hoạch tháng. Số trong các bảng lấy đúng cách tính đang cài.</p></div></div>${kpiGuide()}</div>${calcBox}`;
+  }
+  // Tính thử lương: đọc ô nhập, hiện kết quả.
+  function ruleCalc(fromPerson) {
+    const o = $("#rcOut"); if (!o) return;
+    const pid = $("#rcP").value, p = pid ? people(MON).find((x) => x.id === pid) : null;
+    if (fromPerson) $("#rcV").value = p && p.r.kpi != null ? (Math.round(p.r.kpi * 1000) / 10).toLocaleString("vi-VN") : "";
+    $("#rcV").readOnly = !!p;
+    const F = numIn($("#rcF").value), K = numIn($("#rcK").value), kv = numIn($("#rcV").value);
+    const err = [F, K].some((x) => x == null || isNaN(x) || x < 0) ? "Lương cố định và lương KPI là số tiền, VD 7.000.000." : kv != null && (isNaN(kv) || kv < 0 || kv > 110) ? "KPI % là số từ 0 đến 110, VD 94." : "";
+    if (err) { o.innerHTML = `<div class="msg neg">${err}</div>`; return; }
+    if (p && p.r.kpi == null) { o.innerHTML = `<div class="msg muted">${esc(p.name)} chưa có việc nào được chấm trong tháng ${mLabel(MON)}: hệ số tạm tính 1,0 → Tổng lương = <b>${N(F + K)} đ</b>.</div>`; return; }
+    if (kv == null) { o.innerHTML = '<p class="muted">Nhập KPI % để xem kết quả.</p>'; return; }
+    const tmp = p && p.r.tmp, c = tmp ? 1 : coefOf(kv / 100), lk = K * c;
+    o.innerHTML = `<div class="kpis kpis4">
+      <div class="kpi"><div class="l">KPI %</div><div class="v">${S(kv / 100)}</div><div class="n">${p ? `${N(p.r.ns)} việc được chấm${MON === curMonth ? " · tạm tính" : ""}` : "tự nhập"}</div></div>
+      <div class="kpi"><div class="l">Hệ số KPI</div><div class="v">${fmtC(c)}</div><div class="n">${tmp ? `<span class="pill p-warn">Tạm tính: dưới ${MIN_SCORED} việc được chấm</span>` : COEF.find(([lo]) => kv / 100 >= lo - 1e-9)[2]}</div></div>
+      <div class="kpi"><div class="l">Lương KPI thực nhận</div><div class="v">${N(lk)}</div><div class="n">${N(K)} × ${fmtC(c)}</div></div>
+      <div class="kpi primary"><div class="l">Tổng lương</div><div class="v">${N(F + lk)}</div><div class="n">${N(F)} + ${N(lk)} (đ)</div></div></div>`;
   }
   // ---------- nhân sự & cách tính ----------
   function vSettings() {
@@ -664,24 +769,21 @@
       <td><input type="checkbox" data-pact="${p.id}" ${p.active ? "checked" : ""} aria-label="${esc(p.name)} đang làm việc"></td>
       <td>${N(cnt(p.id))}</td>
       <td class="actions">${cnt(p.id) ? "" : `<button type="button" class="lnk danger" data-pdel="${p.id}">Xoá</button>`}</td></tr>`).join("");
-    const sum = (+CFG.w_done || 0) + (+CFG.w_time || 0) + (+CFG.w_qual || 0) + (+CFG.w_self || 0), selfCfg = "w_self" in CFG;
     return `<div class="card"><div class="cardhead"><div><h2>Nhân sự</h2><p class="hint">Người được giao việc. Gắn tài khoản đăng nhập để người đó tự ghi kết quả việc của mình. <b>Quản lý</b> được tạo, sửa việc và chấm chất lượng.</p></div></div>
       ${mgrLinked ? "" : '<div class="msg muted">Chưa ai được đánh dấu quản lý (có gắn tài khoản), nên hiện mọi tài khoản Kế toán đều có quyền quản lý. Hãy gắn tài khoản của cậu và tích ô Quản lý.</div>'}
       ${PEOPLE.length ? `<div class="tw"><table><thead><tr><th class="l">Tên</th><th class="l">Tài khoản đăng nhập</th><th>Quản lý</th><th>Đang làm việc ${tip("Bỏ tích khi người này nghỉ: không giao được việc mới, vẫn giữ lịch sử và điểm các tháng trước.")}</th><th>Số việc</th><th><span class="sr-only">Thao tác</span></th></tr></thead><tbody>${rows}</tbody></table></div>` : Shell.empty("users", "Chưa có ai", "Thêm người ở ô dưới, hoặc tải file kế hoạch để tự thêm theo cột PIC.", "")}
       <div class="stkbar" style="margin-top:12px"><label class="sr-only" for="pNew">Tên người mới</label><input type="text" id="pNew" placeholder="Tên người mới (như cột PIC)" maxlength="80"><button type="button" class="btn ghost sm" id="pAdd">${Shell.icon("plus")} Thêm người</button></div></div>
-      <div class="card"><h2>Cách tính điểm KPI</h2>
-      ${kpiGuide()}
-      <h3 class="ksub">Đổi trọng số và hệ số</h3>
+      <div class="card"><h2>Cách tính KPI</h2>
+      <p class="kformula" style="margin:0 0 8px">Điểm việc S = ${N(CFG.w_time)}% × Thời hạn + ${N(CFG.w_qual)}% × Chất lượng · KPI % = Σ(W × S) ÷ Σ W</p>
+      <p class="hint keep">Cách tính đầy đủ, bảng hệ số lương và ví dụ ở tab <button type="button" class="lnk" data-tab="cc">Cơ chế KPI &amp; lương</button>. Đổi tỷ trọng hoặc trọng số ở đây thì KPI mọi tháng được tính lại.</p>
       <div class="form kset">
-        <label>Trọng số Hoàn thành (%)<input type="number" id="cfD" min="0" max="100" step="1" value="${CFG.w_done}"></label>
-        <label>Trọng số Đúng hạn (%)<input type="number" id="cfT" min="0" max="100" step="1" value="${CFG.w_time}"></label>
-        <label>Trọng số Quản lý đánh giá (%)<input type="number" id="cfQ" min="0" max="100" step="1" value="${CFG.w_qual}"></label>
-        ${selfCfg ? `<label>Trọng số Tự đánh giá (%)<input type="number" id="cfS" min="0" max="100" step="1" value="${+CFG.w_self || 0}"></label>` : ""}
-        <label>Hệ số việc ưu tiên Cao<input type="number" id="cfH" min="0.1" step="0.5" value="${CFG.p_high}"></label>
-        <label>Hệ số việc Trung bình<input type="number" id="cfM" min="0.1" step="0.5" value="${CFG.p_mid}"></label>
-        <label>Hệ số việc Thấp<input type="number" id="cfL" min="0.1" step="0.5" value="${CFG.p_low}"></label></div>
+        <label>Tỷ trọng Thời hạn (%)<input type="number" id="cfT" min="0" max="100" step="1" value="${CFG.w_time}"></label>
+        <label>Tỷ trọng Chất lượng (%)<input type="number" id="cfQ" min="0" max="100" step="1" value="${CFG.w_qual}"></label>
+        <label>Trọng số W việc Cao<input type="number" id="cfH" min="0.1" step="0.5" value="${CFG.p_high}"></label>
+        <label>Trọng số W việc Trung bình<input type="number" id="cfM" min="0.1" step="0.5" value="${CFG.p_mid}"></label>
+        <label>Trọng số W việc Thấp<input type="number" id="cfL" min="0.1" step="0.5" value="${CFG.p_low}"></label></div>
       <div class="msg" id="cfMsg" role="status"></div>
-      <div class="kact"><span class="muted">Tổng trọng số hiện tại: ${N(sum)}%</span><span class="grow"></span><button type="button" class="btn" id="cfSave">Lưu cách tính</button></div></div>
+      <div class="kact"><span class="muted">Thời hạn + Chất lượng phải bằng 100%.</span><span class="grow"></span><button type="button" class="btn" id="cfSave">Lưu cách tính</button></div></div>
       <div class="card"><h2>Khoá cập nhật kết quả ${tip("Đến ngày này của tháng sau (tính theo giờ Việt Nam), kế hoạch tháng trước tự khoá: nhân sự không sửa được kết quả, trạng thái, mục tiêu hay tự đánh giá nữa. Chỉ quản lý vẫn cập nhật được. Đặt 0 nếu không muốn khoá.")}</h2>
       ${"lock_day" in CFG ? `<div class="form kset"><label>Khoá vào ngày (của tháng sau)<input type="number" id="cfLock" min="0" max="28" step="1" value="${LOCK()}"></label></div>
         <p class="muted" style="margin:6px 0 0">${LOCK() ? `VD: việc tháng ${mLabel(curMonth)} khoá với nhân sự từ ngày ${fmtD(lockFrom(curMonth))}.` : "Đang tắt: nhân sự sửa được kết quả mọi tháng."}</p>
@@ -731,19 +833,20 @@
       CFG.lock_day = n; Shell.toast(n ? `Đã lưu: kế hoạch mỗi tháng khoá với nhân sự từ ngày ${n} tháng sau.` : "Đã tắt khoá: nhân sự sửa được kết quả mọi tháng."); return paint();
     }
     if (b.id === "cfSave") {
-      const g = (s) => +$(s).value, row = { w_done: g("#cfD"), w_time: g("#cfT"), w_qual: g("#cfQ"), p_high: g("#cfH"), p_mid: g("#cfM"), p_low: g("#cfL") }, msg = $("#cfMsg");
-      if ($("#cfS")) row.w_self = g("#cfS");
-      const ws = [row.w_done, row.w_time, row.w_qual, row.w_self || 0], wsum = ws.reduce((a, x) => a + x, 0);
-      const bad = ws.some((x) => !(x >= 0 && x <= 100)) ? "Trọng số phải từ 0 đến 100." : wsum !== 100 ? `Tổng các trọng số phải bằng 100% (đang là ${wsum}%).` : [row.p_high, row.p_mid, row.p_low].some((x) => !(x > 0)) ? "Hệ số ưu tiên phải lớn hơn 0." : "";
+      const g = (s) => +$(s).value, row = { w_done: 0, w_time: g("#cfT"), w_qual: g("#cfQ"), p_high: g("#cfH"), p_mid: g("#cfM"), p_low: g("#cfL") }, msg = $("#cfMsg");
+      if ("w_self" in CFG) row.w_self = 0;
+      const ws = [row.w_time, row.w_qual], wsum = ws.reduce((a, x) => a + x, 0);
+      const bad = ws.some((x) => !(x >= 0 && x <= 100)) ? "Tỷ trọng phải từ 0 đến 100." : wsum !== 100 ? `Thời hạn + Chất lượng phải bằng 100% (đang là ${wsum}%).` : [row.p_high, row.p_mid, row.p_low].some((x) => !(x > 0)) ? "Trọng số W phải lớn hơn 0." : "";
       if (bad) { msg.className = "msg neg"; msg.textContent = bad; return; }
       const { error } = await sb.from("kpi_config").update({ ...row, updated_at: new Date().toISOString() }).eq("id", 1);
       if (error) { msg.className = "msg neg"; msg.textContent = "Chưa lưu được: " + error.message; return; }
-      Object.assign(CFG, row); Shell.toast("Đã lưu cách tính. Điểm KPI mọi tháng được tính lại theo cách mới."); paint();
+      Object.assign(CFG, row); Shell.toast("Đã lưu cách tính. KPI % mọi tháng được tính lại theo cách mới."); paint();
     }
   });
   document.addEventListener("change", async (e) => {
     const t = e.target;
     if (t.id === "kMon") { MON = t.value; store.set("kpi_month", MON); return paint(); }
+    if (t.id === "rcP") return ruleCalc(true);
     if (t.id === "kWho") { FL.who = t.value; return paint(); }
     if (t.id === "kSt") { FL.st = t.value; return paint(); }
     if (t.id === "impFile" && t.files[0]) return readImport(t.files[0]);
@@ -789,7 +892,7 @@
       return updPerson(p.id, { manager: t.checked }, t.checked ? `${p.name} là quản lý.` : `${p.name} không còn là quản lý.`); }
     if (t.dataset.pact) { const p = byId(t.dataset.pact); return updPerson(p.id, { active: t.checked }, t.checked ? `${p.name} đang làm việc.` : `${p.name} đã chuyển sang nghỉ.`); }
   });
-  let qT; document.addEventListener("input", (e) => { if (e.target.id === "kQ") { clearTimeout(qT); qT = setTimeout(() => { FL.q = e.target.value; paint(); }, 200); } });
+  let qT; document.addEventListener("input", (e) => { if (["rcF", "rcK", "rcV"].includes(e.target.id)) return ruleCalc(false); if (e.target.id === "kQ") { clearTimeout(qT); qT = setTimeout(() => { FL.q = e.target.value; paint(); }, 200); } });
   window.addEventListener("hashchange", () => { const h = location.hash.slice(1); if (TABS().some(([k]) => k === h)) { tab = h; if (tab === "cd") loadAccs(); paint(); } });
 
   await load();
