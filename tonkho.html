@@ -11,7 +11,7 @@
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Be+Vietnam+Pro:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap">
 <script src="js/i18n.js?v=20261223d"></script>
 <link rel="icon" type="image/png" href="img/favicon.png">
-<link rel="stylesheet" href="css/app.css?v=20261223d">
+<link rel="stylesheet" href="css/app.css?v=20261223e">
 </head>
 <body>
 <div class="app">
@@ -27,8 +27,8 @@
 <script defer src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
 <script src="config.js?v=20261212c"></script>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.109.0/dist/umd/supabase.js"></script>
-<script src="js/auth.js?v=20261223a"></script>
-<script src="js/shell.js?v=20261223b"></script>
+<script src="js/auth.js?v=20261223b"></script>
+<script src="js/shell.js?v=20261223c"></script>
 <script>
 (async function () {
   const ME = await Auth.requireAuth();
@@ -145,9 +145,24 @@
 
   // ---------- tải dữ liệu ----------
   async function fetchAll(mk) { let out = []; for (let i = 0; ; i += 1000) { const r = await mk().range(i, i + 999); if (r.error) return r; out = out.concat(r.data || []); if (!r.data || r.data.length < 1000) return { data: out }; } }
+  // Số lần trước lưu trên máy (Shell.cache, xoá khi đăng xuất): mở trang hiện ngay, cùng lúc tải số mới; có số mới thì vẽ lại.
+  const CKEY = "tk:" + ME.id;
+  let stale = false;
   async function loadAll() {
-    loading = true; err = ""; paint();
-    const [w, r, c, mv, pw, nt, im, al, aj, dr, cmr, pur, pal, ppn, aco] = await Promise.all([
+    loading = true; err = "";
+    if (!loadedAt) { const c = await Shell.cache.get(CKEY); if (c && !loadedAt && Array.isArray(c.data)) { try { applyAll(c.data, true); loadedAt = c.at; stale = true; } catch (e) { WH = []; R = []; } } }
+    paint();
+    let res;
+    try { res = await fetchRes(); } catch (e) { res = null; }
+    if (!res) { loading = false; if (stale) { Shell.toast("Chưa tải được số mới, đang hiện số lần trước. Bấm tải lại để thử lại.", { err: true }); return paint(); } err = "Chưa tải được dữ liệu tồn kho. Kiểm tra mạng rồi bấm tải lại."; return paint(); }
+    const bad = res.slice(0, 4).find((x) => x.error);
+    if (bad && stale) { loading = false; Shell.toast("Chưa tải được số mới: " + bad.error.message, { err: true }); return paint(); }
+    if (!bad) stale = false;
+    applyAll(res, false);
+    if (!bad) { Shell.cache.set(CKEY, res.map((x) => ({ data: x.data == null ? null : x.data, error: x.error ? { message: x.error.message || String(x.error) } : null }))); }
+  }
+  function fetchRes() {
+    return Promise.all([
       sb.from("warehouses").select("*").order("sort").order("name"),
       sb.rpc("stock_report_all"),
       fetchAll(() => sb.from("stock_counts").select("wh_id,as_of,qty,created_by_name,created_at").order("as_of", { ascending: false }).order("id")),
@@ -164,8 +179,11 @@
       SEE_COST ? fetchAll(() => sb.from("pos_products").select("variation_id,code,name").order("variation_id")) : Promise.resolve({ data: [] }),
       SEE_COST ? sb.rpc("admin_cost_overview") : Promise.resolve({ data: [] }),
     ]);
+  }
+  function applyAll(res, cached) {
+    const [w, r, c, mv, pw, nt, im, al, aj, dr, cmr, pur, pal, ppn, aco] = res;
     DRAFT_OK = !dr.error; DRAFTS = dr.error ? [] : (dr.data || []);
-    loading = false;
+    if (!cached) loading = false;
     const e = [w, r, c, mv].find((x) => x.error);
     if (e) { err = /stock_|warehouses|function|relation/i.test(e.error.message) ? "Chưa có bảng tồn kho trên database. Admin chạy file SQL 20261029000000_inventory.sql trên Supabase." : e.error.message; paint(); return; }
     WH = w.data || []; COUNTS = c.data || []; MOVES = mv.data || []; POSWH = pw.error ? [] : (pw.data || []);
@@ -192,7 +210,8 @@
     if (S.wh !== "all" && !WH.some((x) => x.id === S.wh)) S.wh = "all";
     R.forEach((x) => { if (x.code && !KNOWN.has(x.pk)) KNOWN.set(x.pk, { code: x.code, name: x.name || "" }); });
     fillDatalist();
-    loadedAt = new Date(); paint();
+    if (!cached) loadedAt = new Date();
+    paint();
   }
   // Mã sản phẩm đã có trong đơn: gợi ý khi gõ và kiểm tra mã trong file kiểm kho.
   let knownLoaded = false;
@@ -241,7 +260,7 @@
     document.title = $("#title").textContent + " - Rosan";
     let cr = $("#crumbTop"); if (!cr) { $("#tabs").insertAdjacentHTML("afterend", '<nav class="crumbs" id="crumbTop" aria-label="Đường dẫn" style="margin-top:4px"></nav>'); cr = $("#crumbTop"); }
     cr.hidden = tab !== "kho"; if (tab === "kho") cr.innerHTML = '<a class="lnk" href="admin#caidat">Cài đặt</a><span aria-hidden="true">›</span><span>Cấu hình kho</span>';
-    $("#fresh").innerHTML = loading ? '<span class="muted">Đang tải…</span>' : loadedAt ? `<span class="muted">Cập nhật ${pad(loadedAt.getHours())}:${pad(loadedAt.getMinutes())}</span><button type="button" class="ibtn sm" id="reload" aria-label="Tải lại" title="Tải lại">${Shell.icon("refresh")}</button>` : "";
+    $("#fresh").innerHTML = loading ? `<span class="muted" role="status">${loadedAt ? `Đang cập nhật số mới… (đang hiện số lúc ${pad(loadedAt.getHours())}:${pad(loadedAt.getMinutes())})` : "Đang tải…"}</span>` : loadedAt ? `<span class="muted">${stale ? "Số lần trước, cập nhật " : "Cập nhật "}${pad(loadedAt.getHours())}:${pad(loadedAt.getMinutes())}</span><button type="button" class="ibtn sm" id="reload" aria-label="Tải lại" title="Tải lại">${Shell.icon("refresh")}</button>` : "";
     const navOn = tab === "bc" ? "bc" : tab === "kho" ? "caidat" : "tonkho";
     document.querySelectorAll("#nav a").forEach((a) => { const o = a.dataset.nav === navOn; a.classList.toggle("on", o); if (o) a.setAttribute("aria-current", "page"); else a.removeAttribute("aria-current"); });
     if (err) { $("#view").innerHTML = `<div class="card">${Shell.empty("alert", "Chưa tải được tồn kho", esc(err), '<button class="btn ghost sm" type="button" id="reload2">Thử lại</button>')}</div>`; return; }

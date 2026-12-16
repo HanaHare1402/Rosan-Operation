@@ -75,6 +75,15 @@
     return Object.assign(data || { id: session.user.id, email: session.user.email, full_name: "", role: null, scope: "self", project_ids: [], team_id: null, staff_id: null }, { must_change_pw: must, login_email: session.user.email, policy_version: md.policy_version || null });
   }
 
+  const PKEY = "tv_prof";
+  function saveProfile(p) { try { localStorage.setItem(PKEY, JSON.stringify({ at: Date.now(), p })); } catch (e) {} }
+  async function quickProfile() {
+    try {
+      const c = JSON.parse(localStorage.getItem(PKEY) || "null"); if (!c || !c.p || Date.now() - c.at > 4.32e7) return null;
+      const { data: { session } } = await sb.auth.getSession();
+      return session && session.user.id === c.p.id && !c.p.must_change_pw ? c.p : null;
+    } catch (e) { return null; }
+  }
   // Trang cần đăng nhập: chỉ chuyển về login.html khi thật sự chưa đăng nhập.
   // Lỗi mạng lúc mở trang thì báo và cho tải lại, không bắt đăng nhập lại.
   async function requireAuth() {
@@ -83,7 +92,21 @@
     const toLogin = () => { try { sessionStorage.setItem("rosan-next", (location.pathname.split("/").pop() || "./").replace(/\.html$/, "") + location.hash.split("?")[0]); } catch (e) {} location.replace("login"); return new Promise(() => {}); };
     // Thư viện Supabase đã tự thử lại khi máy chủ chưa trả lời, nên ở đây chỉ gọi một lần.
     let profile = null, err = null;
+    // Hồ sơ lần trước (lưu trên máy, ≤ 12 giờ, đúng người đang đăng nhập): dùng ngay để trang không phải chờ thêm một lượt hỏi máy chủ,
+    // rồi kiểm tra lại ngầm; vai trò / phạm vi đã đổi thì tải lại trang. Quyền thật vẫn do database kiểm tra (RLS).
+    const cached = await quickProfile();
+    if (cached) {
+      loadProfile().then((p) => {
+        if (!p) return toLogin();
+        saveProfile(p);
+        const k = (x) => JSON.stringify([x.role, x.scope, x.project_ids, x.team_id, x.staff_id, x.must_change_pw, x.policy_version]);
+        if (k(p) !== k(cached)) location.reload();
+      }).catch(() => {});
+      sb.auth.onAuthStateChange((ev) => { if (ev === "SIGNED_OUT") location.replace("login"); });
+      return cached;
+    }
     try { profile = await loadProfile(); } catch (e) { err = e; }
+    if (profile) saveProfile(profile);
     if (err) {
       const { data } = await sb.auth.getSession().catch(() => ({ data: {} }));
       if (!data || !data.session) return toLogin();
@@ -167,7 +190,10 @@
 
   // Đăng xuất: xoá cả số liệu lưu tạm trên máy (bảng điều hành, tồn kho) để người dùng sau trên cùng máy không thấy.
   async function signOut() {
-    try { ["tv_cache_dash", "tv_stk"].forEach((k) => localStorage.removeItem(k)); } catch (e) {}
+    try { ["tv_cache_dash", "tv_stk", "tv_prof"].forEach((k) => localStorage.removeItem(k)); } catch (e) {}
+    // Số liệu lưu tạm trên máy (Shell.cache) cũng xoá khi đăng xuất.
+    try { if (window.Shell && Shell.cache) await Shell.cache.close(); } catch (e) {}
+    try { await new Promise((ok) => { const r = indexedDB.deleteDatabase("tv_cache"); r.onsuccess = r.onerror = r.onblocked = ok; setTimeout(ok, 800); }); } catch (e) {}
     if (sb) await sb.auth.signOut(); location.replace("login");
   }
 

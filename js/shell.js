@@ -570,5 +570,22 @@
   window.addEventListener("scroll", (e) => { if (ss && !(e.target.closest && e.target.closest(".sspop"))) ssPos(); }, true);
   window.addEventListener("resize", () => ssPos());
 
-  window.Shell = { render, icon, badge, settings, counts: CNT, empty, toast, fixHeads, online: ONLINE, signedImages: signed, FB_CAT, FB_ST };
+  // Lưu số đã tải gần nhất trên máy (IndexedDB "tv_cache"): mở trang hiện ngay số cũ, rồi cập nhật số mới.
+  // Khoá luôn gắn mã người dùng; đăng xuất thì xoá hết (js/auth.js). Lỗi / trình duyệt chặn thì coi như không có.
+  const cache = (() => {
+    let dbp = null;
+    const db = () => dbp || (dbp = new Promise((ok) => {
+      try { const r = indexedDB.open("tv_cache", 1); r.onupgradeneeded = () => r.result.createObjectStore("kv"); r.onsuccess = () => ok(r.result); r.onerror = r.onblocked = () => ok(null); } catch (e) { ok(null); }
+    }));
+    const tx = async (mode, fn) => { const d = await db(); if (!d) return null; return new Promise((ok) => { try { const t = d.transaction("kv", mode), r = fn(t.objectStore("kv")); t.oncomplete = () => ok(r && "result" in r ? r.result : null); t.onerror = t.onabort = () => ok(null); } catch (e) { ok(null); } }); };
+    return {
+      // Trả về { at: Date, data } hoặc null; maxAge (ms) mặc định 3 ngày.
+      async get(key, maxAge) { const v = await tx("readonly", (s) => s.get(key)); if (!v || !v.at || Date.now() - v.at > (maxAge || 2.6e8)) return null; return { at: new Date(v.at), data: v.data }; },
+      set(key, data) { return tx("readwrite", (s) => s.put({ at: Date.now(), data }, key)); },
+      del(key) { return tx("readwrite", (s) => s.delete(key)); },
+      async close() { const d = dbp && await dbp; dbp = null; if (d) d.close(); },
+    };
+  })();
+
+  window.Shell = { render, icon, badge, settings, counts: CNT, empty, toast, fixHeads, online: ONLINE, signedImages: signed, FB_CAT, FB_ST, cache };
 })();

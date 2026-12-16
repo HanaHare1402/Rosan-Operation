@@ -11,7 +11,7 @@
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Be+Vietnam+Pro:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap">
 <script src="js/i18n.js?v=20261223d"></script>
 <link rel="icon" type="image/png" href="img/favicon.png">
-<link rel="stylesheet" href="css/app.css?v=20261223d">
+<link rel="stylesheet" href="css/app.css?v=20261223e">
 </head>
 <body>
 <div class="app">
@@ -29,8 +29,8 @@
 <script defer src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
 <script src="config.js?v=20261212c"></script>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.109.0/dist/umd/supabase.js"></script>
-<script src="js/auth.js?v=20261223a"></script>
-<script src="js/shell.js?v=20261223b"></script>
+<script src="js/auth.js?v=20261223b"></script>
+<script src="js/shell.js?v=20261223c"></script>
 <script src="js/chart3d.js?v=20261222a"></script>
 <script>
 (async function () {
@@ -114,34 +114,47 @@
   // ---------- tải dữ liệu ----------
   const isMissing = (e) => e && (/does not exist|could not find|schema cache/i.test(e.message || "") || ["42P01", "42883", "PGRST202", "PGRST205"].includes(e.code));
   async function all(q) { const out = []; for (let i = 0; ; i += 1000) { const { data, error } = await q().range(i, i + 999); if (error) throw error; out.push(...data); if (data.length < 1000) break; } return out; }
+  // Tải dữ liệu: mở trang hiện ngay số đã lưu trên máy lần trước (Shell.cache), đồng thời tải số mới (mọi truy vấn chạy song song), có số mới thì vẽ lại.
+  const CKEY = "kpi:" + ME.id, CFG0 = { ...CFG };
+  let stale = false;
+  function applyData(o) {
+    IS_MGR = !!o.mgr; CAN_READ = !!o.read || IS_MGR;
+    PEOPLE = o.pp || []; TASKS = o.tt || []; CFG = o.cf ? { ...o.cf } : { ...CFG0 };
+    // Cấu hình còn theo cách tính cũ (có trọng số Hoàn thành / Tự đánh giá) thì dùng cơ chế mới mặc định: T 40% · Q 60% · W 3/2/1. Quản lý lưu lại trong tab cài đặt là ghi đè.
+    if (+CFG.w_done > 0 || +CFG.w_self > 0) Object.assign(CFG, { w_done: 0, w_time: 40, w_qual: 60, p_high: 3, p_mid: 2, p_low: 1 }, "w_self" in CFG ? { w_self: 0 } : {});
+    // Cột tự đánh giá (SQL 20261214010000), mục tiêu đo được (20261214020000), Đạt / Chưa đạt (20261215010000): chưa chạy SQL thì ẩn phần đó.
+    [HAS_SELF, HAS_GOAL, HAS_MET] = o.has || [false, false, false];
+    HAS_APPR = !!o.ap; APPR = (o.ap || []).map((a) => ({ ...a, month: String(a.month).slice(0, 10) }));
+  }
+  function fixMonth() {
+    const ms = months(); if (ms.length && !ms.includes(MON)) MON = ms.includes(curMonth) ? curMonth : ms[ms.length - 1];
+    if (!TABS().some(([k]) => k === tab)) tab = "tq";
+  }
   async function load() {
-    loading = true; paint();
+    loading = true;
+    if (!loadedAt) { const c = await Shell.cache.get(CKEY); if (c && !loadedAt) { try { applyData(c.data); loadedAt = c.at; stale = true; fixMonth(); } catch (e) { loadedAt = null; } } }
+    paint();
     try {
-      const [m, r] = await Promise.all([sb.rpc("kpi_is_manager"), sb.rpc("kpi_can_read")]);
-      if (m.error) throw m.error;
-      IS_MGR = !!m.data; CAN_READ = !!(r && r.data) || IS_MGR;
-      const [pp, tt, cf] = await Promise.all([
+      const col = (c) => sb.from("kpi_tasks").select(c).limit(1).then((x) => !x.error);
+      const [m, r, pp, tt, cf, ap] = await Promise.all([
+        sb.rpc("kpi_is_manager"), sb.rpc("kpi_can_read"),
         all(() => sb.from("kpi_people").select("*").order("sort").order("name")),
         all(() => sb.from("kpi_tasks").select("*").order("month").order("sort").order("id")),
         sb.from("kpi_config").select("*").maybeSingle(),
+        sb.from("kpi_approvals").select("*").order("month"),   // chưa chạy SQL duyệt KPI thì lỗi, coi như chưa có
       ]);
-      PEOPLE = pp; TASKS = tt; if (cf && cf.data) CFG = cf.data;
-      // Cấu hình còn theo cách tính cũ (có trọng số Hoàn thành / Tự đánh giá) thì dùng cơ chế mới mặc định: T 40% · Q 60% · W 3/2/1. Quản lý lưu lại trong tab cài đặt là ghi đè.
-      if (+CFG.w_done > 0 || +CFG.w_self > 0) Object.assign(CFG, { w_done: 0, w_time: 40, w_qual: 60, p_high: 3, p_mid: 2, p_low: 1 }, "w_self" in CFG ? { w_self: 0 } : {});
-      // Cột "tự đánh giá" có từ file SQL 20261214010000; chưa chạy thì ẩn cột này, trang vẫn dùng được.
-      HAS_SELF = TASKS.length ? "self_quality" in TASKS[0] : !(await sb.from("kpi_tasks").select("self_quality").limit(1)).error;
-      // Mục tiêu đo được + kết quả thực tế có từ file SQL 20261214020000; chưa chạy thì giữ cột "Kết quả gần nhất" như cũ.
-      HAS_GOAL = TASKS.length ? "goal_value" in TASKS[0] : !(await sb.from("kpi_tasks").select("goal_value").limit(1)).error;
-      // Đạt / Chưa đạt cho mục tiêu ghi bằng chữ: file SQL 20261215010000.
-      HAS_MET = HAS_GOAL && (TASKS.length ? "goal_met" in TASKS[0] : !(await sb.from("kpi_tasks").select("goal_met").limit(1)).error);
-      const ap = await sb.from("kpi_approvals").select("*").order("month");
-      HAS_APPR = !ap.error; APPR = (ap.data || []).map((a) => ({ ...a, month: String(a.month).slice(0, 10) }));
-      dbErr = ""; loadedAt = new Date();
-    } catch (e) { dbErr = isMissing(e) ? "sql" : (e.message || String(e)); }
-    loading = false;
-    const ms = months(); if (ms.length && !ms.includes(MON)) MON = ms.includes(curMonth) ? curMonth : ms[ms.length - 1];
-    if (!TABS().some(([k]) => k === tab)) tab = "tq";
-    paint();
+      if (m.error) throw m.error;
+      const has = tt.length ? ["self_quality", "goal_value", "goal_met"].map((c) => c in tt[0]) : await Promise.all(["self_quality", "goal_value", "goal_met"].map(col));
+      has[2] = has[1] && has[2];
+      const o = { mgr: !!m.data, read: !!(r && r.data), pp, tt, cf: cf && cf.data, has, ap: ap.error ? null : ap.data || [] };
+      applyData(o); dbErr = ""; loadedAt = new Date(); stale = false;
+      Shell.cache.set(CKEY, o);
+    } catch (e) {
+      // Đang hiện số cũ thì giữ nguyên, chỉ báo chưa cập nhật được.
+      if (stale) Shell.toast("Chưa tải được số mới, đang hiện số lần trước: " + (e.message || String(e)), { err: true });
+      else dbErr = isMissing(e) ? "sql" : (e.message || String(e));
+    }
+    loading = false; fixMonth(); paint();
   }
   const months = () => [...new Set(TASKS.map((t) => t.month))].sort();
 
@@ -247,7 +260,7 @@
       <select id="kMon">${[...new Set([...ms, ...(IS_MGR ? [] : [])])].slice().reverse().map((m) => `<option value="${m}" ${m === MON ? "selected" : ""}>Tháng ${mLabel(m)}${m === curMonth ? " (tháng này)" : ""}</option>`).join("")}</select>
       ${MON === curMonth ? `<span class="muted">Tạm tính đến ${fmtD(today)}</span>` : ""}</div>`;
     $("#tabs").innerHTML = TABS().map(([k, l]) => `<button type="button" role="tab" data-tab="${k}" class="${tab === k ? "on" : ""}" aria-selected="${tab === k}">${l}</button>`).join("");
-    $("#fresh").innerHTML = loading ? '<span class="muted">Đang tải…</span>' : loadedAt ? `<span class="muted">Cập nhật ${pad(loadedAt.getHours())}:${pad(loadedAt.getMinutes())}</span><button type="button" class="ibtn sm" id="reload" aria-label="Tải lại" title="Tải lại">${Shell.icon("refresh")}</button>` : "";
+    $("#fresh").innerHTML = loading ? `<span class="muted" role="status">${loadedAt ? `Đang cập nhật số mới… (đang hiện số lúc ${pad(loadedAt.getHours())}:${pad(loadedAt.getMinutes())}${fmtD(isoD(loadedAt)) !== fmtD(today) ? " " + fmtD(isoD(loadedAt)) : ""})` : "Đang tải…"}</span>` : loadedAt ? `<span class="muted">${stale ? "Số lần trước, cập nhật " : "Cập nhật "}${pad(loadedAt.getHours())}:${pad(loadedAt.getMinutes())}</span><button type="button" class="ibtn sm" id="reload" aria-label="Tải lại" title="Tải lại">${Shell.icon("refresh")}</button>` : "";
     $("#dlSec").innerHTML = [...new Set(TASKS.map((t) => t.section).filter(Boolean))].map((s) => `<option value="${esc(s)}">`).join("");
     const keep = document.activeElement && document.activeElement.id;
     $("#view").innerHTML = view();
