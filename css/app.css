@@ -1617,7 +1617,14 @@ table.rztab td.wrap{white-space:normal;line-height:1.35}
 .kguide{font-size:13px;color:var(--ink-2);line-height:1.6}
 .kguide ul{margin:4px 0 10px;padding-left:20px;display:grid;gap:3px}
 .kguide p{margin:4px 0 10px}
-.kguide .kformula{background:var(--sunk);border-left:3px solid var(--accent);border-radius:6px;padding:10px 12px;font-weight:650;color:var(--ink)}
+.kformula{background:var(--sunk);border-left:3px solid var(--accent);border-radius:6px;padding:10px 12px;font-weight:650;color:var(--ink)}
+.kguide .tw{margin:4px 0 10px}
+.kguide .krule{width:auto;min-width:min(100%,380px)}
+.kguide .krule td,.kguide .krule th{white-space:normal;text-align:left}
+.kguide .krule td.l{min-width:150px}
+.kguide .kex td,.kguide .kex th{white-space:nowrap}
+.kcalc{margin-top:12px}
+.kcalc .kpis{margin-bottom:0}
 details.kgcard>summary{list-style:none;cursor:pointer;display:flex;align-items:baseline;gap:10px;flex-wrap:wrap;min-height:32px}
 details.kgcard>summary::-webkit-details-marker{display:none}
 details.kgcard>summary h2::before{content:"▸ ";color:var(--muted)}
