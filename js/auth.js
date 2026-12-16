@@ -80,13 +80,15 @@
       const i = left.indexOf(r.k); if (i >= 0) left.splice(i, 1);
       const w = msOf(r.k); tot += w;
       if (r.e) got += w;
-      else { const x = (now - r.s) / w; got += w * (x < 1 ? 0.9 * x : 0.9 + 0.09 * (1 - Math.exp(1 - x))); }   // quá thời gian thường mất: nhích chậm dần, không tới đủ
+      else { const x = (now - r.s) / w; got += w * (x < 1 ? 0.8 * x : 0.8 + 0.12 * (1 - Math.exp((1 - x) / 4))); }   // quá thời gian thường mất: nhích rất chậm, không tới đủ
     }
     for (const k of left) tot += msOf(k);
-    return tot ? got / tot : 0;
+    return tot ? Math.min(0.95, got / tot) : 0;   // chưa xong hẳn thì không quá 95 %
   }
+  // Phần nào đang chờ lâu hơn hẳn mọi lần (1) hoặc chưa có lần trước để so mà đã chờ quá 3 giây (2): báo để người xem biết máy chủ còn đang làm.
+  const netSlow = () => { const now = Date.now(); let s = 0; for (const r of NET.reqs) { if (r.e) continue; const h = HIST["k:" + r.k], t = now - r.s; if (h && t > Math.max(3000, 1.5 * h)) return 1; if (!h && t > 3000) s = 2; } return s; };
   // fin: đợt tải đã xong hẳn (mọi phần xong và 0,7 giây không có phần mới) — chỉ lúc đó mới báo 100 %.
-  const netEmit = (fin) => { try { const n = NET.reqs.length, d = NET.reqs.filter((r) => r.e).length; window.dispatchEvent(new CustomEvent("tv-net", { detail: { n, d, fin: !!fin, pct: fin ? 1 : netPct() } })); } catch (e) {} };
+  const netEmit = (fin) => { try { const n = NET.reqs.length, d = NET.reqs.filter((r) => r.e).length; window.dispatchEvent(new CustomEvent("tv-net", { detail: { n, d, fin: !!fin, pct: fin ? 1 : netPct(), slow: fin ? 0 : netSlow() } })); } catch (e) {} };
   function netSave() {
     try {
       const ks = Object.keys(HIST); if (ks.length > 300) ks.slice(0, ks.length - 300).forEach((k) => delete HIST[k]);
