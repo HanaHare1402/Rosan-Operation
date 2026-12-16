@@ -3533,7 +3533,6 @@ window.I18N_EN = {
 "trong {0}: chi nhiều hơn thu.": "in {0}: paid more than received.",
 "Thu, chi qua các tháng": "Receipts and payments by month",
 "12 tháng gần nhất, tính đến {0} · {1}": "Last 12 months, up to {0} · {1}",
-"Cột xanh: tổng thu; cột cam: tổng chi của từng tháng. Đường đậm: dòng tiền thuần = thu − chi (chấm đỏ khi âm). Biểu đồ luôn lấy 12 tháng gần nhất tính đến ngày cuối của kỳ đang chọn (nếu kỳ dài hơn thì lấy cả kỳ, tối đa 24 tháng).": "Blue bars: total receipts; orange bars: total payments per month. Dark line: net cash flow = receipts − payments (red dot when negative). The chart always shows the last 12 months up to the end of the selected period (the whole period if longer, up to 24 months).",
 "Thuần (thu − chi)": "Net (receipts − payments)",
 "Rê chuột / chạm vào tháng để xem số": "Hover / tap a month to see the figures",
 "Xem bảng số theo tháng": "Show monthly table",
@@ -3552,6 +3551,7 @@ window.I18N_EN = {
 "Thu": "Receipts",
 "Chi": "Payments",
 "Rê chuột hoặc chạm vào một tháng để xem số": "Hover or tap a month to see the figures",
-"Tháng {0} (chưa hết tháng)": "Month {0} (month not over)"
+"Tháng {0} (chưa hết tháng)": "Month {0} (month not over)",
+"Cột vàng: tổng thu; cột xanh lá: tổng chi của từng tháng. Đường đậm: dòng tiền thuần = thu − chi (chấm đỏ khi âm). Biểu đồ luôn lấy 12 tháng gần nhất tính đến ngày cuối của kỳ đang chọn (nếu kỳ dài hơn thì lấy cả kỳ, tối đa 24 tháng).": "Yellow bars: total receipts; green bars: total payments per month. White line: net cash flow = receipts − payments (red dot when negative). The chart always shows the last 12 months up to the end of the selected period (the whole period if longer, up to 24 months)."
 };
 if (window.I18N && I18N._start) I18N._start();
