@@ -570,7 +570,7 @@
   window.addEventListener("scroll", (e) => { if (ss && !(e.target.closest && e.target.closest(".sspop"))) ssPos(); }, true);
   window.addEventListener("resize", () => ssPos());
 
-  // Thanh tiến trình tải số liệu (sự kiện "tv-net" từ js/auth.js): chỉ hiện % = phần đã tải xong / tổng số phần.
+  // Thanh tiến trình tải số liệu (sự kiện "tv-net" từ js/auth.js): % ước theo thời gian từng phần thật sự mất ở các lần trước (xem js/auth.js).
   // Chỉ hiện khi việc tải kéo dài hơn 0,3 giây; xong thì đầy thanh rồi ẩn.
   (() => {
     let el = null, st = null, showT = 0, hideT = 0, shown = 0;
@@ -582,18 +582,18 @@
     }
     function draw() {
       if (!st || !el) return;
-      const done = st.n && st.d >= st.n, pct = done ? 100 : (shown = Math.min(99, Math.max(shown, st.n ? Math.round((st.d / st.n) * 100) : 0)));   // không lùi khi có thêm phần mới cần tải
+      const done = st.fin, pct = done ? 100 : (shown = Math.min(99, Math.max(shown, Math.floor((st.pct || 0) * 100))));   // không lùi khi có thêm phần mới cần tải
       el.querySelector(".netbar i").style.width = Math.max(4, pct) + "%";
       const p = el.querySelector(".netpill"); p.setAttribute("aria-valuenow", pct);
       el.querySelector(".t").textContent = done ? "Đã tải xong số liệu" : `Đang tải số liệu ${pct}%`;
       el.classList.toggle("done", !!done);
     }
     window.addEventListener("tv-net", (e) => {
-      st = e.detail; const done = st.d >= st.n;
+      st = e.detail; const done = st.fin;
       if (!done) {
         clearTimeout(hideT);
         if (el && !el.hidden) draw();
-        else if (!showT) showT = setTimeout(() => { showT = 0; if (st.d < st.n) { ensure().hidden = false; draw(); } }, 300);
+        else if (!showT) showT = setTimeout(() => { showT = 0; if (!st.fin && st.d < st.n) { ensure().hidden = false; draw(); } }, 300);
       } else {
         clearTimeout(showT); showT = 0;
         if (el && !el.hidden) { draw(); hideT = setTimeout(() => { el.hidden = true; shown = 0; }, 700); }
