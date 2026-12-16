@@ -9,7 +9,7 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Be+Vietnam+Pro:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap">
-<script src="js/i18n.js?v=20261223a"></script>
+<script src="js/i18n.js?v=20261223b"></script>
 <link rel="icon" type="image/png" href="img/favicon.png">
 <link rel="stylesheet" href="css/app.css?v=20261223c">
 </head>
@@ -27,8 +27,8 @@
 <script defer src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
 <script src="config.js?v=20261212c"></script>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.109.0/dist/umd/supabase.js"></script>
-<script src="js/auth.js?v=20261218a"></script>
-<script src="js/shell.js?v=20261223a"></script>
+<script src="js/auth.js?v=20261223a"></script>
+<script src="js/shell.js?v=20261223b"></script>
 <script>
 (async function () {
   const ME = await Auth.requireAuth();
@@ -62,10 +62,12 @@
   // Duyệt phiếu kiểm cả kho: kế toán / quản lý / admin. Vai trò Kho chỉ gửi phiếu, không chốt số.
   const CAN_APPROVE = ["admin", "quan_ly", "ke_toan"].includes(ME.role), IS_KHO = ME.role === "kho";
   // Kho chỉ xoá được phiếu kho do chính mình nhập trong 24 giờ (khi database đã bật bước duyệt).
-  const canDelMove = (m) => CAN_WRITE && (!DRAFT_OK || !IS_KHO || (m && m.created_by === ME.id && Date.now() - new Date(m.created_at).getTime() < 864e5));
+  const canDelMove = (m) => CAN_WRITE && !NO_DEL && (!DRAFT_OK || !IS_KHO || (m && m.created_by === ME.id && Date.now() - new Date(m.created_at).getTime() < 864e5));
   const BIG = (diff, web) => Math.abs(diff) >= 5 && Math.abs(diff) >= 0.02 * Math.max(Math.abs(web), 1);   // lệch lớn: từ 5 cái và từ 2% trở lên
 
-  const CAN_WRITE = ["admin", "quan_ly", "ke_toan", "kho"].includes(ME.role);
+  const CAN_WRITE = ["admin", "quan_ly", "ke_toan", "kho", "ke_toan_vien"].includes(ME.role);
+  // Kế toán viên: nhập phiếu kho, gửi phiếu kiểm kho; không xoá phiếu / số kiểm kho, không sửa combo, gộp mã, mốc hàng hoàn (database cũng chặn).
+  const NO_DEL = ME.role === "ke_toan_vien", CAN_SETUP = CAN_WRITE && !NO_DEL;
   const CAN_CFG = ["admin", "quan_ly"].includes(ME.role);
   let NT = null;
   let ADJ = [], kFilter = "all", pFilter = "all", pQ = ""; // phiếu điều chỉnh (kiểm lẻ); bộ lọc tab Kiểm kho / Phiếu kho
@@ -104,7 +106,7 @@
   let IMG = {}; // ảnh sản phẩm từ POS: { mã hoặc tên viết thường: đường dẫn }
   let imgPull = { busy: false, msg: "", cls: "" }; // trạng thái nút "Lấy ảnh từ POS"
   let posPull = { busy: false, msg: "", cls: "" }; // trạng thái nút "Lấy phiếu nhập từ POS"
-  const SEE_COST = ["admin", "lanh_dao", "quan_ly", "ke_toan"].includes(ME.role);
+  const SEE_COST = ["admin", "lanh_dao", "quan_ly", "ke_toan", "ke_toan_vien"].includes(ME.role);
 
   // Định nghĩa cho nút (?) và trạng thái.
   const DEF = {
@@ -629,7 +631,7 @@
       pend.length ? `<div class="arow">${ico("inbox", "i-amber")}<div><b>${N(pend.length)} phiếu kiểm kho chờ duyệt</b><span class="muted">${pend.slice(0, 3).map((d) => esc(whName(d.wh_id)) + " (" + fmtD(d.as_of) + ", " + esc(d.created_by_name || "") + ")").join(", ")}. Tồn chưa đổi cho tới khi duyệt.</span></div><button type="button" class="lnk" data-go="kiem">Xem và duyệt</button></div>` : "",
       noc.length ? `<div class="arow">${ico("alert", "i-red")}<div><b>${N(noc.length)} mã còn tồn nhưng chưa có giá vốn</b><span class="muted">Giá trị tồn của các mã này đang tính bằng 0: ${noc.slice(0, 4).map((a) => esc(a.code) + " (" + Q(a.on) + ")").join(", ")}${noc.length > 4 ? "…" : ""}</span></div><button type="button" class="lnk" data-st="nocost">Xem</button><a class="lnk" href="giavon">Nhập giá vốn</a></div>` : "",
       over.length ? `<div class="arow">${ico("alert", "i-red")}<div><b>${N(over.length)} mã đang bán quá số hàng</b><span class="muted">Thường do thiếu phiếu nhập hoặc mã chưa có trong lần kiểm kho. ${over.slice(0, 4).map((a) => esc(a.name || a.code) + " (" + Q(a.av) + ")").join(", ")}${over.length > 4 ? "…" : ""}</span></div><button type="button" class="lnk" data-st="het">Xem</button></div>` : "",
-      dups.length ? `<div class="arow">${ico("box", "i-amber")}<div><b>${N(dups.length)} sản phẩm bị tách thành nhiều mã</b><span class="muted">Trùng tên, hoặc tên của mã này là mã của sản phẩm kia, nên tồn bị chia ra nhiều dòng: ${dups.slice(0, 3).map((g) => esc(g.name)).join(", ")}${dups.length > 3 ? "…" : ""}</span></div>${CAN_WRITE ? '<button type="button" class="lnk" data-go="combo">Xem và gộp</button>' : ""}</div>` : "",
+      dups.length ? `<div class="arow">${ico("box", "i-amber")}<div><b>${N(dups.length)} sản phẩm bị tách thành nhiều mã</b><span class="muted">Trùng tên, hoặc tên của mã này là mã của sản phẩm kia, nên tồn bị chia ra nhiều dòng: ${dups.slice(0, 3).map((g) => esc(g.name)).join(", ")}${dups.length > 3 ? "…" : ""}</span></div>${CAN_SETUP ? '<button type="button" class="lnk" data-go="combo">Xem và gộp</button>' : ""}</div>` : "",
       unmapped.length ? `<div class="arow">${ico("plug", "i-amber")}<div><b>${N(unmapped.reduce((t, p) => t + +p.orders, 0))} đơn chưa biết trừ kho nào</b><span class="muted">Kho trên POS chưa gán: ${unmapped.slice(0, 3).map((p) => "“" + esc(p.pos_name) + "”").join(", ")}${unmapped.length > 3 ? "…" : ""}</span></div>${CAN_CFG ? '<button type="button" class="lnk" data-go="kho">Gán kho</button>' : '<span class="muted">Báo quản lý</span>'}</div>` : "",
     ].filter(Boolean).join("");
     const attnCard = attn ? `<div class="attnline" role="status" aria-label="Cần chú ý">${attn}</div>` : "";
@@ -936,7 +938,7 @@
       wait && showWeb && rev.sinceErr ? `<div class="msg warn" role="status">Chưa tính được số trên web tại thời điểm đếm${/stock_since|schema cache/i.test(rev.sinceErr) ? ": cần chạy file SQL 20261209020000_stock_since.sql trên Supabase" : ": " + esc(rev.sinceErr)}.</div>` : "",
       wait && showWeb && !rev.sinceErr && !hasWeb ? `<div class="msg muted">${!base ? "Kho này chưa có mốc kiểm kho trước đó nên chưa có số trên web để so." : "Ngày đếm trước mốc kiểm kho hiện tại của kho nên không so được với số trên web."}</div>` : "",
       future && showWeb ? `<div class="msg warn">Mốc là đầu ngày ${fmtD(d.as_of)}, chưa tới. Đơn gửi đi từ giờ tới hết hôm nay chưa trừ vào “Trên web lúc đếm”: nên duyệt từ ngày ${fmtD(d.as_of)} để số so sánh đủ.</div>` : "",
-      wait && IS_KHO ? '<div class="msg muted">Phiếu đang chờ kế toán đối chiếu. Tồn trên web chưa đổi. Nếu tải nhầm file, bấm “Rút lại phiếu” rồi gửi lại.</div>' : "",
+      wait && (IS_KHO || NO_DEL) ? '<div class="msg muted">Phiếu đang chờ kế toán đối chiếu. Tồn trên web chưa đổi. Nếu tải nhầm file, bấm “Rút lại phiếu” rồi gửi lại.</div>' : "",
       wait && CAN_APPROVE && own ? '<div class="msg muted">Phiếu do chính tài khoản này gửi: cần một kế toán, quản lý hoặc admin khác duyệt.</div>' : "",
     ].join("");
     const strip = `<div class="statstrip" style="margin:12px 0"><div><span class="l">Số mã đếm</span><b>${N(d.n)}</b></div><div><span class="l">Tổng số đếm</span><b>${Q(d.total)}</b></div>
@@ -946,7 +948,7 @@
       ${view.slice(0, 500).map((x) => `<tr><td class="l mono">${esc(x.code)}</td><td class="l">${esc(x.name)}</td>${hasWeb ? `<td>${x.web == null ? "–" : Q(x.web)}</td>` : ""}<td><b>${Q(x.qty)}</b></td>${hasWeb ? `<td>${x.diff == null ? "–" : sg(x.diff)}</td><td class="l">${x.big ? '<span class="pill p-bad">Lệch lớn</span> ' : ""}${x.missing ? '<span class="pill p-mute" title="Web đang có tồn nhưng file kiểm kho không có mã này: duyệt thì tồn về 0">Không có trong file</span>' : ""}</td>` : ""}</tr>`).join("")}
       </tbody></table></div>${view.length > 500 ? `<p class="hint keep">Hiện 500 / ${N(view.length)} dòng. Tải báo cáo để xem đủ.</p>` : ""}`
       : `<div class="msg pos" role="status">${rev.only === "big" ? "Không có mã nào lệch lớn." : "Số đếm khớp với số trên web ở mọi mã."}</div>`;
-    const ok = wait && CAN_APPROVE && !own, wd = wait && (CAN_APPROVE || d.created_by === ME.id);
+    const ok = wait && CAN_APPROVE && !own, wd = wait && !NO_DEL && (CAN_APPROVE || d.created_by === ME.id);
     const actions = `${ok ? `<div class="frow"><label style="flex:1 1 320px">Ghi chú duyệt, hoặc lý do yêu cầu đếm lại<input type="text" id="revNote" maxlength="300" value="${esc(rev.note)}" placeholder="VD: đếm lại mã ABC, XYZ và chụp ảnh kệ"></label></div>` : ""}
       ${rev.msg ? `<div class="msg neg" role="status">${rev.msg}</div>` : ""}
       <div class="formrow">${ok ? `<button type="button" class="btn ${arm === "revok" ? "danger" : ""}" id="revOk">${arm === "revok" ? "Bấm lần nữa: thay mốc tồn của kho bằng số đếm này" : "Duyệt, dùng làm mốc tồn"}</button><button type="button" class="btn ghost" id="revNo">Yêu cầu đếm lại</button>` : ""}
@@ -1042,7 +1044,7 @@
     const singleCard = single ? `<div class="card c-cyan"><div class="cardhead"><div><h2>Kiểm lẻ vài mã</h2><p class="hint keep">Chỉ đếm lại một vài sản phẩm, không cần làm file cho cả kho. Nhập số thực tế đang có, web tự cộng / trừ phần chênh lệch; các mã khác và mốc kiểm kho giữ nguyên.</p></div></div>${vForm()}</div>` : "";
     const sg = (q) => `<b class="${q < 0 ? "neg" : "pos"}">${q > 0 ? "+" : "−"}${Q(Math.abs(q))}</b>`;
     const re = retEdit && asOf(retEdit.wh) ? retEdit : null, ra = re && asOf(re.wh);
-    const retCard = re && CAN_WRITE ? `<div class="card c-amber"><div class="cardhead"><div><h2>Hàng hoàn sau kiểm kho · ${esc(whName(re.wh))}</h2><p class="hint keep">Web cộng hàng hoàn vào tồn theo ngày kho bấm “đã hoàn” trên POS. Nếu lúc đếm (mốc ${fmtD(ra)}) trong kho có kiện hoàn <b>đã đếm chung</b> nhưng sau đó mới bấm trên POS, các kiện đó đang bị cộng hai lần. Chọn ngày kho bấm xong các kiện đó để web không cộng lại.</p></div></div>
+    const retCard = re && CAN_SETUP ? `<div class="card c-amber"><div class="cardhead"><div><h2>Hàng hoàn sau kiểm kho · ${esc(whName(re.wh))}</h2><p class="hint keep">Web cộng hàng hoàn vào tồn theo ngày kho bấm “đã hoàn” trên POS. Nếu lúc đếm (mốc ${fmtD(ra)}) trong kho có kiện hoàn <b>đã đếm chung</b> nhưng sau đó mới bấm trên POS, các kiện đó đang bị cộng hai lần. Chọn ngày kho bấm xong các kiện đó để web không cộng lại.</p></div></div>
       <div class="editor stkform"><div class="frow"><label>Không cộng hàng hoàn bấm trên POS tới hết ngày<input type="date" id="retDay" value="${esc(re.day)}" min="${esc(ra)}"></label></div>
         <div class="msg muted">Kiện hoàn mới thật sự về trong mấy ngày đó cũng không được cộng, nên tồn trên web có thể thấp hơn thực tế một chút: an toàn cho marketing. Lần kiểm kho sau sẽ khớp lại. Tốt nhất: kho bấm “đã hoàn” trên POS cho hết kiện đang có <b>trước khi đếm</b>.</div>
         ${re.msg ? `<div class="msg neg" role="status">${re.msg}</div>` : ""}
@@ -1057,7 +1059,7 @@
         return `<tr><td class="l">${fmtD(b.as_of)}<div class="sub2">tính từ đầu ngày</div></td><td class="l"><span class="pill p-warn">Kiểm cả kho</span></td><td class="l"><b>${esc(whName(b.wh))}</b></td>
           <td class="l" style="white-space:normal"><b>${N(b.n)}</b> mã · tổng số đếm <b>${Q(b.qty)}</b>${ap ? `<div class="sub2">${ap.n_diff ? `${N(ap.n_diff)} mã lệch · thừa +${Q(ap.plus || 0)} · thiếu −${Q(ap.minus || 0)}` : "khớp với số trên web"} · duyệt bởi ${esc(ap.reviewed_by_name || "")}</div>` : ""}</td><td class="l muted">${esc(b.who || "")}</td>
           <td class="l">${cur ? '<span class="pill p-good">Đang dùng làm mốc</span>' : '<span class="pill p-mute">Đã có lần mới hơn</span>'}${cur && retFrom(b.wh) ? `<div class="sub2">hàng hoàn: cộng từ ${fmtD(retFrom(b.wh))}</div>` : ""}</td>
-          ${CAN_WRITE ? `<td class="actions">${ap ? `<button type="button" class="lnk" data-rev="${ap.id}">Chênh lệch</button>` : ""}${cur && (CAN_APPROVE || !DRAFT_OK) ? `<button type="button" class="lnk" data-retedit="${esc(b.wh)}">Hàng hoàn</button>` : ""}<button type="button" class="lnk" data-dlcount="${esc(b.wh + "|" + b.as_of)}">Tải file</button>${CAN_APPROVE || !DRAFT_OK ? `<button type="button" class="lnk ${arm === id ? "danger" : ""}" data-delcount="${esc(b.wh + "|" + b.as_of)}">${arm === id ? "Bấm lần nữa để xoá" : "Xoá"}</button>` : ""}</td>` : ""}</tr>`; }
+          ${CAN_WRITE ? `<td class="actions">${ap ? `<button type="button" class="lnk" data-rev="${ap.id}">Chênh lệch</button>` : ""}${cur && CAN_SETUP && (CAN_APPROVE || !DRAFT_OK) ? `<button type="button" class="lnk" data-retedit="${esc(b.wh)}">Hàng hoàn</button>` : ""}<button type="button" class="lnk" data-dlcount="${esc(b.wh + "|" + b.as_of)}">Tải file</button>${!NO_DEL && (CAN_APPROVE || !DRAFT_OK) ? `<button type="button" class="lnk ${arm === id ? "danger" : ""}" data-delcount="${esc(b.wh + "|" + b.as_of)}">${arm === id ? "Bấm lần nữa để xoá" : "Xoá"}</button>` : ""}</td>` : ""}</tr>`; }
       const ids = x.items.map((m) => m.id).join(","), id = "a:" + ids, late = asOf(x.wh) && x.day < asOf(x.wh);
       return `<tr><td class="l">${fmtD(x.day)}</td><td class="l"><span class="pill p-info">Kiểm lẻ</span></td><td class="l"><b>${esc(whName(x.wh))}</b></td>
         <td class="l" style="white-space:normal">${x.items.slice(0, 4).map((m) => esc(m.name || m.code) + " " + sg(+m.qty)).join(" · ")}${x.items.length > 4 ? ` · <span class="muted">và ${N(x.items.length - 4)} mã nữa</span>` : ""}${x.note ? `<div class="sub2">${esc(x.note)}</div>` : ""}</td>
@@ -1187,9 +1189,9 @@
   }
   function dupCard() {
     const gs = dupGroups();
-    if (!gs.length && !MERGED.length && !mergeMsg && !CAN_WRITE) return "";
+    if (!gs.length && !MERGED.length && !mergeMsg && !CAN_SETUP) return "";
     const plist = products("all"), armMan = arm === "mgman";
-    const man = CAN_WRITE ? `<details class="mgdone" id="mgMan" ${mgMan.open ? "open" : ""}><summary>Gộp hai mã bất kỳ</summary>
+    const man = CAN_SETUP ? `<details class="mgdone" id="mgMan" ${mgMan.open ? "open" : ""}><summary>Gộp hai mã bất kỳ</summary>
       <form id="mgManForm" class="stkform" novalidate style="margin-top:8px"><p class="hint keep" style="margin:0 0 8px">Dùng khi hai mã là cùng một món hàng nhưng web không tự nhận ra. Đơn bán, hàng chờ gửi, phiếu nhập và số kiểm kho của mã phụ sẽ tính vào mã chính; bỏ gộp được ở “Mã đã gộp”.</p>
       <div class="frow"><label class="grow">Mã phụ (gộp đi)<input type="text" id="mgFrom" list="mgCodes" value="${esc(mgMan.from)}" placeholder="Gõ mã hoặc tên sản phẩm" autocomplete="off"></label>
       <label class="grow">Gộp vào mã chính<input type="text" id="mgTo" list="mgCodes" value="${esc(mgMan.to)}" placeholder="Gõ mã hoặc tên sản phẩm" autocomplete="off"></label>
@@ -1199,20 +1201,20 @@
     const keepOf = (g) => (g.items.find((a) => a.pk === mgKeep.get(g.key)) || g.items[0]).pk;
     const sel = gs.filter((g) => !mgOff.has(g.key));
     const rows = gs.map((g) => g.items.map((a, i) => `<tr${i ? "" : ' class="grpfirst"'}>
-        ${CAN_WRITE ? `<td class="l">${i ? "" : `<input type="checkbox" data-mgon="${esc(g.key)}" ${mgOff.has(g.key) ? "" : "checked"} ${mgRun ? "disabled" : ""} aria-label="Gộp nhóm ${esc(g.name)}">`}</td>` : ""}
+        ${CAN_SETUP ? `<td class="l">${i ? "" : `<input type="checkbox" data-mgon="${esc(g.key)}" ${mgOff.has(g.key) ? "" : "checked"} ${mgRun ? "disabled" : ""} aria-label="Gộp nhóm ${esc(g.name)}">`}</td>` : ""}
         <td class="l">${i ? "" : "<b>" + esc(g.name) + "</b>"}</td><td class="l">${esc(a.code)}${pk(a.name) !== pk(g.name) ? `<div class="sub2">${esc(a.name)}</div>` : ""}</td>
         <td>${a.on == null ? "–" : Q(a.on)}</td><td>${Q(a.s30)}</td>
-        ${CAN_WRITE ? `<td class="l"><label class="mgkeep"><input type="radio" name="mk_${esc(g.key)}" data-mgkeep="${esc(a.pk)}" data-grp="${esc(g.key)}" ${keepOf(g) === a.pk ? "checked" : ""} ${mgRun ? "disabled" : ""}> ${keepOf(g) === a.pk ? "<b>Mã chính</b>" : '<span class="muted">Chọn làm mã chính</span>'}</label></td>` : ""}</tr>`).join("")).join("");
-    const done = MERGED.length ? `<details class="mgdone"><summary>Mã đã gộp · ${N(MERGED.length)}</summary><div class="tw" style="max-height:320px;overflow:auto"><table><thead><tr><th class="l">Mã phụ</th><th class="l">Tính vào mã</th><th class="l">Người gộp</th>${CAN_WRITE ? "<th></th>" : ""}</tr></thead><tbody>
-      ${MERGED.map((x) => `<tr><td class="l">${esc(x.alias_key)}</td><td class="l"><b>${esc(x.code)}</b></td><td class="l muted">${esc(x.updated_by_name || "")}</td>${CAN_WRITE ? `<td class="actions"><button type="button" class="lnk" data-unmerge="${esc(x.alias_key)}">Bỏ gộp</button></td>` : ""}</tr>`).join("")}</tbody></table></div></details>` : "";
-    const bar = CAN_WRITE && gs.length ? `<div class="formrow" style="margin:0 0 10px;align-items:center">
+        ${CAN_SETUP ? `<td class="l"><label class="mgkeep"><input type="radio" name="mk_${esc(g.key)}" data-mgkeep="${esc(a.pk)}" data-grp="${esc(g.key)}" ${keepOf(g) === a.pk ? "checked" : ""} ${mgRun ? "disabled" : ""}> ${keepOf(g) === a.pk ? "<b>Mã chính</b>" : '<span class="muted">Chọn làm mã chính</span>'}</label></td>` : ""}</tr>`).join("")).join("");
+    const done = MERGED.length ? `<details class="mgdone"><summary>Mã đã gộp · ${N(MERGED.length)}</summary><div class="tw" style="max-height:320px;overflow:auto"><table><thead><tr><th class="l">Mã phụ</th><th class="l">Tính vào mã</th><th class="l">Người gộp</th>${CAN_SETUP ? "<th></th>" : ""}</tr></thead><tbody>
+      ${MERGED.map((x) => `<tr><td class="l">${esc(x.alias_key)}</td><td class="l"><b>${esc(x.code)}</b></td><td class="l muted">${esc(x.updated_by_name || "")}</td>${CAN_SETUP ? `<td class="actions"><button type="button" class="lnk" data-unmerge="${esc(x.alias_key)}">Bỏ gộp</button></td>` : ""}</tr>`).join("")}</tbody></table></div></details>` : "";
+    const bar = CAN_SETUP && gs.length ? `<div class="formrow" style="margin:0 0 10px;align-items:center">
         ${mgRun ? `<span class="spinner"></span> <b>Đang gộp ${N(mgRun.done)} / ${N(mgRun.total)} nhóm…</b> <span class="muted">Đừng đóng trang.</span><div class="bar" style="flex:1 1 160px;margin:0"><i style="width:${Math.round(mgRun.done / mgRun.total * 100)}%"></i></div>`
         : `<button type="button" class="btn sm ${arm === "mgall" ? "danger" : ""}" id="mgAll" ${sel.length ? "" : "disabled"}>${arm === "mgall" ? `Bấm lần nữa để gộp ${N(sel.length)} nhóm` : `Gộp ${N(sel.length)} nhóm đã chọn`}</button>
           <button type="button" class="btn ghost sm" id="mgToggle">${sel.length === gs.length ? "Bỏ chọn tất cả" : "Chọn tất cả"}</button>
           <span class="muted">Mã chính mặc định là mã bán nhiều nhất 30 ngày qua.</span>`}</div>` : "";
     return `<div class="card c-orange"><div class="cardhead"><div><h2>Sản phẩm bị tách thành nhiều mã${gs.length ? " · " + N(gs.length) : ""}</h2><p class="hint keep">Trên POS có sản phẩm cùng tên nhưng khác mã, hoặc tên của mã này lại là mã của sản phẩm kia, nên tồn bị chia ra nhiều dòng. Nhóm nào là <b>cùng một món hàng trong kho</b> thì để dấu tích và chọn <b>mã chính</b>: đơn bán, hàng chờ gửi, phiếu nhập và số kiểm kho của các mã còn lại sẽ tính chung vào mã chính. Nhóm nào là hai món khác nhau thì bỏ tích.</p></div></div>
       ${mergeMsg ? `<div class="msg" role="status">${mergeMsg}</div>` : ""}${bar}
-      ${gs.length ? `<div class="tw" style="max-height:60vh;overflow:auto"><table class="mgtab"><thead><tr>${CAN_WRITE ? '<th class="l"><span class="sr-only">Gộp</span></th>' : ""}<th class="l">Tên sản phẩm</th><th class="l">Mã trên POS</th><th>Tồn thực tế</th><th>Bán 30 ngày</th>${CAN_WRITE ? '<th class="l">Mã chính</th>' : ""}</tr></thead><tbody>${rows}</tbody></table></div>` : (mergeMsg ? "" : '<p class="muted" style="margin:0">Web không thấy sản phẩm nào bị tách mã. Nếu vẫn có, dùng “Gộp hai mã bất kỳ” bên dưới.</p>')}
+      ${gs.length ? `<div class="tw" style="max-height:60vh;overflow:auto"><table class="mgtab"><thead><tr>${CAN_SETUP ? '<th class="l"><span class="sr-only">Gộp</span></th>' : ""}<th class="l">Tên sản phẩm</th><th class="l">Mã trên POS</th><th>Tồn thực tế</th><th>Bán 30 ngày</th>${CAN_SETUP ? '<th class="l">Mã chính</th>' : ""}</tr></thead><tbody>${rows}</tbody></table></div>` : (mergeMsg ? "" : '<p class="muted" style="margin:0">Web không thấy sản phẩm nào bị tách mã. Nếu vẫn có, dùng “Gộp hai mã bất kỳ” bên dưới.</p>')}
       ${man}${done}</div>`;
   }
   // Gộp nhiều nhóm một lượt: mỗi nhóm gộp các mã còn lại vào mã chính. Chạy 4 việc song song, có tiến độ.
@@ -1286,12 +1288,12 @@
         ${e.manual ? `<button type="button" class="btn ghost" id="kitAuto">Về cách tự tách</button>` : ""}
         <button type="button" class="btn ghost" id="kitCancel">Huỷ</button></div></form>` : "";
     return `${dupCard()}<div class="card c-cyan"><div class="cardhead"><div><h2>Combo / bộ sản phẩm</h2><p class="hint keep">Mã bán trên POS gồm nhiều món (VD “ACSE + CER + BRR”, “Aqua Clean Tabletsx2”) được tách ra để trừ đúng từng món trong kho. Web tự tách theo dấu <b>+</b> và đuôi <b>x2, x3…</b>; bộ nào tách sai hoặc tên không theo quy tắc thì sửa / khai báo ở đây.</p></div>
-        ${CAN_WRITE && !e ? '<button type="button" class="btn sm" id="kitNew">+ Khai báo combo</button>' : ""}</div>
+        ${CAN_SETUP && !e ? '<button type="button" class="btn sm" id="kitNew">+ Khai báo combo</button>' : ""}</div>
       ${editor}${!e && kitMsg ? `<div class="msg">${kitMsg}</div>` : ""}
       <div class="frow" style="margin:12px 0 10px"><input type="search" id="kitq" placeholder="Tìm mã combo hoặc món" value="${esc(kitQ)}" aria-label="Tìm combo" style="max-width:280px"><span class="muted">${N(list.length)} combo · bán trong 45 ngày qua</span></div>
-      ${list.length ? `<div class="tw"><table><thead><tr><th class="l">Mã bán trên POS</th><th class="l">Trừ kho các món</th><th>Đơn 45 ngày</th><th class="l">Cách tách</th>${CAN_WRITE ? "<th></th>" : ""}</tr></thead><tbody>
+      ${list.length ? `<div class="tw"><table><thead><tr><th class="l">Mã bán trên POS</th><th class="l">Trừ kho các món</th><th>Đơn 45 ngày</th><th class="l">Cách tách</th>${CAN_SETUP ? "<th></th>" : ""}</tr></thead><tbody>
         ${list.slice(0, 500).map((k) => `<tr><td class="l"><b>${esc(k.code)}</b></td><td class="l" style="white-space:normal">${partsTxt(k.parts)}</td><td>${N(k.orders)}</td>
-          <td class="l">${k.manual ? '<span class="pill p-info">Khai báo tay</span>' : '<span class="pill p-mute">Tự tách</span>'}</td>${CAN_WRITE ? `<td class="actions"><button type="button" class="lnk" data-editkit="${esc(k.code)}">Sửa</button></td>` : ""}</tr>`).join("")}
+          <td class="l">${k.manual ? '<span class="pill p-info">Khai báo tay</span>' : '<span class="pill p-mute">Tự tách</span>'}</td>${CAN_SETUP ? `<td class="actions"><button type="button" class="lnk" data-editkit="${esc(k.code)}">Sửa</button></td>` : ""}</tr>`).join("")}
       </tbody></table></div>${list.length > 500 ? `<p class="hint keep">Hiện 500 / ${N(list.length)} – gõ vào ô tìm để lọc.</p>` : ""}` : Shell.empty("box", kitQ ? "Không có combo khớp" : "Chưa thấy combo nào", kitQ ? "Thử từ khoá khác." : "Đơn 45 ngày qua chưa có mã bán nào gồm nhiều món.", "")}</div>`;
   }
   function readKit() {

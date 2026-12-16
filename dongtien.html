@@ -9,7 +9,7 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Be+Vietnam+Pro:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap">
-<script src="js/i18n.js?v=20261223a"></script>
+<script src="js/i18n.js?v=20261223b"></script>
 <link rel="icon" type="image/png" href="img/favicon.png">
 <link rel="stylesheet" href="css/app.css?v=20261223c">
 </head>
@@ -28,8 +28,8 @@
 <script defer src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
 <script src="config.js?v=20261212c"></script>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.109.0/dist/umd/supabase.js"></script>
-<script src="js/auth.js?v=20261218a"></script>
-<script src="js/shell.js?v=20261223a"></script>
+<script src="js/auth.js?v=20261223a"></script>
+<script src="js/shell.js?v=20261223b"></script>
 <script>
 (async function () {
   const ME = await Auth.requireAuth();
@@ -42,6 +42,8 @@
     $("#view").innerHTML = `<div class="card">${Shell.empty("lock", "Không có quyền", "Màn Dòng tiền dành cho admin, ban lãnh đạo và kế toán.", '<a class="btn ghost sm" href="./">Về bảng điều hành</a>')}</div>`;
     return;
   }
+  // Kế toán viên: chỉ tab Sổ thu chi, được thêm và sửa giao dịch; không xoá, không tải file thay sổ, không sửa quỹ (database cũng chặn).
+  const IS_KTV = ME.role === "ke_toan_vien", CAN_ENTRY = ["admin", "ke_toan", "ke_toan_vien"].includes(ME.role);
   const CAN_WRITE = ["admin", "ke_toan"].includes(ME.role), WHO = ME.full_name || ME.email || "";
 
   // ---------- tiện ích ----------
@@ -74,8 +76,8 @@
     return /^(vnd|vnđ|đ|d|dong|đồng)$/.test(t) ? "VND" : /^(php|peso|₱)$/.test(t) ? "Peso" : /^(usd|\$)$/.test(t) ? "USD" : /^(cny|rmb|nhândântệ|tệ|¥)$/.test(t) ? "CNY" : /^(thb|baht|฿)$/.test(t) ? "THB" : String(c).trim(); };
 
   // ---------- trạng thái ----------
-  const TABS = [["bd", "Biểu đồ"], ["tq", "Tổng quan"], ["hm", "Theo hạng mục"], ["so", "Sổ thu chi"], ["quy", "Quỹ / tài khoản"]];
-  let tab = (location.hash.slice(1) || "bd"); if (!TABS.some(([k]) => k === tab)) tab = "bd";
+  const TABS = IS_KTV ? [["so", "Sổ thu chi"]] : [["bd", "Biểu đồ"], ["tq", "Tổng quan"], ["hm", "Theo hạng mục"], ["so", "Sổ thu chi"], ["quy", "Quỹ / tài khoản"]];
+  let tab = (location.hash.slice(1) || TABS[0][0]); if (!TABS.some(([k]) => k === tab)) tab = TABS[0][0];
   let CAT = { projects: [], teams: [], channels: [] }, FUNDS = [], dbErr = "";
   const F = { preset: store.get("cf_preset", "month"), from: "", to: "", by: store.get("cf_by", "t") };
   // Phạm vi: null = tất cả; Set = các mục đã tích. shared: gồm khoản chưa gắn dự án / team / kênh.
@@ -225,6 +227,7 @@
   function view() {
     if (dbErr === "sql") return `<div class="card">${Shell.empty("alert", "Chưa bật phần Dòng tiền trên database", "Admin chạy file SQL <b>20261211000000_cash_flow.sql</b> trong Supabase → SQL Editor, rồi tải lại trang.", '<button type="button" class="btn ghost sm" id="reload2">Tải lại</button>')}</div>`;
     if (dbErr) return `<div class="card">${Shell.empty("alert", "Chưa tải được dòng tiền", esc(dbErr), '<button type="button" class="btn ghost sm" id="reload2">Thử lại</button>')}</div>`;
+    if (IS_KTV && tab !== "so") tab = "so";
     if (tab === "quy") return vFunds();
     if (tab === "so") return vLedger();
     if (!SUM) return `<div class="kpis kpis4">${'<div class="kpi"><div class="skel" style="height:12px;width:55%"></div><div class="skel" style="height:26px;width:70%;margin-top:10px"></div></div>'.repeat(4)}</div><div class="card"><p class="muted" role="status">Đang tính dòng tiền…</p><div class="skel" style="height:160px"></div></div>`;
@@ -581,7 +584,7 @@
     const fopts = FUNDS.map((x) => `<option value="${esc(x.id)}" ${L.fund === x.id ? "selected" : ""}>${esc(x.name)}</option>`).join("");
     const tools = `<div class="stkbar"><input type="search" id="lq" placeholder="Tìm diễn giải hoặc hạng mục" value="${esc(L.q)}" aria-label="Tìm diễn giải hoặc hạng mục" style="width:260px;max-width:100%">
       ${lFiltered() ? '<button type="button" class="btn ghost sm" id="lClear">Xoá lọc cột</button>' : ""}
-      <span class="grow"></span>${CAN_WRITE ? `<button type="button" class="btn ghost sm" id="lTrash" aria-expanded="${!!TR}">Lịch sử xoá</button><button type="button" class="btn ghost sm" id="lImp" aria-expanded="${!!L.imp}">Tải sổ thu chi (Excel)</button><button type="button" class="btn sm" id="lAdd" aria-expanded="${!!(L.add || L.multi)}">+ Thêm giao dịch</button>` : ""}</div>`;
+      <span class="grow"></span>${IS_KTV ? `<button type="button" class="btn sm" id="lAdd" aria-expanded="${!!(L.add || L.multi)}">+ Thêm giao dịch</button>` : ""}${CAN_WRITE ? `<button type="button" class="btn ghost sm" id="lTrash" aria-expanded="${!!TR}">Lịch sử xoá</button><button type="button" class="btn ghost sm" id="lImp" aria-expanded="${!!L.imp}">Tải sổ thu chi (Excel)</button><button type="button" class="btn sm" id="lAdd" aria-expanded="${!!(L.add || L.multi)}">+ Thêm giao dịch</button>` : ""}</div>`;
     // Lọc theo từng cột: bấm phễu ở tiêu đề cột (hiện khi rê chuột) để mở hàng lọc.
     const fshow = L.fopen || lFiltered(), [rf, rt] = range();
     const on = { day: L.f.d1 || L.f.d2, cat: L.kind || L.f.cat, fund: L.fund, note: L.f.note, amt: L.f.min || L.f.max };
@@ -590,7 +593,7 @@
       <th class="l"><div class="lfpair"><select id="lKind" aria-label="Lọc loại"><option value="">Mọi loại</option>${Object.entries(KIND).map(([k, l]) => `<option value="${k}" ${L.kind === k ? "selected" : ""}>${l}</option>`).join("")}</select><input type="text" id="lCat" value="${esc(L.f.cat)}" placeholder="Hạng mục chứa…" aria-label="Lọc hạng mục"></div></th>
       <th class="l"><select id="lFund" aria-label="Lọc quỹ"><option value="">Mọi quỹ</option>${FUNDS.map((x) => `<option value="${esc(x.id)}" ${L.fund === x.id ? "selected" : ""}>${esc(x.name)}</option>`).join("")}</select></th>
       <th class="l"><input type="text" id="lNote" value="${esc(L.f.note)}" placeholder="Diễn giải chứa…" aria-label="Lọc diễn giải"></th>
-      <th><div class="lfpair"><input type="text" inputmode="decimal" id="lMin" value="${esc(L.f.min)}" placeholder="Từ" aria-label="Số tiền từ (VNĐ)"><input type="text" inputmode="decimal" id="lMax" value="${esc(L.f.max)}" placeholder="Đến" aria-label="Số tiền đến (VNĐ)"></div></th>${CAN_WRITE ? "<th></th>" : ""}</tr>`;
+      <th><div class="lfpair"><input type="text" inputmode="decimal" id="lMin" value="${esc(L.f.min)}" placeholder="Từ" aria-label="Số tiền từ (VNĐ)"><input type="text" inputmode="decimal" id="lMax" value="${esc(L.f.max)}" placeholder="Đến" aria-label="Số tiền đến (VNĐ)"></div></th>${CAN_ENTRY ? "<th></th>" : ""}</tr>`;
     const balOn = !!L.fund, bf = byId(FUNDS, L.fund) || {};
     const balCell = (r) => { if (!balOn) return ""; const x = BAL.map && BAL.map.get(r.id); if (!x) return `<td><span class="muted">${BAL.err ? "–" : "…"}</span></td>`;
       return `<td><b>${Mc(x.b)}</b>${BAL.fx ? `<div class="sub2">${x.bA < 0 ? "−" : ""}${qf.format(Math.abs(Math.round(x.bA * 100) / 100))} ${esc(BAL.cur)}</div>` : ""}</td>`; };
@@ -602,7 +605,7 @@
       : `<p class="muted" role="status" style="margin:0 0 10px">Đang tính số dư lũy kế…</p>`;
     const pageAll = L.rows && L.rows.length && L.rows.every((r) => L.sel.has(r.id));
     const thead = `<thead><tr><th class="l">${CAN_WRITE && L.rows && L.rows.length ? `<input type="checkbox" id="lSelAll" ${pageAll ? "checked" : ""} aria-label="Chọn mọi giao dịch trang này" style="margin-right:6px">` : ""}Ngày${fb("day", "ngày")}</th><th class="l">Loại · hạng mục${fb("cat", "loại, hạng mục")}</th><th class="l">Quỹ${fb("fund", "quỹ")}</th><th class="l">Diễn giải${fb("note", "diễn giải")}</th><th>Số tiền (VNĐ)${fb("amt", "số tiền")}</th>${balOn ? `<th>Số dư sau GD ${tip("Số dư của quỹ ngay sau giao dịch: số dư đầu kỳ + các giao dịch trước đó trong kỳ (theo ngày, rồi theo thứ tự nhập). Tính trên mọi giao dịch của quỹ, kể cả dòng đang bị ẩn bởi ô lọc khác.")}</th>` : ""}${CAN_WRITE ? '<th><span class="sr-only">Thao tác</span></th>' : ""}</tr>${frow}</thead>`;
-    const cols = (CAN_WRITE ? 6 : 5) + (balOn ? 1 : 0);
+    const cols = (CAN_ENTRY ? 6 : 5) + (balOn ? 1 : 0);
     const body = L.rows == null ? `<p class="muted" role="status">Đang tải sổ…</p><div class="skel" style="height:120px"></div>`
       : L.err ? `<div class="msg neg">Chưa tải được sổ: ${esc(L.err)}</div>`
       : !L.rows.length && !fshow && !L.q ? Shell.empty("inbox", "Không có giao dịch", "Kỳ đang chọn chưa có giao dịch nào.", "")
@@ -610,7 +613,7 @@
         ${L.rows.map((r) => `<tr><td class="l">${CAN_WRITE ? `<input type="checkbox" class="lSel" data-id="${r.id}" ${L.sel.has(r.id) ? "checked" : ""} aria-label="Chọn giao dịch ngày ${fmtD(r.day)}" style="margin-right:6px">` : ""}${fmtD(r.day)}</td><td class="l" style="white-space:normal"><span class="pill ${r.kind === "thu" ? "p-good" : r.kind === "chi" ? "p-bad" : "p-info"}">${KIND[r.kind]}</span> ${esc(r.cat)}</td>
           <td class="l">${esc(fundName(r.fund_id))}${r.fund_to ? ` <span aria-label="sang">→</span> ${esc(fundName(r.fund_to))}` : ""}</td><td class="l" style="white-space:normal;max-width:320px">${esc(r.note)}${r.batch ? `<div class="sub2">từ file ${esc(r.batch)}</div>` : ""}</td>
           <td><b>${r.kind === "chi" ? "−" : ""}${N(r.vnd)}</b>${r.currency && r.currency !== "VND" && r.amount != null ? `<div class="sub2">${qf.format(r.amount)} ${esc(r.currency)} × ${qf.format(r.rate)}</div>` : ""}${r.kind === "chuyen" && r.amount_to != null ? `<div class="sub2">quỹ nhận: ${qf.format(r.amount_to)} ${esc((byId(FUNDS, r.fund_to) || {}).currency || "")}</div>` : ""}</td>${balCell(r)}
-          ${CAN_WRITE ? `<td style="white-space:nowrap"><button type="button" class="btn ghost sm" data-ledit="${r.id}" aria-label="Sửa giao dịch ngày ${fmtD(r.day)}">Sửa</button> <button type="button" class="btn ghost sm" data-ldel="${r.id}">${L.arm === r.id ? "Bấm lần nữa để xoá" : "Xoá"}</button></td>` : ""}</tr>`).join("") || `<tr><td class="l muted" colspan="${cols}">Không có giao dịch khớp bộ lọc. <button type="button" class="lnk" id="lClear2">Xoá lọc</button></td></tr>`}</tbody></table></div>
+          ${CAN_ENTRY ? `<td style="white-space:nowrap"><button type="button" class="btn ghost sm" data-ledit="${r.id}" aria-label="Sửa giao dịch ngày ${fmtD(r.day)}">Sửa</button>${IS_KTV ? "" : ` <button type="button" class="btn ghost sm" data-ldel="${r.id}">${L.arm === r.id ? "Bấm lần nữa để xoá" : "Xoá"}</button>`}</td>` : ""}</tr>`).join("") || `<tr><td class="l muted" colspan="${cols}">Không có giao dịch khớp bộ lọc. <button type="button" class="lnk" id="lClear2">Xoá lọc</button></td></tr>`}</tbody></table></div>
         <div class="formrow" style="justify-content:space-between"><span class="muted">${L.rows.length ? `${N(L.page * LIM + 1)}–${N(L.page * LIM + L.rows.length)} / ` : ""}${N(L.total)} giao dịch</span><span><button type="button" class="btn ghost sm" id="lPrev" ${L.page ? "" : "disabled"}>Trang trước</button> <button type="button" class="btn ghost sm" id="lNext" ${(L.page + 1) * LIM < L.total ? "" : "disabled"}>Trang sau</button></span></div>`;
     const canBulk = CAN_WRITE && (lFiltered() || L.q.trim()) && L.rows && L.total > 0;
     // Xoá hàng loạt: các dòng đã tích, hoặc mọi giao dịch đang lọc. Bấm hai lần; xoá xong có nút khôi phục.

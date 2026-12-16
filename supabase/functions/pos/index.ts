@@ -497,7 +497,7 @@ async function handle(req: Request): Promise<Response> {
 
     // Kéo phiếu nhập kho từ POS ngay (nút ở Tồn kho → Phiếu kho).
     if (body.action === "purchases") {
-      if (!["admin", "quan_ly", "ke_toan", "kho"].includes(role || "")) return json({ error: "Chỉ admin, quản lý, kế toán hoặc kho" }, 403);
+      if (!["admin", "quan_ly", "ke_toan", "ke_toan_vien", "kho"].includes(role || "")) return json({ error: "Chỉ admin, quản lý, kế toán hoặc kho" }, 403);
       // Trước khi lấy phiếu: đọc danh mục sản phẩm để gộp mã cũ về mã hiện tại (lỗi ở đây không chặn việc lấy phiếu).
       let catalog: unknown = null;
       try { catalog = await syncImages(sb, deadline - 30_000); } catch (e) { catalog = { error: String((e as Error).message || e).slice(0, 200) }; }
@@ -506,7 +506,7 @@ async function handle(req: Request): Promise<Response> {
 
     // Lấy ảnh sản phẩm từ POS ngay (nút ở Tồn kho).
     if (body.action === "images") {
-      if (!["admin", "quan_ly", "ke_toan", "kho"].includes(role || "")) return json({ error: "Chỉ admin, quản lý, kế toán hoặc kho" }, 403);
+      if (!["admin", "quan_ly", "ke_toan", "ke_toan_vien", "kho"].includes(role || "")) return json({ error: "Chỉ admin, quản lý, kế toán hoặc kho" }, 403);
       return json({ ok: true, ...(await syncImages(sb, deadline)) });
     }
 

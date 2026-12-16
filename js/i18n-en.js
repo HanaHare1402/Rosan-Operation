@@ -3623,6 +3623,9 @@ window.I18N_EN = {
 "Trễ 1 ngày": "1 day late",
 "Trễ 2–3 ngày": "2–3 days late",
 "Trễ trên 3 ngày": "More than 3 days late",
-"Không hoàn thành": "Not completed"
+"Không hoàn thành": "Not completed",
+"Kế toán viên": "Accounting staff",
+" (Dòng tiền chỉ có Sổ thu chi; được thêm, sửa số liệu, không được xoá)": " (Cash flow: ledger only; can add and edit, cannot delete)",
+"Cách đặt mục tiêu (bấm để xem)": "How to set a goal (click to view)"
 };
 if (window.I18N && I18N._start) I18N._start();

@@ -8,6 +8,7 @@
     truong_team: "Trưởng team",
     marketing: "Marketing",
     ke_toan: "Kế toán",
+    ke_toan_vien: "Kế toán viên",
     van_don: "Vận đơn",
     kho: "Kho",
     sale: "Sale",
@@ -23,6 +24,9 @@
     truong_team: ["tongquan", "team", "nhansu", "sanpham", "tonkho", "donhang", "kpi", "chiphi", "canhbao"],
     marketing: ["tongquan", "nhansu", "sanpham", "tonkho", "donhang", "kpi", "chiphi", "canhbao"],
     ke_toan: ["tongquan", "tonkho", "donhang", "kqkd", "kpi", "chiphi", "canhbao", "caidat", "dongtien", "congviec", "tygia", "giavon"],
+    // Kế toán viên: chỉ Nhập xuất tồn (nhập phiếu, gửi phiếu kiểm kho), Sổ thu chi của Dòng tiền (thêm, sửa giao dịch) và việc của mình.
+    // Không xoá được phiếu kho, giao dịch, chứng từ nào; database chặn cả xoá lẫn đọc số liệu khác (file SQL 20261223010000_ke_toan_vien.sql).
+    ke_toan_vien: ["tonkho", "dongtien", "congviec"],
     van_don: ["donhang", "canhbao", "congviec"],
     kho: ["sanpham", "tonkho", "donhang", "canhbao", "congviec"],
     sale: ["tongquan", "nhansu", "donhang", "sanpham"],
@@ -39,7 +43,7 @@
     team: "Team được gán",
     self: "Chỉ của mình",
   };
-  const DEFAULT_SCOPE = { admin: "all", lanh_dao: "all", ke_toan: "all", quan_ly: "project", van_don: "project", kho: "project", truong_team: "team", marketing: "self", sale: "self", truong_rd: "all", rd: "project" };
+  const DEFAULT_SCOPE = { admin: "all", lanh_dao: "all", ke_toan: "all", ke_toan_vien: "self", quan_ly: "project", van_don: "project", kho: "project", truong_team: "team", marketing: "self", sale: "self", truong_rd: "all", rd: "project" };
 
   // Tab nào của trang Quản trị mỗi vai trò được vào.
   const ADMIN_TABS = {
