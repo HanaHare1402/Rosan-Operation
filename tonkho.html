@@ -27,7 +27,7 @@
 <script defer src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
 <script src="config.js?v=20261212c"></script>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.109.0/dist/umd/supabase.js"></script>
-<script src="js/auth.js?v=20261223e"></script>
+<script src="js/auth.js?v=20261223f"></script>
 <script src="js/shell.js?v=20261223f"></script>
 <script>
 (async function () {
@@ -69,6 +69,8 @@
   // Kế toán viên: nhập phiếu kho, gửi phiếu kiểm kho; không xoá phiếu / số kiểm kho, không sửa combo, gộp mã, mốc hàng hoàn (database cũng chặn).
   const NO_DEL = ME.role === "ke_toan_vien", CAN_SETUP = CAN_WRITE && !NO_DEL;
   const CAN_CFG = ["admin", "quan_ly"].includes(ME.role);
+  // Đối chiếu / cập nhật ngày hoàn theo POS: kế toán viên cũng dùng được (chỉ ghi lại đơn theo POS, không xoá gì).
+  const CAN_POSFIX = CAN_APPROVE || ME.role === "ke_toan_vien";
   let NT = null;
   let ADJ = [], kFilter = "all", pFilter = "all", pQ = ""; // phiếu điều chỉnh (kiểm lẻ); bộ lọc tab Kiểm kho / Phiếu kho
   // Giá vốn file theo mã: tháng gần nhất có giá, không sau tháng m.
@@ -353,7 +355,7 @@
       <label class="sr-only" for="bcWh">Kho</label><select id="bcWh"><option value="all">Tất cả kho</option>${whs.map((w) => `<option value="${esc(w.id)}" ${w.id === BC.wh ? "selected" : ""}>${esc(w.name)}</option>`).join("")}</select>
       <input type="search" id="bcq" placeholder="Tìm mã hoặc tên hàng" value="${esc(BC.q)}" aria-label="Tìm mã hoặc tên hàng"><span class="grow"></span>
       <label style="display:inline-flex;gap:6px;align-items:center"><input type="checkbox" id="bcVal" ${BC.val ? "checked" : ""}> Hiện giá trị</label>
-      ${bcFiltered() ? '<button type="button" class="btn ghost sm" id="bcClear">Xoá lọc cột</button>' : ""}${ct ? "" : '<button type="button" class="btn ghost sm" id="bcReset" title="Đưa độ rộng các cột về mặc định">Cột mặc định</button>'}${CAN_APPROVE ? `<button type="button" class="btn ghost sm" id="rfOpen" ${RF.run ? "disabled" : ""} title="Hỏi lại POS thời điểm hoàn của mọi đơn hoàn trong kỳ và sửa đơn web ghi lệch">${Shell.icon("refresh")} Cập nhật ngày hoàn theo POS</button>` : ""}<button type="button" class="btn ghost sm" id="bcExport" ${BC.rows && BC.rows.length ? "" : "disabled"}>Tải Excel</button></div>${vRf(from, to)}`;
+      ${bcFiltered() ? '<button type="button" class="btn ghost sm" id="bcClear">Xoá lọc cột</button>' : ""}${ct ? "" : '<button type="button" class="btn ghost sm" id="bcReset" title="Đưa độ rộng các cột về mặc định">Cột mặc định</button>'}${CAN_POSFIX ? `<button type="button" class="btn ghost sm" id="rfOpen" ${RF.run ? "disabled" : ""} title="Hỏi lại POS thời điểm hoàn của mọi đơn hoàn trong kỳ và sửa đơn web ghi lệch">${Shell.icon("refresh")} Cập nhật ngày hoàn theo POS</button>` : ""}<button type="button" class="btn ghost sm" id="bcExport" ${BC.rows && BC.rows.length ? "" : "disabled"}>Tải Excel</button></div>${vRf(from, to)}`;
     const head = `<div class="bctitle"><h2>${ct ? "Sổ chi tiết vật tư hàng hoá" : "Tổng hợp tồn kho"} ${tip("Đầu kỳ + Nhập mua + Nhập hoàn − Xuất kho ± Xử lý chênh lệch = Cuối kỳ. Nhập mua: phiếu nhập và hàng chuyển từ kho khác đến. Nhập hoàn: hàng khách hoàn về kho. Xuất kho: hàng gửi đi (đơn vị vận chuyển) và chuyển sang kho khác. Xử lý chênh lệch: số điều chỉnh khi duyệt kiểm kho (dương = thừa, tăng tồn; âm = thiếu, giảm tồn). Giá trị = số lượng × giá vốn của tháng cuối kỳ: lấy theo file đơn giá (Báo cáo → Giá vốn); tháng đó chưa có giá trong file thì lấy giá gần nhất về thời gian giữa giá nhập gần nhất và giá vốn đang áp dụng gần nhất (tháng trước đó trong file).")}</h2><p>Kho: ${esc(whTxt)}, ${perShow}</p></div>`;
     const notes = BC.notes.map((n) => `<div class="msg muted">${n}</div>`).join("");
     if (ct && !BC.err && !BC.loading && BC.rows) return vLedger(bar, whTxt, perShow, notes);
@@ -503,7 +505,7 @@
     const pager = pages > 1 ? `<div class="formrow" style="margin-top:10px;justify-content:flex-end;align-items:center"><span class="muted">Mã ${N(BC.page * PER + 1)}–${N(Math.min(gs.length, BC.page * PER + PER))} / ${N(gs.length)}</span><button type="button" class="btn ghost sm" data-ledpg="-1" ${BC.page ? "" : "disabled"}>Trang trước</button><button type="button" class="btn ghost sm" data-ledpg="1" ${BC.page < pages - 1 ? "" : "disabled"}>Trang sau</button></div>` : "";
     const empty = !gs.length && bcFiltered() && !BC.sel ? Shell.empty("filter", "Không có mã nào khớp bộ lọc cột", "Thử đổi hoặc bỏ điều kiện lọc.", '<button type="button" class="btn ghost sm" id="bcClear">Xoá lọc cột</button>') : !gs.length ? Shell.empty("inbox", "Không có phát sinh", BC.q ? "Không có mã nào khớp ô tìm có phát sinh trong kỳ. Thử bỏ ô tìm hoặc đổi kỳ." : "Kỳ này không có nhập, xuất nào ở kho đang chọn.", "") : "";
     const nNote = BC.notes.length;
-    return `${bar}${crumbs}<div class="card">${ttl}${nNote ? `<details class="rznote"><summary>${N(nNote)} lưu ý về số liệu</summary>${notes}</details>` : ""}${selR && CAN_APPROVE ? vRc(selR) : ""}
+    return `${bar}${crumbs}<div class="card">${ttl}${nNote ? `<details class="rznote"><summary>${N(nNote)} lưu ý về số liệu</summary>${notes}</details>` : ""}${selR && CAN_POSFIX ? vRc(selR) : ""}
       ${empty || `<div class="tw rzbox"><table class="rztab ledtab" id="tLed" style="min-width:${tw}px">${cols}<thead>${thead}</thead><tbody>${body}</tbody><tfoot>${foot}</tfoot></table></div>${pager}`}
       ${nIdle > 0 ? `<p class="hint keep" style="margin-top:10px">${N(nIdle)} mã chỉ có tồn, không có phát sinh trong kỳ nên không hiện trong sổ (xem ở Tổng hợp).</p>` : ""}</div>`;
   }
