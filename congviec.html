@@ -29,8 +29,8 @@
 <script defer src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
 <script src="config.js?v=20261212c"></script>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.109.0/dist/umd/supabase.js"></script>
-<script src="js/auth.js?v=20261223b"></script>
-<script src="js/shell.js?v=20261223c"></script>
+<script src="js/auth.js?v=20261223c"></script>
+<script src="js/shell.js?v=20261223d"></script>
 <script src="js/chart3d.js?v=20261222a"></script>
 <script>
 (async function () {
@@ -114,8 +114,8 @@
   // ---------- tải dữ liệu ----------
   const isMissing = (e) => e && (/does not exist|could not find|schema cache/i.test(e.message || "") || ["42P01", "42883", "PGRST202", "PGRST205"].includes(e.code));
   async function all(q) { const out = []; for (let i = 0; ; i += 1000) { const { data, error } = await q().range(i, i + 999); if (error) throw error; out.push(...data); if (data.length < 1000) break; } return out; }
-  // Tải dữ liệu: mở trang hiện ngay số đã lưu trên máy lần trước (Shell.cache), đồng thời tải số mới (mọi truy vấn chạy song song), có số mới thì vẽ lại.
-  const CKEY = "kpi:" + ME.id, CFG0 = { ...CFG };
+  // Tải dữ liệu: mọi truy vấn chạy cùng lúc (trước đây nối đuôi 3–4 lượt).
+  const CFG0 = { ...CFG };
   let stale = false;
   function applyData(o) {
     IS_MGR = !!o.mgr; CAN_READ = !!o.read || IS_MGR;
@@ -132,7 +132,6 @@
   }
   async function load() {
     loading = true;
-    if (!loadedAt) { const c = await Shell.cache.get(CKEY); if (c && !loadedAt) { try { applyData(c.data); loadedAt = c.at; stale = true; fixMonth(); } catch (e) { loadedAt = null; } } }
     paint();
     try {
       const col = (c) => sb.from("kpi_tasks").select(c).limit(1).then((x) => !x.error);
@@ -148,7 +147,6 @@
       has[2] = has[1] && has[2];
       const o = { mgr: !!m.data, read: !!(r && r.data), pp, tt, cf: cf && cf.data, has, ap: ap.error ? null : ap.data || [] };
       applyData(o); dbErr = ""; loadedAt = new Date(); stale = false;
-      Shell.cache.set(CKEY, o);
     } catch (e) {
       // Đang hiện số cũ thì giữ nguyên, chỉ báo chưa cập nhật được.
       if (stale) Shell.toast("Chưa tải được số mới, đang hiện số lần trước: " + (e.message || String(e)), { err: true });

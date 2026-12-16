@@ -34,9 +34,9 @@
 <script defer src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
 <script src="config.js?v=20261212c"></script>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.109.0/dist/umd/supabase.js"></script>
-<script src="js/auth.js?v=20261223b"></script>
+<script src="js/auth.js?v=20261223c"></script>
 <script src="js/settings-db.js?v=20261212c"></script>
-<script src="js/shell.js?v=20261223c"></script>
+<script src="js/shell.js?v=20261223d"></script>
 <script>
 (async function(){
 // ---------- đăng nhập và quyền ----------
@@ -178,10 +178,7 @@ async function rpcAll(fn,args,ord){
   if(!NO_JSON[fn]){const r=await sbc.rpc(fn+'_json',args);if(!r.error)return {data:r.data||[]};if(/function|schema cache|could not find/i.test(r.error.message))NO_JSON[fn]=true;else return r}
   return fetchAll(()=>ord.reduce((q,c)=>q.order(c,{nullsFirst:true}),sbc.rpc(fn,args)));
 }
-// Số của lần mở trước (lưu trên máy): hiện ngay trong lúc chờ số mới.
-const CACHE_KEY='tv_cache_dash';
-function cacheGet(k){try{const c=JSON.parse(localStorage.getItem(CACHE_KEY)||'null');return c&&c.k===k&&c.u===ME.id?c:null}catch(e){return null}}
-function cacheSet(k,cur,prev){try{const v=JSON.stringify({k,u:ME.id,at:Date.now(),cur,prev});if(v.length<4e6)localStorage.setItem(CACHE_KEY,v);else localStorage.removeItem(CACHE_KEY)}catch(e){}}
+try{localStorage.removeItem('tv_cache_dash')}catch(e){}
 const mapRow=r=>({day:r.day,proj:r.project_id,team:r.team_id,staff:r.staff_id,mk:r.marketer,ch:r.channel_id,mkt:r.market_id,shop:r.shop_id,g:r.st_group,n:+r.orders,rev:+r.revenue_vnd,cogs:+r.cogs_vnd||0,miss:+r.cogs_missing||0});
 async function loadData(){
   const seq=++loadSeq;loadErr='';
@@ -193,9 +190,11 @@ async function loadData(){
   // Máy chủ trả tối đa 1.000 dòng mỗi lần: đọc từng trang cho đủ (sắp theo đủ các cột gộp để trang sau không trùng / sót).
   const DO=['day','project_id','team_id','staff_id','marketer','channel_id','market_id','shop_id','st_group'];
   const dash=a=>rpcAll('dash_orders',a,DO);
-  // Có số của lần mở trước cho đúng bộ lọc này thì hiện ngay, số mới về sẽ thay vào.
-  const ck=JSON.stringify([base,dayISO(from),dayISO(to),F.cmp?dayISO(pf):'',F.ch,F.mkt]),cached=cacheGet(ck);
-  if(cached){ROWS=cached.cur;PREV=cached.prev;loading=false;if(!PRODS&&['sanpham','nhansu','tongquan','team','kqkd'].includes(view))loadProducts()}else loading=true;
+  // Không hiện số của lần mở trước (người xem lướt nhanh dễ đọc nhầm số cũ): chờ số mới, phần nào về trước hiện trước.
+  loading=true;
+  // Bảng sản phẩm tải cùng lúc với số đơn (trước đây chờ số đơn xong mới tải).
+  PRODS=null;
+  if(['sanpham','nhansu','tongquan','team','kqkd'].includes(view)||(SEE_COST&&view==='canhbao'))loadProducts();
   render();
   const [cur,prev]=await Promise.all([dash({...base,p_from:dayISO(from),p_to:dayISO(to)}),
     F.cmp?dash({...base,p_from:dayISO(pf),p_to:dayISO(pt)}):Promise.resolve({data:[]})]);
@@ -204,14 +203,13 @@ async function loadData(){
   const keep=r=>(!chs.length||chs.includes(r.ch||'__none'))&&(!mks.length||mks.includes(r.mkt));
   if(cur.error){loadErr=cur.error.message;ROWS=[]}else ROWS=cur.data.map(mapRow).filter(keep);
   PREV=prev.error?[]:(prev.data||[]).map(mapRow).filter(keep);
-  if(!cur.error)cacheSet(ck,ROWS,PREV);
-  PRODS=null;
-  if(['sanpham','nhansu','tongquan','team','kqkd'].includes(view)||(SEE_COST&&view==='canhbao'))loadProducts();
   render();
 }
+let prodSeq=0;
 async function loadProducts(){
-  const [from,to]=rangeDates();
+  const ps=++prodSeq,[from,to]=rangeDates();
   const {data,error}=await rpcAll('dash_products',{p_from:dayISO(from),p_to:dayISO(to),p_project:F.proj||null,p_market:F.mkt||null,p_channel:F.ch==='all'?null:F.ch},['code','team_id','staff_id','st_group']);
+  if(ps!==prodSeq)return;
   PRODS=error?{err:error.message,rows:[]}:{rows:data.map(r=>({code:r.code,name:r.name,team:r.team_id,staff:r.staff_id,g:r.st_group,n:+r.orders,qty:+r.qty,rev:+r.revenue_vnd,cogs:+r.cogs_vnd||0,unit:r.unit_cost_vnd==null?null:+r.unit_cost_vnd}))};
   if(['sanpham','nhansu','canhbao','tongquan','team','kqkd'].includes(view))render();
 }
@@ -1202,6 +1200,8 @@ function ensureKP(){
   const flt=F.ch!=='all'||!!F.mkt,base={p_from:dayISO(from),p_to:dayISO(to),p_mode:'ads',p_project:F.proj||null};
   const call=a=>rpcAll('kpi_report',a,['who','product_key']);
   const main=flt?call({...base,p_market:F.mkt||null,p_channel:F.ch==='all'?null:F.ch}).then(r=>{KP.noFlt=!!(r.error&&/function|schema cache|p_channel/i.test(r.error.message));return KP.noFlt?call(base):r}):(KP.noFlt=false,call(base));
+  // Kỳ trước (khi bật so sánh) tải cùng lúc với kỳ này, không chờ kỳ này xong.
+  const prevP=F.cmp?(()=>{const [pf,pt]=prevDates(),a={p_from:dayISO(pf),p_to:dayISO(pt)};return call({...base,...a,...(flt?{p_market:F.mkt||null,p_channel:F.ch==='all'?null:F.ch}:{})}).then(r=>Object.assign(r,{pf:a.p_from,pt:a.p_to}))})():null;
   Promise.all([main,getKSet(m),
     SEE_COST?sbc.from('pl_other').select('*').eq('month',m):Promise.resolve({data:[]}),
     SEE_COST?rpcAll('ship_real_report',{p_from:dayISO(from),p_to:dayISO(to),p_project:F.proj||null,p_market:F.mkt||null,p_channel:F.ch==='all'?null:F.ch},['who','product_key']).catch(e=>({error:e})):Promise.resolve({error:1})]).then(([r,st,o,sh])=>{
@@ -1214,7 +1214,7 @@ function ensureKP(){
     KP.ship=sh.error?null:(sh.data||[]).map(x=>({who:x.who||'~',pk:x.product_key,sOk:+x.ship_ok||0,sRet:+x.ship_ret||0,sProc:+x.ship_proc||0,nFee:+x.n_fee||0,mOk:+x.miss_ok||0,mRet:+x.miss_ret||0,mProc:+x.miss_proc||0}));
     if(r.error){KP.err=r.error.message;KP.rows=[]}else{KP.err='';KP.rows=r.data.map(kRow);KP.old=r.data.length>0&&!('ok_n' in r.data[0])}
     // Kỳ trước (khi bật so sánh): để ô Lợi nhuận gộp ở Tổng quan / Team / Nhân sự có mũi tên so sánh.
-    if(F.cmp){const [pf,pt]=prevDates();call({...base,p_from:dayISO(pf),p_to:dayISO(pt),...(flt&&!KP.noFlt?{p_market:F.mkt||null,p_channel:F.ch==='all'?null:F.ch}:{})}).then(a=>{if(key!==KP.key||a.error)return;KP.prev=a.data.map(kRow);if(['tongquan','team','nhansu'].includes(view))render()})}
+    if(prevP)prevP.then(a=>KP.noFlt&&flt?call({...base,p_from:a.pf,p_to:a.pt}):a).then(a=>{if(key!==KP.key||a.error)return;KP.prev=a.data.map(kRow);if(['tongquan','team','nhansu'].includes(view))render()})
     KP.allOk=null;if(flt&&!KP.noFlt)call(base).then(a=>{if(key!==KP.key||a.error)return;KP.allOk=a.data.reduce((t,x)=>t+(+x.ok||0),0);if(view==='kqkd')render()});
     if(['tongquan','team','nhansu','sanpham','kqkd'].includes(view))render();
   });

@@ -27,8 +27,8 @@
 <script defer src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
 <script src="config.js?v=20261212c"></script>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.109.0/dist/umd/supabase.js"></script>
-<script src="js/auth.js?v=20261223b"></script>
-<script src="js/shell.js?v=20261223c"></script>
+<script src="js/auth.js?v=20261223c"></script>
+<script src="js/shell.js?v=20261223d"></script>
 <script>
 (async function () {
   const ME = await Auth.requireAuth();
@@ -145,12 +145,9 @@
 
   // ---------- tải dữ liệu ----------
   async function fetchAll(mk) { let out = []; for (let i = 0; ; i += 1000) { const r = await mk().range(i, i + 999); if (r.error) return r; out = out.concat(r.data || []); if (!r.data || r.data.length < 1000) return { data: out }; } }
-  // Số lần trước lưu trên máy (Shell.cache, xoá khi đăng xuất): mở trang hiện ngay, cùng lúc tải số mới; có số mới thì vẽ lại.
-  const CKEY = "tk:" + ME.id;
   let stale = false;
   async function loadAll() {
     loading = true; err = "";
-    if (!loadedAt) { const c = await Shell.cache.get(CKEY); if (c && !loadedAt && Array.isArray(c.data)) { try { applyAll(c.data, true); loadedAt = c.at; stale = true; } catch (e) { WH = []; R = []; } } }
     paint();
     let res;
     try { res = await fetchRes(); } catch (e) { res = null; }
@@ -159,7 +156,6 @@
     if (bad && stale) { loading = false; Shell.toast("Chưa tải được số mới: " + bad.error.message, { err: true }); return paint(); }
     if (!bad) stale = false;
     applyAll(res, false);
-    if (!bad) { Shell.cache.set(CKEY, res.map((x) => ({ data: x.data == null ? null : x.data, error: x.error ? { message: x.error.message || String(x.error) } : null }))); }
   }
   function fetchRes() {
     return Promise.all([
