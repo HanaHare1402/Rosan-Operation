@@ -472,6 +472,10 @@
     const d = document.createElement("dialog"); d.className = "pwdlg kdlg"; d.setAttribute("aria-labelledby", "kdT");
     const txt = (lbl, val) => `<div class="kro"><span>${lbl}</span><div>${val ? esc(val).replace(/\n/g, "<br>") : '<span class="muted">–</span>'}</div></div>`;
     const area = (id2, lbl, val, rows) => `<label>${lbl}<textarea id="${id2}" rows="${rows || 2}">${esc(val || "")}</textarea></label>`;
+    // Mục tiêu "Mô tả bằng chữ" dùng chính ô Kết quả cần đạt (không bắt ghi 2 lần). Việc cũ có 2 nội dung khác nhau thì vẫn giữ ô Mục tiêu riêng.
+    const gTxt = !isNum(v) ? (v.goal_metric || "").trim() : "", tTxt = (v.target || "").trim();
+    const linkT = !(gTxt && tTxt && gTxt !== tTxt) && (mgr || !!tTxt);
+    const tgtOf = () => (mgr ? (d.querySelector("#kdTarget") || {}).value || "" : v.target || "").trim();
     const plan = mgr ? `<div class="form">
         <label style="grid-column:1/-1">Tên việc<input type="text" id="kdTitle" value="${esc(v.title)}" required maxlength="300"></label>
         <label>Phần hành<input type="text" id="kdSec" list="dlSec" value="${esc(v.section)}" placeholder="VD: KẾ TOÁN"></label>
@@ -479,7 +483,7 @@
         <label>Tần suất<select id="kdFreq">${[...new Set([...FREQ, v.freq])].map((f) => `<option ${f === v.freq ? "selected" : ""}>${esc(f)}</option>`).join("")}</select></label>
         <label><span>Mức ưu tiên ${tip("Trọng số W khi tính KPI: Cao 3 (khẩn cấp: thuế, hoá đơn, báo cáo Ban giám đốc), Trung bình 2, Thấp 1. Việc Cao nên không quá 30% số việc trong tháng. Việc phát sinh do cấp trên giao: tự động Cao.")}</span><select id="kdPrio">${PRIO.map((f) => `<option ${f === v.priority ? "selected" : ""}>${f}</option>`).join("")}</select></label>
         <label><span>Hạn hoàn thành ${tip("Ngày phải xong việc, dùng để chấm điểm Thời hạn. Quản lý đồng ý gia hạn trước hạn cũ thì sửa sang hạn mới. Thiếu hạn thì việc không được tính KPI.")}</span><input type="date" id="kdDl" value="${v.deadline || ""}"></label>
-        ${area("kdTarget", `<span>Kết quả cần đạt ${tip("Mô tả ngắn việc làm xong phải ra sao, VD: Đảm bảo 13 file đơn hàng được cut cho kho kịp thời, xử lý hết đơn lỗi. Đây là tiêu chí Đạt của việc: thiếu cả ô này lẫn Mục tiêu thì việc không được tính KPI.")}</span>`, v.target, 2).replace("<label>", '<label style="grid-column:1/-1">')}</div>`
+        ${area("kdTarget", `<span>Kết quả cần đạt ${tip("Mô tả ngắn việc làm xong phải ra sao, VD: Đảm bảo 13 file đơn hàng được cut cho kho kịp thời, xử lý hết đơn lỗi. Đây là tiêu chí Đạt của việc: thiếu cả ô này lẫn Mục tiêu thì việc không được tính KPI. Chọn mục tiêu kiểu Mô tả bằng chữ thì ô này chính là mục tiêu, không cần ghi lại.")}</span>`, v.target || gTxt, 2).replace("<label>", '<label style="grid-column:1/-1">')}</div>`
       : `<div class="kros">${txt("Phần hành", v.section)}${txt("Người phụ trách", pName(v.person_id))}${txt("Tần suất · ưu tiên", v.freq + " · " + v.priority)}${txt("Hạn", fmtD(v.deadline))}${txt("Kết quả cần đạt", v.target)}${HAS_GOAL && ro ? txt("Mục tiêu", goalText(v)) : ""}</div>`;
     const metrics = [...new Set(TASKS.map((x) => (x.goal_metric || "").trim()).filter(Boolean))].sort((a, b) => a.localeCompare(b, "vi")).slice(0, 80);
     const gNum = isNum(v);
@@ -489,7 +493,7 @@
         <ul><li><b>Con số</b>: việc đo được bằng số. Điền 4 ô, đọc liền thành một câu:<br><b>Chỉ số</b> (đo cái gì) · <b>Điều kiện</b> (hướng nào là tốt) · <b>Mục tiêu</b> (con số cần đạt) · <b>Đơn vị</b>.<br>
           VD: Số file đơn hàng cut cho kho mỗi ngày · Tối thiểu (≥) · 13 · file → "Số file đơn hàng cut cho kho mỗi ngày ≥ 13 file". Khi báo cáo, điền kết quả thực tế (VD 13), trang tự hiện ✓ Đạt / ✗ Chưa đạt.</li>
           <li><b>Điều kiện</b>: Tối thiểu (≥) khi số càng cao càng tốt (số đơn xử lý, tỷ lệ đối soát) · Tối đa (≤) khi số càng thấp càng tốt (tỷ lệ hoàn ≤ 30%, đơn lỗi tồn ≤ 0) · Đúng bằng (=) khi phải đúng con số đó.</li>
-          <li><b>Mô tả bằng chữ</b>: việc khó đo bằng số. Ghi một câu điều kiện đạt, VD "Cut đủ 13 file cho kho trước 10h mỗi ngày, xử lý hết đơn lỗi trong ngày". Xong việc thì chọn Đạt / Chưa đạt.</li>
+          <li><b>Mô tả bằng chữ</b>: việc khó đo bằng số. Dùng luôn ô <b>Kết quả cần đạt</b> ở trên làm mục tiêu, không cần ghi lại; nên viết thành một câu điều kiện đạt, VD "Cut đủ 13 file cho kho trước 10h mỗi ngày, xử lý hết đơn lỗi trong ngày". Xong việc thì chọn Đạt / Chưa đạt.</li>
           <li>Đạt / Chưa đạt là căn cứ để quản lý chấm Chất lượng; điểm KPI tính từ Thời hạn và Chất lượng (xem tab Cơ chế KPI &amp; lương).</li></ul></div></details>
       <div class="seg kgtype" role="radiogroup" aria-label="Kiểu mục tiêu"><label><input type="radio" name="kdGK" value="num" ${gNum ? "checked" : ""}> Con số</label><label><input type="radio" name="kdGK" value="txt" ${gNum ? "" : "checked"}> Mô tả bằng chữ</label></div>
       <div class="form kgoal" id="kdGNum" ${gNum ? "" : "hidden"}>
@@ -497,7 +501,7 @@
         <label><span>Điều kiện ${tip("Hướng nào là tốt. Tối thiểu (≥): số càng cao càng tốt, đạt khi kết quả từ mục tiêu trở lên (VD số đơn xử lý ≥ 1.500). Tối đa (≤): số càng thấp càng tốt, đạt khi không vượt mục tiêu (VD tỷ lệ hoàn ≤ 30%). Đúng bằng (=): phải đúng con số.")}</span><select id="kdGO">${Object.entries(OPS).map(([k, [, l]]) => `<option value="${k}" ${k === (v.goal_op || "ge") ? "selected" : ""}>${l}</option>`).join("")}</select></label>
         <label><span>Mục tiêu ${tip("Con số cần đạt, chỉ gõ số (VD 13 hoặc 30,5). Đơn vị ghi ở ô bên cạnh.")}</span><input type="text" inputmode="decimal" id="kdGV" value="${esc(numOut(v.goal_value))}" placeholder="VD: 30" autocomplete="off"></label>
         <label><span>Đơn vị ${tip("Đơn vị của con số, VD: file, đơn, %, ngày, VNĐ. Kết quả thực tế điền cùng đơn vị này.")}</span><input type="text" id="kdGU" list="dlUnit" maxlength="20" value="${esc(v.goal_unit || "")}" placeholder="VD: %"></label></div>
-      <div class="form" id="kdGTxt" ${gNum ? "hidden" : ""}><label style="grid-column:1/-1"><span>Mục tiêu ${tip("Một câu điều kiện đạt, đọc là biết làm đến đâu thì Đạt, VD: Nộp tờ khai thuế GTGT trước ngày 20, không sai sót. Xong việc thì chọn Đạt / Chưa đạt.")}</span><textarea id="kdGT" rows="2" maxlength="500" placeholder="VD: Nộp tờ khai thuế GTGT trước ngày 20, không sai sót">${esc(!gNum && v.goal_metric ? v.goal_metric : v.target || "")}</textarea></label></div>
+      <div class="form" id="kdGTxt" ${gNum ? "hidden" : ""}>${linkT ? "" : `<label style="grid-column:1/-1"><span>Mục tiêu ${tip("Một câu điều kiện đạt, đọc là biết làm đến đâu thì Đạt, VD: Nộp tờ khai thuế GTGT trước ngày 20, không sai sót. Xong việc thì chọn Đạt / Chưa đạt.")}</span><textarea id="kdGT" rows="2" maxlength="500" placeholder="VD: Nộp tờ khai thuế GTGT trước ngày 20, không sai sót">${esc(!gNum && v.goal_metric ? v.goal_metric : v.target || "")}</textarea></label>`}</div>
       <p class="hint keep kgprev" id="kdGP" aria-live="polite"></p>
       <datalist id="dlUnit">${UNITS.map((u) => `<option value="${esc(u)}">`).join("")}</datalist><datalist id="dlMetric">${metrics.map((x) => `<option value="${esc(x)}">`).join("")}</datalist>`;
     const weeks = [0, 1, 2, 3, 4].map((i) => ro ? txt(`Kết quả tuần ${i + 1}`, (v.weeks || [])[i]) : area("kdW" + i, `Kết quả tuần ${i + 1}`, (v.weeks || [])[i], 2)).join("");
@@ -528,15 +532,16 @@
         const num = kind() === "num";
         d.querySelector("#kdGNum").hidden = !num; d.querySelector("#kdGTxt").hidden = num;
         const al = d.querySelector("#kdActL"), ml = d.querySelector("#kdMetL"); if (al) al.hidden = !num; if (ml) ml.hidden = num;
-        if (!num) { const tx = d.querySelector("#kdGT").value.trim(), mv = d.querySelector("#kdMet") ? d.querySelector("#kdMet").value : "";
-          gp.innerHTML = tx ? `Mục tiêu: <b>${esc(tx)}</b>${mv ? " " + metPill({ goal_metric: tx, goal_value: null, goal_met: mv === "1" }) : ""}` : '<span class="muted">Ghi điều cần đạt, VD: Nộp tờ khai thuế GTGT trước ngày 20, không sai sót.</span>'; return; }
+        if (!num) { const tx = linkT ? tgtOf() : d.querySelector("#kdGT").value.trim(), mv = d.querySelector("#kdMet") ? d.querySelector("#kdMet").value : "";
+          gp.innerHTML = tx ? `Mục tiêu: <b>${esc(tx)}</b>${mv ? " " + metPill({ goal_metric: tx, goal_value: null, goal_met: mv === "1" }) : ""}` : `<span class="muted">${linkT ? "Mục tiêu lấy từ ô Kết quả cần đạt ở trên: ghi vào ô đó điều cần đạt" : "Ghi điều cần đạt"}, VD: Nộp tờ khai thuế GTGT trước ngày 20, không sai sót.</span>`;
+          if (linkT && tx) gp.innerHTML = `${Shell.icon("check", ' width="14" height="14" aria-hidden="true" style="vertical-align:-2px;margin-right:4px"')}Mục tiêu dùng chính nội dung ô <b>Kết quả cần đạt</b> ở trên, không cần ghi lại.${mv ? " " + metPill({ goal_metric: tx, goal_value: null, goal_met: mv === "1" }) : ""}`; return; }
         const g = { goal_metric: d.querySelector("#kdGM").value, goal_op: d.querySelector("#kdGO").value, goal_value: numIn(d.querySelector("#kdGV").value), goal_unit: d.querySelector("#kdGU").value.trim() };
         const a = d.querySelector("#kdAct") ? numIn(d.querySelector("#kdAct").value) : null; g.actual = a == null || isNaN(a) ? null : a;
         if (g.goal_value != null && isNaN(g.goal_value)) { gp.innerHTML = '<span class="neg">Mục tiêu phải là con số, VD 30 hoặc 30,5.</span>'; return; }
         gp.innerHTML = hasGoal(g) && isNum(g) ? `Mục tiêu: <b>${esc(goalText(g))}</b>${g.actual != null ? ` · kết quả ${esc(withUnit(g.actual, g.goal_unit))} ${metPill(g)}` : ""}` : '<span class="muted">Điền chỉ số và con số mục tiêu, VD: Tỷ lệ hoàn · Tối đa (≤) · 30 · %.</span>'; };
-      ["#kdGM", "#kdGO", "#kdGV", "#kdGU", "#kdAct", "#kdGT", "#kdMet"].forEach((q) => { const x = d.querySelector(q); if (x) { x.addEventListener("input", prev); x.addEventListener("change", prev); } });
-      d.querySelectorAll('input[name="kdGK"]').forEach((r) => r.addEventListener("change", () => { prev(); d.querySelector(kind() === "num" ? "#kdGM" : "#kdGT").focus(); }));
-      prev(); if (focusGoal) d.querySelector(kind() === "num" ? "#kdGM" : "#kdGT").focus();
+      ["#kdGM", "#kdGO", "#kdGV", "#kdGU", "#kdAct", "#kdGT", "#kdMet", "#kdTarget"].forEach((q) => { const x = d.querySelector(q); if (x) { x.addEventListener("input", prev); x.addEventListener("change", prev); } });
+      d.querySelectorAll('input[name="kdGK"]').forEach((r) => r.addEventListener("change", () => { prev(); const f = d.querySelector(kind() === "num" ? "#kdGM" : linkT ? "#kdTarget" : "#kdGT"); if (f) f.focus(); }));
+      prev(); if (focusGoal) { const f = d.querySelector(kind() === "num" ? "#kdGM" : linkT ? "#kdTarget" : "#kdGT"); if (f) f.focus(); }
     }
     d.addEventListener("cancel", (e) => { e.preventDefault(); close(); });
     d.querySelectorAll("[data-kclose]").forEach((b) => b.onclick = close);
@@ -561,9 +566,9 @@
       let gbad = "";
       if (HAS_GOAL) {
         if (d.querySelector('input[name="kdGK"]:checked').value === "txt") {
-          Object.assign(row, { goal_metric: val("#kdGT").trim(), goal_op: "ge", goal_value: null, goal_unit: "", actual: null });
+          Object.assign(row, { goal_metric: linkT ? tgtOf() : val("#kdGT").trim(), goal_op: "ge", goal_value: null, goal_unit: "", actual: null });
           if (HAS_MET) row.goal_met = val("#kdMet") === "" ? null : val("#kdMet") === "1";
-          gbad = !row.goal_metric && row.status !== "cancel" && v.month >= curMonth ? "Việc cần có mục tiêu: ghi điều cần đạt bằng chữ, hoặc chọn Con số để đặt chỉ số." : "";
+          gbad = !row.goal_metric && row.status !== "cancel" && v.month >= curMonth ? linkT ? "Việc cần có mục tiêu: ghi điều cần đạt vào ô Kết quả cần đạt, hoặc chọn Con số để đặt chỉ số." : "Việc cần có mục tiêu: ghi điều cần đạt bằng chữ, hoặc chọn Con số để đặt chỉ số." : "";
         } else {
           const gv = numIn(val("#kdGV")), ac = numIn(val("#kdAct"));
           Object.assign(row, { goal_metric: val("#kdGM").trim(), goal_op: val("#kdGO"), goal_value: gv, goal_unit: val("#kdGU").trim(), actual: ac });
