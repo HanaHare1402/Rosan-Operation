@@ -59,8 +59,31 @@
 
   const configured = !!(cfg.SUPABASE_URL && cfg.SUPABASE_ANON_KEY);
   // Giữ đăng nhập trên máy (localStorage) và tự gia hạn phiên; đóng trình duyệt mở lại không phải đăng nhập lại.
+  // Theo dõi tiến trình tải số liệu (thanh % do js/shell.js vẽ): đếm phần đã tải xong / tổng số phần, số byte đã nhận.
+  // Chỉ tính các lần đọc / ghi số liệu (/rest/v1/), không tính đăng nhập hay hàm nền.
+  const NET = { n: 0, d: 0, b: 0, t0: 0 };
+  let netT = 0;
+  const netEmit = (now) => { if (!now && Date.now() - netT < 120) return; netT = Date.now(); try { window.dispatchEvent(new CustomEvent("tv-net", { detail: { ...NET } })); } catch (e) {} };
+  // Một đợt tải = các lần hỏi nối nhau, cách nhau dưới 0,7 giây (trang hay tải nhiều bước liền nhau): đếm chung để % không nhảy về 0.
+  let netLast = 0;
+  const netStart = () => { if (NET.n === NET.d && Date.now() - netLast > 700) Object.assign(NET, { n: 0, d: 0, b: 0, t0: Date.now() }); NET.n++; netEmit(true); };
+  const netEnd = () => { NET.d++; netLast = Date.now(); netEmit(true); };
+  window.TVNet = { start: netStart, end: netEnd, bytes: (k) => { NET.b += k; netEmit(); } };
+  async function trackFetch(url, opt) {
+    if (!/\/rest\/v1\//.test(String((url && url.url) || url))) return fetch(url, opt);
+    netStart();
+    try {
+      const r = await fetch(url, opt);
+      if (!r.body || r.status === 204 || r.status === 304) { netEnd(); return r; }
+      const rd = r.body.getReader(), parts = [];
+      for (;;) { const { done, value } = await rd.read(); if (done) break; parts.push(value); NET.b += value.length; netEmit(); }
+      netEnd();
+      return new Response(new Blob(parts), { status: r.status, statusText: r.statusText, headers: r.headers });
+    } catch (e) { netEnd(); throw e; }
+  }
   const sb = configured && window.supabase ? window.supabase.createClient(cfg.SUPABASE_URL, cfg.SUPABASE_ANON_KEY, {
     auth: { persistSession: true, autoRefreshToken: true, detectSessionInUrl: true },
+    global: { fetch: trackFetch },
   }) : null;
 
   async function loadProfile() {

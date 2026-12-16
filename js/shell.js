@@ -570,6 +570,37 @@
   window.addEventListener("scroll", (e) => { if (ss && !(e.target.closest && e.target.closest(".sspop"))) ssPos(); }, true);
   window.addEventListener("resize", () => ssPos());
 
+  // Thanh tiến trình tải số liệu (sự kiện "tv-net" từ js/auth.js): chỉ hiện % = phần đã tải xong / tổng số phần.
+  // Chỉ hiện khi việc tải kéo dài hơn 0,3 giây; xong thì đầy thanh rồi ẩn.
+  (() => {
+    let el = null, st = null, showT = 0, hideT = 0, shown = 0;
+    function ensure() {
+      if (el) return el;
+      el = document.createElement("div"); el.className = "netprog"; el.hidden = true;
+      el.innerHTML = '<div class="netbar"><i></i></div><div class="netpill" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-label="Tiến trình tải số liệu"><span class="spin" aria-hidden="true"></span><span class="t"></span></div>';
+      document.body.appendChild(el); return el;
+    }
+    function draw() {
+      if (!st || !el) return;
+      const done = st.n && st.d >= st.n, pct = done ? 100 : (shown = Math.min(99, Math.max(shown, st.n ? Math.round((st.d / st.n) * 100) : 0)));   // không lùi khi có thêm phần mới cần tải
+      el.querySelector(".netbar i").style.width = Math.max(4, pct) + "%";
+      const p = el.querySelector(".netpill"); p.setAttribute("aria-valuenow", pct);
+      el.querySelector(".t").textContent = done ? "Đã tải xong số liệu" : `Đang tải số liệu ${pct}%`;
+      el.classList.toggle("done", !!done);
+    }
+    window.addEventListener("tv-net", (e) => {
+      st = e.detail; const done = st.d >= st.n;
+      if (!done) {
+        clearTimeout(hideT);
+        if (el && !el.hidden) draw();
+        else if (!showT) showT = setTimeout(() => { showT = 0; if (st.d < st.n) { ensure().hidden = false; draw(); } }, 300);
+      } else {
+        clearTimeout(showT); showT = 0;
+        if (el && !el.hidden) { draw(); hideT = setTimeout(() => { el.hidden = true; shown = 0; }, 700); }
+      }
+    });
+  })();
+
   // Bản trước từng lưu số lần trước trên máy (IndexedDB "tv_cache"); đã bỏ vì người xem lướt nhanh dễ đọc nhầm số cũ: xoá phần còn sót.
   try { indexedDB.deleteDatabase("tv_cache"); } catch (e) {}
 
