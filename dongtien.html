@@ -11,7 +11,7 @@
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Be+Vietnam+Pro:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap">
 <script src="js/i18n.js?v=20261223d"></script>
 <link rel="icon" type="image/png" href="img/favicon.png">
-<link rel="stylesheet" href="css/app.css?v=20261223d">
+<link rel="stylesheet" href="css/app.css?v=20261223e">
 </head>
 <body>
 <div class="app">
@@ -28,8 +28,8 @@
 <script defer src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
 <script src="config.js?v=20261212c"></script>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.109.0/dist/umd/supabase.js"></script>
-<script src="js/auth.js?v=20261223a"></script>
-<script src="js/shell.js?v=20261223b"></script>
+<script src="js/auth.js?v=20261223b"></script>
+<script src="js/shell.js?v=20261223c"></script>
 <script>
 (async function () {
   const ME = await Auth.requireAuth();
@@ -140,7 +140,8 @@
   let FBACC = null, adsSynced = false;
   async function syncAds(force) {
     if (!CAN_WRITE || (adsSynced && !force) || !FUNDS.some((f) => (f.ads_accounts || []).length)) return;
-    adsSynced = true; const { error } = await sb.rpc("cash_ads_sync"); if (error && !sqlMissing(error)) Shell.toast("Chưa cập nhật được chi phí ads Facebook: " + error.message, { err: 1 });
+    adsSynced = true; const { data, error } = await sb.rpc("cash_ads_sync"); if (error && !sqlMissing(error)) Shell.toast("Chưa cập nhật được chi phí ads Facebook: " + error.message, { err: 1 });
+    return !error && !!data && (+data.inserted > 0 || +data.deleted > 0);   // có thêm / bớt phiếu chi ads thì cần tính lại số
   }
   async function loadFbAcc() { if (FBACC) return; FBACC = []; const { data } = await sb.from("fb_ad_accounts").select("id,name,currency,active").order("name"); FBACC = data || []; if (FE) paint(); }
   async function loadSum(force) {
@@ -153,7 +154,19 @@
     loading = false;
     if (a.error) { dbErr = sqlMissing(a.error) ? "sql" : a.error.message; SUM = null; return paint(); }
     SUM = (a.data || []).map((r) => ({ ...r, v: +r.v || 0, n: +r.n || 0, af: r.af == null ? null : +r.af, at: r.at == null ? null : +r.at })); PREV = b.error ? null : (b.data || []).map((r) => ({ ...r, v: +r.v || 0 }));
-    loadedAt = new Date(); paint();
+    loadedAt = new Date(); stale = false; paint();
+    if (sumKey === CKEY_SUM()) Shell.cache.set(CKEY, { key: sumKey, funds: FUNDS, sum: a.data || [], prev: b.error ? null : b.data || [] });
+  }
+  // Số lần trước lưu trên máy: mở trang hiện ngay, cùng lúc tải số mới (Shell.cache, xoá khi đăng xuất).
+  const CKEY = "cf:" + ME.id, CKEY_SUM = () => range().join("|");
+  let stale = false;
+  async function fromCache() {
+    const c = await Shell.cache.get(CKEY); if (!c || SUM || c.data.key !== CKEY_SUM()) return;
+    try {
+      FUNDS = c.data.funds || []; sumKey = c.data.key; loadedAt = c.at; stale = true; loading = true;
+      SUM = (c.data.sum || []).map((r) => ({ ...r, v: +r.v || 0, n: +r.n || 0, af: r.af == null ? null : +r.af, at: r.at == null ? null : +r.at })); PREV = c.data.prev ? c.data.prev.map((r) => ({ ...r, v: +r.v || 0 })) : null;
+      paint();
+    } catch (e) { SUM = null; }
   }
 
   // ---------- tính toán ----------
@@ -216,7 +229,7 @@
   function paint() {
     $("#bar").innerHTML = dbErr ? "" : vBar();
     $("#tabs").innerHTML = TABS.map(([k, l]) => `<button type="button" role="tab" data-tab="${k}" class="${tab === k ? "on" : ""}" aria-selected="${tab === k}">${l}</button>`).join("");
-    $("#fresh").innerHTML = loading ? '<span class="muted">Đang tải…</span>' : loadedAt ? `<span class="muted">Cập nhật ${pad(loadedAt.getHours())}:${pad(loadedAt.getMinutes())}</span><button type="button" class="ibtn sm" id="reload" aria-label="Tải lại" title="Tải lại">${Shell.icon("refresh")}</button>` : "";
+    $("#fresh").innerHTML = loading ? `<span class="muted" role="status">${SUM && loadedAt ? `Đang cập nhật số mới… (đang hiện số lúc ${pad(loadedAt.getHours())}:${pad(loadedAt.getMinutes())})` : "Đang tải…"}</span>` : loadedAt ? `<span class="muted">${stale ? "Số lần trước, cập nhật " : "Cập nhật "}${pad(loadedAt.getHours())}:${pad(loadedAt.getMinutes())}</span><button type="button" class="ibtn sm" id="reload" aria-label="Tải lại" title="Tải lại">${Shell.icon("refresh")}</button>` : "";
     document.querySelectorAll("#nav a").forEach((a) => a.classList.toggle("on", a.dataset.nav === "dongtien"));
     const open = document.querySelector("details.cfsel[open]"), openK = open && open.dataset.msel;
     const keep = document.activeElement && document.activeElement.id;
@@ -1730,10 +1743,13 @@
   window.addEventListener("hashchange", () => { const t = location.hash.slice(1); if (TABS.some(([k]) => k === t) && t !== tab) setTab(t); });
 
   paint();
+  await fromCache();
   await loadBase(); paint();
-  await syncAds();
-  await loadSum();
+  // Tải số ngay, không chờ đồng bộ chi phí ads; đồng bộ xong mà có thay đổi thì tính lại.
+  const adsP = syncAds();
+  await loadSum(true);
   if (tab === "so") loadLedger();
+  if (await adsP) { L.key = ""; await loadSum(true); if (tab === "so") loadLedger(true); }
 })();
 </script>
 </body>
