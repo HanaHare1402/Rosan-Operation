@@ -11,7 +11,7 @@
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Be+Vietnam+Pro:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap">
 <script src="js/i18n.js?v=20261219a"></script>
 <link rel="icon" type="image/png" href="img/favicon.png">
-<link rel="stylesheet" href="css/app.css?v=20261221e">
+<link rel="stylesheet" href="css/app.css?v=20261222a">
 </head>
 <body>
 <div class="app">
@@ -31,6 +31,7 @@
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.109.0/dist/umd/supabase.js"></script>
 <script src="js/auth.js?v=20261218a"></script>
 <script src="js/shell.js?v=20261219a"></script>
+<script src="js/chart3d.js?v=20261222a"></script>
 <script>
 (async function () {
   const ME = await Auth.requireAuth();
@@ -189,6 +190,7 @@
     const keep = document.activeElement && document.activeElement.id;
     $("#view").innerHTML = view();
     if ($("#kTrend")) drawTrend();
+    drawDash();
     if (keep === "kQ") { const e = $("#kQ"); if (e) { e.focus(); e.setSelectionRange(e.value.length, e.value.length); } }
   }
   function view() {
@@ -238,26 +240,30 @@
   // ---------- biểu đồ (dashboard) ----------
   const ST4 = [["done", "Hoàn thành", "var(--good)"], ["doing", "Đang làm", "var(--doing)"], ["todo", "Chưa bắt đầu", "var(--faint)"], ["late", "Quá hạn", "var(--bad)"]];
   const st4 = (t) => isLate(t) ? "late" : t.status;
+  // Biểu đồ khối 3D (js/chart3d.js), gam vàng – xanh lá đậm giống báo cáo Dòng tiền. Vẽ sau khi trang hiện để đo đúng bề rộng khung.
+  let DASH = null;
   function dashboard(m, ps) {
     const named = ps.filter((p) => p.id), list = monTasks(m);
-    // 1) Điểm KPI từng người: thanh ngang, vạch mốc 60 / 75 / 90.
-    const kRows = named.slice().sort((a, b) => (b.r.kpi ?? -1) - (a.r.kpi ?? -1)).map((p) => { const k = p.r.kpi, g = GRADE(k);
-      return `<div class="kbrow"><button type="button" class="lnk" data-who="${esc(p.id)}">${esc(p.name)}</button>
-        <div class="kbtrack" role="img" aria-label="${esc(p.name)}: ${k == null ? "chưa có số" : S(k) + " điểm, " + g[0]}">${[60, 75, 90].map((x) => `<i class="kbref" style="left:${x}%"></i>`).join("")}<span class="kbfill${k != null && k < .6 ? " bad" : ""}" style="width:${k == null ? 0 : Math.max(1, k * 100)}%"></span></div>
-        <b class="kbv">${S(k)}</b><span class="kbg">${g ? `<span class="pill ${g[1]}">${g[0]}</span>` : '<span class="muted">chưa có số</span>'}</span></div>`; }).join("");
-    const card1 = `<div class="card"><h2>Điểm KPI từng người ${tip("Điểm KPI thang 100, xếp từ cao xuống thấp. Vạch mờ là các mốc xếp loại 60 (Đạt), 75 (Tốt), 90 (Xuất sắc). Thanh đỏ: dưới 60 điểm.")}</h2>
-      <div class="kbscale" aria-hidden="true"><span></span><div><span style="left:0">0</span><span style="left:60%">60</span><span style="left:75%">75</span><span style="left:90%">90</span></div></div>
-      ${kRows || Shell.empty("inbox", "Chưa có ai được giao việc", "", "")}</div>`;
-    // 2) Tình trạng công việc: thanh xếp chồng theo người + tổng.
     const cnt = (arr) => { const c = { done: 0, doing: 0, todo: 0, late: 0 }; arr.forEach((t) => { if (t.status !== "cancel") c[st4(t)]++; }); c.n = c.done + c.doing + c.todo + c.late; return c; };
-    const stack = (c, lab) => c.n ? `<div class="kstack" role="img" aria-label="${esc(lab)}: ${ST4.filter(([k]) => c[k]).map(([k, l]) => `${l} ${c[k]}`).join(", ")}">${ST4.filter(([k]) => c[k]).map(([k, l, col]) => `<i style="width:${c[k] / c.n * 100}%;background:${col}" title="${l}: ${c[k]} việc"></i>`).join("")}</div>` : '<div class="kstack"></div>';
     const T = cnt(list);
-    const sRows = named.map((p) => { const c = cnt(list.filter((t) => t.person_id === p.id));
-      return `<div class="kbrow"><button type="button" class="lnk" data-who="${esc(p.id)}">${esc(p.name)}</button>${stack(c, p.name)}<b class="kbv">${N(c.done)}/${N(c.n)}</b><span class="kbg">${c.late ? `<span class="neg">${N(c.late)} quá hạn</span>` : ""}</span></div>`; }).join("");
-    const card2 = `<div class="card"><h2>Tình trạng công việc ${tip("Số việc theo trạng thái của từng người (không tính việc huỷ). Số bên phải: việc xong / tổng việc.")}</h2>
-      <div class="klegend">${ST4.map(([k, l, col]) => `<span><i style="background:${col}"></i>${l} <b>${N(T[k])}</b> <span class="muted">${T.n ? P(T[k] / T.n) : ""}</span></span>`).join("")}</div>
-      ${stack(T, "Cả nhóm")}<div style="height:14px"></div>${sRows}</div>`;
-    return `<div class="grid2 even kdash">${card1}${card2}</div>`;
+    DASH = { T, named, cnt: Object.fromEntries(named.map((p) => [p.id, cnt(list.filter((t) => t.person_id === p.id))])) };
+    const empty = Shell.empty("inbox", "Chưa có ai được giao việc", "", "");
+    const card1 = `<div class="card cfx"><h2>Tiến độ hoàn thành công việc ${tip("Tỷ trọng số việc theo trạng thái của cả nhóm trong tháng (không tính việc huỷ). Quá hạn: chưa xong mà đã qua hạn.")}</h2>${T.n ? '<div class="k3d" id="kDonut"></div>' : Shell.empty("inbox", "Tháng này chưa có việc", "", "")}</div>`;
+    const card2 = `<div class="card cfx"><h2>Tỷ lệ hoàn thành theo nhân sự ${tip("Việc đã xong / việc đã đến hạn của từng người, có hệ số theo mức ưu tiên. Bấm vào cột để xem danh sách việc của người đó.")}</h2>${named.length ? '<div class="k3d" id="kCols"></div>' : empty}</div>`;
+    const card3 = `<div class="card cfx"><h2>Điểm KPI từng người ${tip("Điểm KPI thang 100, xếp từ cao xuống thấp. Vạch đứt là các mốc xếp loại 60 (Đạt), 75 (Tốt), 90 (Xuất sắc). Cột xanh: từ 60 điểm; cột đỏ: dưới 60 điểm (Cần cải thiện). Bấm vào cột để xem việc của người đó.")}</h2>${named.length ? '<div class="k3d" id="kKpi"></div>' : empty}</div>`;
+    return `<div class="grid2 even kdash">${card1}${card2}</div>${card3}`;
+  }
+  function drawDash() {
+    if (!DASH) return; const { T, named, cnt } = DASH;
+    const d = $("#kDonut");
+    if (d) { const it = ST4.map(([k, l]) => ({ k, name: l, v: T[k], c: { done: "1", doing: "2", todo: "0", late: "r" }[k], tip: `${l}: ${N(T[k])} việc (${P(T.n ? T[k] / T.n : 0)})` }));
+      d.innerHTML = `<div class="cfdonut">${Chart3D.donut(it, T.n, "Tiến độ hoàn thành công việc", P)}<div class="cfleg"><p class="cftot">Tổng <b>${N(T.n)} việc</b></p>${it.map((x) => `<div><i class="sw" style="background:var(--cv${x.c})"></i><span class="nm">${x.name}</span><span class="vl">${N(x.v)} việc</span><span class="pc">${P(T.n ? x.v / T.n : 0)}</span></div>`).join("")}</div></div>`; }
+    const c = $("#kCols");
+    if (c) c.innerHTML = Chart3D.columns({ W: c.clientWidth, max: 1, ticks: [0, .25, .5, .75, 1], tick: (v) => Math.round(v * 100) + "%", aria: "Tỷ lệ hoàn thành theo nhân sự",
+      items: named.map((p) => { const x = cnt[p.id] || {}; return { name: p.name, v: p.r.done, lab: P(p.r.done), c: "in", attrs: `data-who="${esc(p.id)}"`, tip: `${p.name}: hoàn thành ${P(p.r.done)} · ${N(x.done || 0)} / ${N(x.n || 0)} việc xong${x.late ? ` · ${N(x.late)} quá hạn` : ""}` }; }) });
+    const k = $("#kKpi");
+    if (k) k.innerHTML = Chart3D.columns({ W: k.clientWidth, max: 1, ticks: [0, .2, .4, .6, .8, 1], tick: (v) => String(Math.round(v * 100)), refs: [{ v: .6, l: "Đạt" }, { v: .75, l: "Tốt" }, { v: .9, l: "Xuất sắc" }], aria: "Điểm KPI từng người",
+      items: named.slice().sort((a, b) => (b.r.kpi ?? -1) - (a.r.kpi ?? -1)).map((p) => { const v = p.r.kpi, g = GRADE(v); return { name: p.name, v, lab: S(v), c: v != null && v < .6 ? "bad" : "out", attrs: `data-who="${esc(p.id)}"`, tip: `${p.name}: ${v == null ? "chưa có số" : S(v) + " điểm, " + g[0]}` }; }) });
   }
 
   // 3) Xu hướng qua các tháng: vẽ sau khi trang hiện (đo đúng độ rộng khung) để chữ và nét giữ kích thước thật.
@@ -308,7 +314,7 @@
     box.querySelectorAll(".kthit").forEach((r) => { const i = +r.dataset.i; r.addEventListener("pointerenter", () => show(i)); r.addEventListener("focus", () => show(i)); r.addEventListener("click", () => show(i)); r.addEventListener("blur", hide); });
     box.querySelector("svg").addEventListener("pointerleave", hide);
   }
-  let rzT; window.addEventListener("resize", () => { clearTimeout(rzT); rzT = setTimeout(drawTrend, 150); });
+  let rzT; window.addEventListener("resize", () => { clearTimeout(rzT); rzT = setTimeout(() => { drawTrend(); drawDash(); }, 150); });
 
   function filtered() {
     const q = FL.q.trim().toLowerCase();
@@ -644,8 +650,10 @@
   }
 
   // ---------- sự kiện ----------
+  // Cột biểu đồ 3D bấm được bằng bàn phím (Enter / Space) như nút.
+  document.addEventListener("keydown", (e) => { const g = (e.key === "Enter" || e.key === " ") && e.target.closest && e.target.closest(".c3col[data-who]"); if (g) { e.preventDefault(); g.dispatchEvent(new MouseEvent("click", { bubbles: true })); } });
   document.addEventListener("click", async (e) => {
-    const b = e.target.closest("button,[data-tab]"); if (!b) return;
+    const b = e.target.closest("button,[data-tab],.c3col[data-who]"); if (!b) return;
     if (b.closest(".more")) { const d = b.closest("details"); if (d && b.tagName === "BUTTON") d.open = false; }
     if (b.dataset.tab) { tab = b.dataset.tab; history.replaceState(null, "", "#" + tab); if (tab === "cd") loadAccs(); return paint(); }
     if (b.id === "reload" || b.id === "reload2") return load();

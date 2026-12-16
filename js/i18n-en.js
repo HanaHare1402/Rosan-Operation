@@ -827,7 +827,7 @@ window.I18N_EN = {
 "Đúng bằng (=)": "Equal to (=)",
 "Đúng hạn {0}": "On time {0}",
 "Đơn vị": "Unit",
-"Đạt": "Met",
+"Đạt": "Pass",
 "Đạt mục tiêu": "Target met",
 "Đạt mục tiêu chưa: {0}": "Target met yet: {0}",
 "Đạt mục tiêu {0} / {1}": "Target met {0} / {1}",
@@ -3552,6 +3552,11 @@ window.I18N_EN = {
 "Chi": "Payments",
 "Rê chuột hoặc chạm vào một tháng để xem số": "Hover or tap a month to see the figures",
 "Tháng {0} (chưa hết tháng)": "Month {0} (month not over)",
-"Cột vàng: tổng thu; cột xanh lá đậm: tổng chi của từng tháng. Đường đậm: dòng tiền thuần = thu − chi (chấm đỏ khi âm). Biểu đồ luôn lấy 12 tháng gần nhất tính đến ngày cuối của kỳ đang chọn (nếu kỳ dài hơn thì lấy cả kỳ, tối đa 24 tháng).": "Yellow bars: total receipts; dark green bars: total payments per month. Line: net cash flow = receipts − payments (red dot when negative). The chart always shows the last 12 months up to the end of the selected period (the whole period if longer, up to 24 months)."
+"Cột vàng: tổng thu; cột xanh lá đậm: tổng chi của từng tháng. Đường đậm: dòng tiền thuần = thu − chi (chấm đỏ khi âm). Biểu đồ luôn lấy 12 tháng gần nhất tính đến ngày cuối của kỳ đang chọn (nếu kỳ dài hơn thì lấy cả kỳ, tối đa 24 tháng).": "Yellow bars: total receipts; dark green bars: total payments per month. Line: net cash flow = receipts − payments (red dot when negative). The chart always shows the last 12 months up to the end of the selected period (the whole period if longer, up to 24 months).",
+"Tiến độ hoàn thành công việc": "Task completion progress",
+"Tỷ lệ hoàn thành theo nhân sự": "Completion rate by person",
+"Tỷ trọng số việc theo trạng thái của cả nhóm trong tháng (không tính việc huỷ). Quá hạn: chưa xong mà đã qua hạn.": "Share of the team's tasks by status this month (cancelled tasks excluded). Overdue: not done and past the deadline.",
+"Việc đã xong / việc đã đến hạn của từng người, có hệ số theo mức ưu tiên. Bấm vào cột để xem danh sách việc của người đó.": "Tasks done / tasks due for each person, weighted by priority. Click a bar to see that person's tasks.",
+"Điểm KPI thang 100, xếp từ cao xuống thấp. Vạch đứt là các mốc xếp loại 60 (Đạt), 75 (Tốt), 90 (Xuất sắc). Cột xanh: từ 60 điểm; cột đỏ: dưới 60 điểm (Cần cải thiện). Bấm vào cột để xem việc của người đó.": "KPI score out of 100, highest first. Dashed lines mark the grades 60 (Pass), 75 (Good), 90 (Excellent). Green bars: 60 or more; red bars: below 60 (Needs improvement). Click a bar to see that person's tasks."
 };
 if (window.I18N && I18N._start) I18N._start();

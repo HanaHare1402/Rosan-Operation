@@ -1605,3 +1605,10 @@ table.rztab td.wrap{white-space:normal;line-height:1.35}
 .cfdn .cfseg{outline:none}
 .cfdn .cfseg:hover path,.cfdn .cfseg:focus-visible path{filter:brightness(1.12)}
 .cfdn .cfseg:focus-visible path{stroke:#fff;stroke-width:2}
+.card.cfx{--cf-bad:#e0533d;--cf-bad-t:#ee8a78;--cf-bad-d:#9c3121;--cf-bad-s:#9c3121;--cvr:#e0533d;--cvrd:#9c3121}
+.c3col{outline:none;cursor:default}
+.c3col[data-who]{cursor:pointer}
+.c3col rect.hit{fill:transparent}
+.c3col:hover rect.hit,.c3col:focus-visible rect.hit{fill:var(--sunk)}
+.c3col:focus-visible rect.hit{stroke:var(--accent);stroke-width:2}
+.k3d{min-height:200px}
