@@ -28,8 +28,8 @@
 <script defer src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
 <script src="config.js?v=20261212c"></script>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.109.0/dist/umd/supabase.js"></script>
-<script src="js/auth.js?v=20261223b"></script>
-<script src="js/shell.js?v=20261223c"></script>
+<script src="js/auth.js?v=20261223c"></script>
+<script src="js/shell.js?v=20261223d"></script>
 <script>
 (async function () {
   const ME = await Auth.requireAuth();
@@ -155,19 +155,8 @@
     if (a.error) { dbErr = sqlMissing(a.error) ? "sql" : a.error.message; SUM = null; return paint(); }
     SUM = (a.data || []).map((r) => ({ ...r, v: +r.v || 0, n: +r.n || 0, af: r.af == null ? null : +r.af, at: r.at == null ? null : +r.at })); PREV = b.error ? null : (b.data || []).map((r) => ({ ...r, v: +r.v || 0 }));
     loadedAt = new Date(); stale = false; paint();
-    if (sumKey === CKEY_SUM()) Shell.cache.set(CKEY, { key: sumKey, funds: FUNDS, sum: a.data || [], prev: b.error ? null : b.data || [] });
   }
-  // Số lần trước lưu trên máy: mở trang hiện ngay, cùng lúc tải số mới (Shell.cache, xoá khi đăng xuất).
-  const CKEY = "cf:" + ME.id, CKEY_SUM = () => range().join("|");
   let stale = false;
-  async function fromCache() {
-    const c = await Shell.cache.get(CKEY); if (!c || SUM || c.data.key !== CKEY_SUM()) return;
-    try {
-      FUNDS = c.data.funds || []; sumKey = c.data.key; loadedAt = c.at; stale = true; loading = true;
-      SUM = (c.data.sum || []).map((r) => ({ ...r, v: +r.v || 0, n: +r.n || 0, af: r.af == null ? null : +r.af, at: r.at == null ? null : +r.at })); PREV = c.data.prev ? c.data.prev.map((r) => ({ ...r, v: +r.v || 0 })) : null;
-      paint();
-    } catch (e) { SUM = null; }
-  }
 
   // ---------- tính toán ----------
   const openVnd = (f) => (f.open_amount == null ? 0 : +f.open_amount * (+f.rate || 1));
@@ -1743,7 +1732,6 @@
   window.addEventListener("hashchange", () => { const t = location.hash.slice(1); if (TABS.some(([k]) => k === t) && t !== tab) setTab(t); });
 
   paint();
-  await fromCache();
   await loadBase(); paint();
   // Tải số ngay, không chờ đồng bộ chi phí ads; đồng bộ xong mà có thay đổi thì tính lại.
   const adsP = syncAds();

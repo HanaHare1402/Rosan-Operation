@@ -191,9 +191,6 @@
   // Đăng xuất: xoá cả số liệu lưu tạm trên máy (bảng điều hành, tồn kho) để người dùng sau trên cùng máy không thấy.
   async function signOut() {
     try { ["tv_cache_dash", "tv_stk", "tv_prof"].forEach((k) => localStorage.removeItem(k)); } catch (e) {}
-    // Số liệu lưu tạm trên máy (Shell.cache) cũng xoá khi đăng xuất.
-    try { if (window.Shell && Shell.cache) await Shell.cache.close(); } catch (e) {}
-    try { await new Promise((ok) => { const r = indexedDB.deleteDatabase("tv_cache"); r.onsuccess = r.onerror = r.onblocked = ok; setTimeout(ok, 800); }); } catch (e) {}
     if (sb) await sb.auth.signOut(); location.replace("login");
   }
 
