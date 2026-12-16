@@ -3550,6 +3550,8 @@ window.I18N_EN = {
 "Tỷ trọng từng hạng mục chi trong tổng chi của kỳ. 5 hạng mục lớn nhất, phần còn lại gộp vào “Khác”.": "Share of each payment category in the period's total payments. The 5 largest are shown; the rest are grouped into “Other”.",
 "Tóm tắt bằng biểu đồ cho kỳ và phạm vi đang chọn. Không tính tiền chuyển giữa các quỹ.": "Chart summary for the selected period and scope. Transfers between funds are excluded.",
 "Thu": "Receipts",
-"Chi": "Payments"
+"Chi": "Payments",
+"Rê chuột hoặc chạm vào một tháng để xem số": "Hover or tap a month to see the figures",
+"Tháng {0} (chưa hết tháng)": "Month {0} (month not over)"
 };
 if (window.I18N && I18N._start) I18N._start();

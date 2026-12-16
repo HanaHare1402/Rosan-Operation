@@ -11,7 +11,7 @@
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Be+Vietnam+Pro:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap">
 <script src="js/i18n.js?v=20261219a"></script>
 <link rel="icon" type="image/png" href="img/favicon.png">
-<link rel="stylesheet" href="css/app.css?v=20261221b">
+<link rel="stylesheet" href="css/app.css?v=20261221c">
 </head>
 <body>
 <div class="app">
@@ -284,19 +284,20 @@
   // Thu, chi qua các tháng: cột đôi Thu / Chi + đường Thuần (thu − chi), cùng một trục tiền.
   function cfMonthChart(months, by) {
     // Vẽ đúng bề rộng khung (chữ không bị phóng / thu nhỏ theo màn hình).
-    const vw = ($("#view") && $("#view").clientWidth) || 720, W = Math.max(320, Math.min(1200, vw - 42)), narrow = W < 560, n = months.length;
+    const vw = ($("#view") && $("#view").clientWidth) || 720, W = Math.max(320, Math.min(1800, vw - 42)), narrow = W < 560, n = months.length;
     const H = narrow ? 250 : 300, L = narrow ? 92 : 112, Rr = 10, T = 14, showNet = n <= (narrow ? 3 : 6), B = !showNet ? 34 : narrow ? 70 : 56, iw = W - L - Rr, ih = H - T - B;
     const nets = months.map((m) => by[m].thu - by[m].chi);
     const mx = Math.max(1, ...months.map((m) => Math.max(by[m].thu, by[m].chi)), ...nets), mn = Math.min(0, ...nets);
     const st = niceStep(mx - mn), top = Math.ceil(mx / st) * st, bot = Math.floor(mn / st) * st, y = (v) => T + ((top - v) / (top - bot)) * ih;
     const gw = iw / n, bw = Math.max(3, Math.min(44, gw * 0.3)), fs = narrow ? 10.5 : 11, cx = (i) => L + gw * i + gw / 2;
+    CFM = { months, by, W, top: T };
     const every = Math.max(1, Math.ceil(n / Math.max(1, Math.floor(iw / (narrow ? 44 : n > 8 ? 62 : 110)))));
     let g = "", hit = "", bars = "";
     for (let i = 0, v = bot; v <= top + 1e-6; i++, v = bot + i * st) g += `<line x1="${L}" x2="${W - Rr}" y1="${y(v)}" y2="${y(v)}" stroke="var(--line)"/><text x="${L - 8}" y="${y(v) + 4}" text-anchor="end" font-size="${fs}" fill="var(--muted)">${v < 0 ? "−" : ""}${N(Math.abs(v))}</text>`;
     months.forEach((m, i) => { const a = by[m], c = cx(i), net = nets[i], [yy, mo] = m.split("-");
       const tip2 = `${mLab(m)} · Thu ${M(a.thu)} · Chi ${M(a.chi)} · Thuần ${net < 0 ? "−" : ""}${M(Math.abs(net))}`;
       const bar = (v, x, col) => v > 0 ? `<path d="M${x},${y(0)} V${Math.min(y(0), y(v) + 4)} Q${x},${y(v)} ${x + Math.min(4, bw / 2)},${y(v)} H${x + bw - Math.min(4, bw / 2)} Q${x + bw},${y(v)} ${x + bw},${Math.min(y(0), y(v) + 4)} V${y(0)} Z" fill="${col}"/>` : "";
-      hit += `<g class="cfm" tabindex="0" role="img" aria-label="${esc(tip2)}"><title>${esc(tip2)}</title><rect class="hit" x="${c - gw / 2 + 1}" y="${T}" width="${gw - 2}" height="${ih}" rx="6"/></g>`;
+      hit += `<g class="cfm" data-i="${i}" tabindex="0" role="img" aria-label="${esc(tip2)}"><rect class="hit" x="${c - gw / 2 + 1}" y="${T}" width="${gw - 2}" height="${ih}" rx="6"/></g>`;
       bars += bar(a.thu, c - bw - 1, "var(--cf-in)") + bar(a.chi, c + 1, "var(--cf-out)");
       if (i % every === 0 || (i === n - 1 && (n - 1) % every >= every / 2))
         g += `<text x="${c}" y="${H - B + 18}" text-anchor="middle" font-size="${narrow ? 10.5 : 12}" fill="var(--ink-2)">${narrow || n > 8 ? `${+mo}/${narrow ? yy.slice(2) : yy}` : mLab(m)}</text>`;
@@ -305,9 +306,32 @@
           : `<text x="${c}" y="${H - B + 36}" text-anchor="middle" font-size="11.5" font-weight="600" fill="${fill}">Thuần ${nv}</text>`; } });
     const line = n > 1 ? `<path d="${months.map((m, i) => (i ? "L" : "M") + cx(i) + "," + y(nets[i])).join(" ")}" fill="none" stroke="var(--ink-2)" stroke-width="2" stroke-linejoin="round"/>` : "";
     const dots = months.map((m, i) => `<circle cx="${cx(i)}" cy="${y(nets[i])}" r="4" fill="${nets[i] < 0 ? "var(--bad)" : "var(--ink-2)"}" stroke="var(--panel)" stroke-width="2"/>`).join("");
-    return `<svg class="chart cfmc" viewBox="0 0 ${W} ${H}" style="max-width:${W}px" role="group" aria-label="Thu, chi qua các tháng">${g}${hit}<g pointer-events="none">${bars}<line x1="${L}" x2="${W - Rr}" y1="${y(0)}" y2="${y(0)}" stroke="var(--line-2)"/>${line}${dots}</g></svg>
-      <div class="chart-legend"><span><i class="sw" style="background:var(--cf-in)"></i>Thu</span><span><i class="sw" style="background:var(--cf-out)"></i>Chi</span><span><i class="sw ln"></i>Thuần (thu − chi)</span><span>Rê chuột / chạm vào tháng để xem số</span></div>`;
+    return `<div class="cfmw"><svg class="chart cfmc" viewBox="0 0 ${W} ${H}" style="max-width:${W}px" role="group" aria-label="Thu, chi qua các tháng">${g}${hit}<g pointer-events="none">${bars}<line x1="${L}" x2="${W - Rr}" y1="${y(0)}" y2="${y(0)}" stroke="var(--line-2)"/>${line}${dots}</g></svg><div class="cftt" role="status" aria-live="polite" hidden></div></div>
+      <div class="chart-legend"><span><i class="sw" style="background:var(--cf-in)"></i>Thu</span><span><i class="sw" style="background:var(--cf-out)"></i>Chi</span><span><i class="sw ln"></i>Thuần (thu − chi)</span><span>Rê chuột hoặc chạm vào một tháng để xem số</span></div>`;
   }
+  // Khung số khi rê chuột / chạm / dùng phím Tab vào một tháng.
+  let CFM = null;
+  function cfTip(g) {
+    const w = g && g.closest(".cfmw"), box = w && w.querySelector(".cftt"); if (!box || !CFM) return;
+    const m = CFM.months[+g.dataset.i], a = CFM.by[m]; if (!a) return; const net = a.thu - a.chi;
+    w.querySelectorAll(".cfm.on").forEach((x) => x.classList.remove("on")); g.classList.add("on");
+    box.innerHTML = `<b>${mLab(m)}${m === curMonthKey() ? " (chưa hết tháng)" : ""}</b>
+      <div><i class="sw" style="background:var(--cf-in)"></i>Thu<span>${M(a.thu)}</span></div>
+      <div><i class="sw" style="background:var(--cf-out)"></i>Chi<span>${M(a.chi)}</span></div>
+      <div class="nt"><i class="sw ln"></i>Thuần<span class="${net < 0 ? "neg" : ""}">${net < 0 ? "−" : "+"}${M(Math.abs(net))}</span></div>`;
+    box.hidden = false;
+    const svg = w.querySelector("svg"), sc = svg.getBoundingClientRect().width / CFM.W, r = g.querySelector("rect.hit");
+    const cx = (+r.getAttribute("x") + +r.getAttribute("width") / 2) * sc, bw = box.offsetWidth, ww = w.clientWidth;
+    let x = cx + 14; if (x + bw > ww) x = cx - bw - 14; if (x < 0) x = Math.max(0, Math.min(ww - bw, cx - bw / 2));
+    box.style.left = x + "px"; box.style.top = Math.max(0, CFM.top * sc) + "px";
+  }
+  function cfTipOff(w) { const box = w && w.querySelector(".cftt"); if (box) box.hidden = true; if (w) w.querySelectorAll(".cfm.on").forEach((x) => x.classList.remove("on")); }
+  document.addEventListener("mouseover", (e) => { const g = e.target.closest && e.target.closest(".cfm"); if (g) cfTip(g); });
+  document.addEventListener("mouseout", (e) => { const w = e.target.closest && e.target.closest(".cfmw"); if (w && !w.contains(e.relatedTarget)) cfTipOff(w); });
+  document.addEventListener("focusin", (e) => { const g = e.target.closest && e.target.closest(".cfm"); if (g) cfTip(g); });
+  document.addEventListener("focusout", (e) => { const w = e.target.closest && e.target.closest(".cfmw"); if (w && !w.contains(e.relatedTarget)) cfTipOff(w); });
+  document.addEventListener("keydown", (e) => { if (e.key === "Escape") document.querySelectorAll(".cfmw").forEach(cfTipOff); });
+  document.addEventListener("click", (e) => { const g = e.target.closest && e.target.closest(".cfm"); if (g) return cfTip(g); document.querySelectorAll(".cfmw").forEach(cfTipOff); }, true);
   // Cơ cấu thu / chi: biểu đồ tròn (vành khuyên) + bảng chú thích tên · số tiền · tỷ trọng.
   function cfDonut(list, tot, label) {
     const l = list.filter((x) => x.v > 0);
