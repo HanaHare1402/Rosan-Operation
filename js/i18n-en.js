@@ -3632,6 +3632,21 @@ window.I18N_EN = {
 "Thời điểm · người sửa": "Time · edited by",
 "Thay đổi (cũ → mới)": "Changes (old → new)",
 "Xem mọi giao dịch đã sửa": "View all edited transactions",
-"Chưa có lần sửa nào": "No edits yet"
+"Chưa có lần sửa nào": "No edits yet",
+"Duyệt KPI": "KPI approval",
+"Duyệt": "Approve",
+"Bỏ duyệt": "Unapprove",
+"Chưa duyệt": "Not approved",
+"✓ Đã duyệt": "✓ Approved",
+"✓ Đã chấm đủ": "✓ Fully graded",
+"người đã duyệt": "people approved",
+"Cần xem lại": "Needs review",
+"Duyệt KPI tháng": "KPI approval for",
+"Hết tháng và chấm xong chất lượng, quản lý xem lại rồi bấm": "After the month ends and quality is graded, the manager reviews and clicks",
+"cho từng người. Đã duyệt thì KPI % và hệ số được": "for each person. Once approved, KPI % and the coefficient are",
+"để tính lương, việc của người đó trong tháng không ai sửa được nữa (kể cả quản lý). Cần sửa thì bấm": "for payroll, and nobody (managers included) can edit that person's tasks for the month. To change anything, click",
+", sửa xong duyệt lại.": ", edit, then approve again.",
+"Vào duyệt KPI": "Go to KPI approval",
+"Duyệt được khi hết tháng": "Can be approved after the month ends"
 };
 if (window.I18N && I18N._start) I18N._start();

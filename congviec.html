@@ -9,7 +9,7 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Be+Vietnam+Pro:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap">
-<script src="js/i18n.js?v=20261223c"></script>
+<script src="js/i18n.js?v=20261223d"></script>
 <link rel="icon" type="image/png" href="img/favicon.png">
 <link rel="stylesheet" href="css/app.css?v=20261223c">
 </head>
@@ -79,7 +79,9 @@
   // ---------- trạng thái ----------
   let IS_MGR = false, CAN_READ = false, PEOPLE = [], TASKS = [], CFG = { w_done: 0, w_time: 40, w_qual: 60, p_high: 3, p_mid: 2, p_low: 1 }, ACCS = null;
   let HAS_SELF = false, HAS_GOAL = false, HAS_MET = false, dbErr = "", loading = true, loadedAt = null, IMP = null, busy = "";
-  const TABS = () => [["tq", "Tổng quan"], ["kh", "Kế hoạch tháng"], ["cc", "Cơ chế KPI & lương"], ...(IS_MGR ? [["cd", "Nhân sự & cài đặt"]] : [])];
+  // Duyệt KPI tháng (file SQL 20261223030000_kpi_approval.sql): đã duyệt thì chốt số, việc của người đó trong tháng không sửa được nữa.
+  let APPR = [], HAS_APPR = false;
+  const TABS = () => [["tq", "Tổng quan"], ["kh", "Kế hoạch tháng"], ["cc", "Cơ chế KPI & lương"], ...(IS_MGR ? [["dk", "Duyệt KPI"], ["cd", "Nhân sự & cài đặt"]] : [])];
   let tab = location.hash.slice(1) || "tq";
   let MON = store.get("kpi_month", curMonth);
   const FL = { who: "", st: "", q: "" };
@@ -92,7 +94,15 @@
   const lockFrom = (m) => { const [y, mo] = mAdd(String(m).slice(0, 7) + "-01", 1).split("-").map(Number); return isoD(new Date(y, mo - 1, LOCK())); };
   const lockLast = (m) => { const [y, mo] = mAdd(String(m).slice(0, 7) + "-01", 1).split("-").map(Number); return isoD(new Date(y, mo - 1, LOCK() - 1)); };   // ngày cuối nhân sự còn sửa được
   const isLocked = (m) => LOCK() > 0 && !!m && nowVN() >= lockFrom(m);
-  const canEdit = (t) => IS_MGR || (!!t && !!myPerson() && t.person_id === myPerson().id && !isLocked(t.month));
+  const apprOf = (m, id) => id ? APPR.find((a) => a.month === m && a.person_id === id) || null : null;
+  const apprT = (t) => !!t && apprOf(t.month, t.person_id);
+  const fmtDT = (s) => { const d = new Date(s); return isNaN(d) ? "–" : `${fmtD(isoD(d))} ${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}`; };
+  const canEdit = (t) => !apprT(t) && IS_MGR || (!apprT(t) && !!t && !!myPerson() && t.person_id === myPerson().id && !isLocked(t.month));
+  function apprMsg(m) {
+    const ap = APPR.filter((a) => a.month === m && byId(a.person_id)); if (!ap.length) return "";
+    const ids = new Set(monTasks(m).map((t) => t.person_id).filter(Boolean)), all = ap.length >= ids.size;
+    return `<div class="msg muted" style="margin:0 0 10px">${Shell.icon("lock", ' width="15" height="15" aria-hidden="true" style="vertical-align:-2px;margin-right:4px"')}KPI tháng ${mLabel(m)} đã duyệt cho ${all ? "mọi người" : ap.map((a) => esc(pName(a.person_id))).join(", ")}: việc của ${all ? "tháng này" : "những người này"} đã chốt, không sửa được.${IS_MGR ? ' Cần sửa thì vào tab <button type="button" class="lnk" data-tab="dk">Duyệt KPI</button> bấm "Bỏ duyệt" trước.' : ""}</div>`;
+  }
   function lockMsg(m) {
     if (!LOCK()) return "";
     const from = fmtD(lockFrom(m)), lock = Shell.icon("lock", ' width="15" height="15" aria-hidden="true" style="vertical-align:-2px;margin-right:4px"');
@@ -124,6 +134,8 @@
       HAS_GOAL = TASKS.length ? "goal_value" in TASKS[0] : !(await sb.from("kpi_tasks").select("goal_value").limit(1)).error;
       // Đạt / Chưa đạt cho mục tiêu ghi bằng chữ: file SQL 20261215010000.
       HAS_MET = HAS_GOAL && (TASKS.length ? "goal_met" in TASKS[0] : !(await sb.from("kpi_tasks").select("goal_met").limit(1)).error);
+      const ap = await sb.from("kpi_approvals").select("*").order("month");
+      HAS_APPR = !ap.error; APPR = (ap.data || []).map((a) => ({ ...a, month: String(a.month).slice(0, 10) }));
       dbErr = ""; loadedAt = new Date();
     } catch (e) { dbErr = isMissing(e) ? "sql" : (e.message || String(e)); }
     loading = false;
@@ -207,7 +219,9 @@
   }
   function people(m) {     // người có việc trong tháng + điểm
     const list = monTasks(m), ids = [...new Set(list.map((t) => t.person_id || ""))];
-    return ids.map((id) => ({ id, name: id ? pName(id) : "Chưa giao", r: calc(list.filter((t) => (t.person_id || "") === id), m) }))
+    return ids.map((id) => { const r = calc(list.filter((t) => (t.person_id || "") === id), m), a = apprOf(m, id);
+      // Đã duyệt: dùng số đã chốt lúc duyệt (đổi cách tính sau đó cũng không làm đổi lương tháng đã duyệt).
+      return { id, name: id ? pName(id) : "Chưa giao", r: a ? { ...r, kpi: a.kpi == null ? null : +a.kpi, coef: a.coef == null ? null : +a.coef, tmp: !!a.tmp, ns: +a.n_scored || 0, appr: a, live: r } : r }; })
       .sort((a, b) => (a.id ? 0 : 1) - (b.id ? 0 : 1) || ((byId(a.id) || {}).sort || 0) - ((byId(b.id) || {}).sort || 0) || a.name.localeCompare(b.name, "vi"));
   }
   const kpiFormula = () => `KPI % = Σ(W × S) ÷ Σ W; điểm việc S = ${CFG.w_time}% × Thời hạn + ${CFG.w_qual}% × Chất lượng`;
@@ -222,6 +236,7 @@
     const txt = unit === "n" ? N(Math.abs(d)) + " việc" : unit === "pt" ? (Math.abs(d) * 100).toFixed(1).replace(".", ",") + " điểm" : P(Math.abs(d));
     return `<span class="delta ${good ? "good" : "bad"}"><span>${up ? "▲" : "▼"} ${txt}</span> <span class="muted">so với tháng trước</span></span>`;
   }
+  const apprNote = (m, r) => !HAS_APPR ? "" : r.appr ? `<div class="sub2 pos">✓ Đã duyệt</div>` : mEnd(m) < today ? '<div class="sub2 muted">Chờ duyệt</div>' : "";
   const coefPill = (r) => r.coef == null ? '<span class="pill p-mute">Chưa có số</span>' : `<span class="pill ${r.coef >= 1 ? "p-good" : r.coef >= .7 ? "p-warn" : "p-bad"}">${fmtC(r.coef)}${r.tmp ? " · tạm tính" : ""}</span>`;
   const grade = (k) => { const g = GRADE(k); return g ? `<span class="pill ${g[1]}">${g[0]}</span>` : '<span class="pill p-mute">Chưa có số</span>'; };
   const stPill = (t) => isLate(t) ? `<span class="pill p-bad">Quá hạn</span>` : `<span class="pill ${STATUS[t.status][1]}">${STATUS[t.status][0]}</span>`;
@@ -246,6 +261,7 @@
     if (dbErr) return `<div class="card">${Shell.empty("alert", "Chưa tải được kế hoạch công việc", esc(dbErr), '<button type="button" class="btn ghost sm" id="reload2">Thử lại</button>')}</div>`;
     if (!CAN_READ) return `<div class="card">${Shell.empty("lock", "Tài khoản chưa có trong danh sách nhân sự", "Nhờ quản lý vào tab <b>Nhân sự &amp; cách tính</b> gắn tài khoản của bạn với tên của bạn, rồi tải lại trang.", '<button type="button" class="btn ghost sm" id="reload2">Tải lại</button>')}</div>`;
     if (tab === "cd" && IS_MGR) return vSettings();
+    if (tab === "dk" && IS_MGR && TASKS.length) return vApprove();
     if (tab === "cc") return vRule();
     if (IMP) return vImport();
     if (!TASKS.length) return `<div class="card">${Shell.empty("inbox", "Chưa có kế hoạch nào", IS_MGR ? "Tải file Excel kế hoạch hằng tháng (mẫu Plan &amp; Report) hoặc thêm việc đầu tiên." : "Quản lý chưa tạo kế hoạch tháng.", IS_MGR ? '<button type="button" class="btn sm" id="impBtn">Tải file kế hoạch (Excel)</button> <button type="button" class="btn ghost sm" data-add>Thêm việc</button>' : "")}</div>`;
@@ -270,7 +286,7 @@
         <td>${r.tAvg == null ? '<span class="muted">–</span>' : N(Math.round(r.tAvg))}</td>
         <td>${r.qAvg == null ? '<span class="muted">chưa chấm</span>' : N(Math.round(r.qAvg))}${HAS_SELF && r.self != null ? `<div class="sub2 muted">Tự đánh giá: ${N(Math.round(r.self))}</div>` : ""}</td>
         <td><b>${S(r.kpi)}</b><div class="sub2 muted">${N(r.ns)} việc được chấm</div>${pv ? `<div class="sub2">${delta(r.kpi, pv.kpi, false, "pt")}</div>` : ""}</td>
-        <td>${p.id ? coefPill(r) : ""}</td></tr>`; }).join("");
+        <td>${p.id ? coefPill(r) + apprNote(m, r) : ""}</td></tr>`; }).join("");
     const lateCard = `<div class="card"><div class="cardhead"><div><h2>Việc cần chú ý</h2><p class="hint">Việc đã qua hạn mà chưa xong, hạn sớm nhất ở trên.</p></div>${late.length > 8 ? `<button type="button" class="lnk" data-late>Xem cả ${N(late.length)} việc</button>` : ""}</div>
       ${late.length ? `<div class="tw"><table><thead><tr><th class="l">Việc</th><th class="l">Người</th><th>Hạn</th></tr></thead><tbody>${late.slice(0, 8).map((t) => `<tr><td class="l"><button type="button" class="lnk" data-open="${t.id}" style="text-align:left">${esc(t.title)}</button></td><td class="l">${esc(pName(t.person_id))}</td><td class="neg">${fmtD(t.deadline || mEnd(t.month))}</td></tr>`).join("")}</tbody></table></div>`
         : Shell.empty("check", "Không có việc quá hạn", "Mọi việc đã đến hạn trong tháng đều đã xong.", "")}</div>`;
@@ -281,7 +297,11 @@
       <div class="tw"><table><thead><tr><th class="l">Người</th>${ms.map((x) => `<th>${mLabel(x)}</th>`).join("")}</tr></thead><tbody>
       ${ids.map((id) => `<tr><td class="l">${esc(pName(id))}</td>${hist.map((h) => `<td>${h.ps[id] == null ? '<span class="muted">–</span>' : S(h.ps[id])}</td>`).join("")}</tr>`).join("")}
       <tr class="tot"><td class="l"><b>Bình quân</b></td>${hist.map((h) => `<td><b>${S(h.t)}</b></td>`).join("")}</tr></tbody></table></div></div>`;
-    return `<div class="bctitle"><h2>Kết quả công việc tháng ${mLabel(m)}</h2><p>${m === curMonth ? "Tạm tính đến " + fmtD(today) : "Cả tháng"} · ${N(ps.filter((p) => p.id).length)} người · ${N(monTasks(m).length)} việc</p></div>${tiles}
+    const named = ps.filter((p) => p.id), nAp = named.filter((p) => p.r.appr).length;
+    const apMsg = !HAS_APPR || !named.length || mEnd(m) >= today ? "" : nAp === named.length ? `<div class="msg pos" style="margin:0 0 12px">✓ KPI tháng ${mLabel(m)} đã được duyệt cho cả ${N(nAp)} người: số đã chốt để tính lương.</div>`
+      : IS_MGR ? `<div class="msg warn" style="margin:0 0 12px">Tháng ${mLabel(m)} đã kết thúc, còn ${N(named.length - nAp)} / ${N(named.length)} người chưa được duyệt KPI. <button type="button" class="lnk" data-tab="dk">Vào duyệt KPI</button></div>`
+      : `<div class="msg muted" style="margin:0 0 12px">KPI tháng ${mLabel(m)} đang chờ quản lý duyệt (${N(nAp)} / ${N(named.length)} người đã duyệt). Số chưa duyệt vẫn có thể thay đổi.</div>`;
+    return `<div class="bctitle"><h2>Kết quả công việc tháng ${mLabel(m)}</h2><p>${m === curMonth ? "Tạm tính đến " + fmtD(today) : "Cả tháng"} · ${N(named.length)} người · ${N(monTasks(m).length)} việc</p></div>${apMsg}${tiles}
       ${dashboard(m, ps)}
       <div class="card"><div class="cardhead"><div><h2>Kết quả từng người</h2><p class="hint">Bấm tên để xem danh sách việc. Hệ số KPI theo bảng: từ 100% → 1,2 · 90% → 1,0 · 80% → 0,9 · 70% → 0,7 · 50% → 0,5 · dưới 50% → 0.</p></div></div>
       <div class="tw"><table><thead><tr><th class="l">Người</th><th>Việc xong / tổng ${HAS_GOAL ? tip("Dòng Đạt mục tiêu: số việc có kết quả thực tế đạt mục tiêu / số việc đã đặt mục tiêu (không tính việc huỷ).") : ""}</th><th>Thời hạn TB ${tip("Điểm thời hạn (T) trung bình của các việc được chấm, có trọng số ưu tiên, thang 0–110: trước hạn 110, đúng hạn 100, trễ 1 ngày 80, trễ 2–3 ngày 60, trễ trên 3 ngày 30, không hoàn thành 0.")}</th><th>Chất lượng TB ${tip("Điểm chất lượng (Q) quản lý chấm, trung bình có trọng số, thang 0–110: Xuất sắc 110, Đạt 100, Khá 80, Trung bình 60, Không đạt 0. Dòng nhỏ là điểm tự đánh giá để đối chiếu.")}</th><th>KPI % ${tip(kpiFormula() + ". Chỉ tính việc đã chấm đủ thời hạn và chất lượng (việc chưa xong khi hết tháng tính 0).")}</th><th>Hệ số KPI ${tip("Tra theo KPI %: từ 100% → 1,2; 90% đến dưới 100% → 1,0; 80% → 0,9; 70% → 0,7; 50% → 0,5; dưới 50% → 0. Tháng có dưới " + MIN_SCORED + " việc được chấm thì tạm tính 1,0. Lương KPI thực nhận = Lương KPI × Hệ số KPI.")}</th></tr></thead><tbody>${rows}</tbody></table></div></div>
@@ -419,13 +439,13 @@
         <td>${stPill(t)}<div class="sub2 muted">Hạn ${fmtD(t.deadline)}</div>${t.done_day ? `<div class="sub2 muted">Xong ${fmtD(t.done_day)}</div>` : ""}</td>
         ${HAS_GOAL ? `<td class="l" style="min-width:150px;max-width:220px">${goalCell(t)}</td><td class="l" style="min-width:150px;max-width:230px">${resCell(t)}</td>`
           : `<td class="l" style="min-width:160px;max-width:240px">${outLine(t, 110) || '<span class="muted">Chưa báo cáo</span>'}</td>`}
-        ${HAS_SELF ? `<td>${scoreCell(t, "self_quality", canEdit(t))}</td>` : ""}<td>${scoreCell(t, "quality", IS_MGR)}</td>
-        <td class="actions">${canEdit(t) ? `<button type="button" class="btn ghost sm" data-open="${t.id}">${IS_MGR ? "Sửa" : "Báo cáo"}</button>` : ""}</td></tr>`; };
+        ${HAS_SELF ? `<td>${scoreCell(t, "self_quality", canEdit(t))}</td>` : ""}<td>${scoreCell(t, "quality", IS_MGR && !apprT(t))}</td>
+        <td class="actions">${canEdit(t) ? `<button type="button" class="btn ghost sm" data-open="${t.id}">${IS_MGR ? "Sửa" : "Báo cáo"}</button>` : apprT(t) ? `<span class="muted" title="KPI tháng đã duyệt: kết quả đã chốt">${Shell.icon("lock", ' width="15" height="15" aria-hidden="true" style="vertical-align:-2px"')}<span class="sr-only">KPI tháng đã duyệt, kết quả đã chốt</span></span>` : ""}</td></tr>`; };
     const nCol = 4 + (HAS_GOAL ? 2 : 1) + (HAS_SELF ? 1 : 0), miss = HAS_GOAL ? list.filter(needGoal).length : 0;
     const head = HAS_GOAL ? `<th class="l">Mục tiêu ${tip("Điều cần đạt của việc, ghi bằng con số (VD Tỷ lệ hoàn ≤ 30%) hoặc bằng chữ (VD Nộp tờ khai thuế trước ngày 20). Người phụ trách hoặc quản lý đặt khi lên kế hoạch; việc từ tháng này trở đi bắt buộc phải có.")}</th><th class="l">Kết quả ${tip("Mục tiêu con số: điền số thực tế ngay trong ô (gõ 30 hoặc 30,5), trang tự so: Tối thiểu (≥) đạt khi từ mục tiêu trở lên; Tối đa (≤), VD tỷ lệ hoàn, đạt khi không vượt mục tiêu. Mục tiêu bằng chữ: chọn Đạt / Chưa đạt.")}</th>`
       : `<th class="l">Kết quả gần nhất</th>`;
     return bar + `<div class="card"><p class="hint keep" style="margin-bottom:10px">${N(list.length)} việc${list.length < all.length ? ` (lọc từ ${N(all.length)})` : ""} · bấm tên việc để xem chi tiết${IS_MGR ? ", sửa và chấm điểm" : canEdit(list.find(canEdit)) ? " và ghi kết quả, tự đánh giá việc của bạn" : ""}.</p>
-      ${lockMsg(MON)}${hiWarn(all)}${miss ? `<div class="msg warn" style="margin:0 0 10px">${N(miss)} việc chưa có mục tiêu. Bấm <b>Đặt mục tiêu</b> ở từng việc, ghi bằng con số (VD "Tỷ lệ hoàn ≤ 30%") hoặc bằng chữ (VD "Nộp tờ khai thuế trước ngày 20").</div>` : ""}
+      ${apprMsg(MON) && all.every((t) => !t.person_id || apprT(t)) ? "" : lockMsg(MON)}${apprMsg(MON)}${hiWarn(all)}${miss ? `<div class="msg warn" style="margin:0 0 10px">${N(miss)} việc chưa có mục tiêu. Bấm <b>Đặt mục tiêu</b> ở từng việc, ghi bằng con số (VD "Tỷ lệ hoàn ≤ 30%") hoặc bằng chữ (VD "Nộp tờ khai thuế trước ngày 20").</div>` : ""}
       <div class="tw kplan"><table class="ktab"><thead><tr><th class="l">Việc · người phụ trách</th><th>Trạng thái · hạn</th>${head}${HAS_SELF ? `<th>Tự đánh giá ${tip("Người phụ trách tự chấm chất lượng việc của mình theo 5 mức: Xuất sắc 110, Đạt 100, Khá 80, Trung bình 60, Không đạt 0. Chỉ để so với điểm quản lý, không vào KPI.")}</th>` : ""}<th>Chất lượng · điểm việc ${tip("Quản lý trực tiếp chấm chất lượng ngay khi nghiệm thu việc: Xuất sắc 110, Đạt 100, Khá 80, Trung bình 60, Không đạt 0. Điểm việc S = 40% Thời hạn + 60% Chất lượng; Không đạt thì S = 0. Việc thiếu hạn, mức ưu tiên hoặc tiêu chí Đạt không tính KPI. Xem tab Cơ chế KPI & lương.")}</th><th><span class="sr-only">Thao tác</span></th></tr></thead><tbody>
       ${secs.map((g) => `<tr class="grp"><td class="l" colspan="${nCol}"><b>${esc(g.s)}</b> <span class="kgn">· ${N(g.items.length)} việc</span></td></tr>${g.items.map(row).join("")}`).join("")}</tbody></table></div></div>`;
   }
@@ -447,7 +467,7 @@
 
   // ---------- form việc ----------
   function openTask(id, focusGoal) {
-    const t = id ? TASKS.find((x) => x.id == id) : null, mgr = IS_MGR, own = canEdit(t), ro = !mgr && !own;
+    const t = id ? TASKS.find((x) => x.id == id) : null, mgr = IS_MGR && !apprT(t), own = canEdit(t), ro = !mgr && !own;
     const v = t || { month: MON, section: FL.sec || "", title: "", freq: "Hàng tháng", priority: "Trung bình", person_id: FL.who && FL.who !== "none" ? FL.who : "", deadline: mEnd(MON), target: "", note: "", weeks: [], result: "", link: "", done_day: null, status: "todo", quality: null, goal_metric: "", goal_op: "ge", goal_value: null, goal_unit: "", actual: null };
     const d = document.createElement("dialog"); d.className = "pwdlg kdlg"; d.setAttribute("aria-labelledby", "kdT");
     const txt = (lbl, val) => `<div class="kro"><span>${lbl}</span><div>${val ? esc(val).replace(/\n/g, "<br>") : '<span class="muted">–</span>'}</div></div>`;
@@ -494,7 +514,8 @@
       <div class="pwhead"><span class="pwico" aria-hidden="true">${Shell.icon("task")}</span><div><h2 id="kdT">${t ? (ro ? "Chi tiết việc" : mgr ? "Sửa việc" : "Báo cáo việc") : "Thêm việc"} · tháng ${mLabel(v.month)}</h2>
         <p class="hint keep">${t ? (ro ? esc(t.title) : mgr ? "Sửa kế hoạch, ghi kết quả và chấm điểm." : esc(t.title)) : "Việc mới của tháng " + mLabel(v.month) + "."}${t && t.updated_by_name ? ` <span class="muted">· Sửa lần cuối: ${esc(t.updated_by_name)}</span>` : ""}</p></div>
         <button class="icon-btn" type="button" data-kclose aria-label="Đóng">${Shell.icon("x")}</button></div>
-      ${t && !mgr && t.person_id && myPerson() && t.person_id === myPerson().id && isLocked(t.month) ? lockMsg(t.month) : ""}${plan}${goalF}<h3 class="ksub">Báo cáo</h3>${rep}
+      ${apprT(t) ? `<div class="msg muted" style="margin:0 0 10px">KPI tháng ${mLabel(t.month)} của ${esc(pName(t.person_id))} đã được ${esc(apprT(t).approved_name)} duyệt lúc ${fmtDT(apprT(t).approved_at)}: kết quả đã chốt, chỉ xem.${IS_MGR ? ' Muốn sửa, vào tab <b>Duyệt KPI</b> bấm "Bỏ duyệt" trước.' : ""}</div>` : ""}
+      ${t && !mgr && !apprT(t) && t.person_id && myPerson() && t.person_id === myPerson().id && isLocked(t.month) ? lockMsg(t.month) : ""}${plan}${goalF}<h3 class="ksub">Báo cáo</h3>${rep}
       ${v.link ? `<p class="hint keep" style="margin:0">Tài liệu: <a href="${/^https?:\/\//.test(v.link) ? esc(v.link) : "#"}" target="_blank" rel="noopener">${esc(v.link)}</a></p>` : ""}
       <div class="msg" id="kdMsg" role="alert"></div>
       <div class="kact">${t && mgr ? '<button type="button" class="lnk danger" id="kdDel">Xoá việc</button>' : ""}<span class="grow"></span><button type="button" class="btn ghost" data-kclose>${ro ? "Đóng" : "Huỷ"}</button>${ro ? "" : '<button type="submit" class="btn" id="kdSave">Lưu</button>'}</div></form>`;
@@ -679,12 +700,66 @@
     for (const t of list) { if ((t.section || "") !== sec) { sec = t.section || ""; aoa.push(["", sec || "Việc khác"]); }
       aoa.push([++k, t.title, t.freq, t.priority, pName(t.person_id), fmtD(t.deadline), t.target, t.note, ...[0, 1, 2, 3, 4].map((i) => (t.weeks || [])[i] || ""), t.result, t.done_day ? fmtD(t.done_day) : "", isLate(t) ? "Quá hạn" : STATUS[t.status][0], goalText(t), t.actual == null ? "" : +t.actual, goalMet(t) == null ? "" : goalMet(t) ? "Đạt" : "Chưa đạt", t.self_quality ? QUAL[t.self_quality] : "", t.quality ? QUAL[t.quality] : "", t.status === "cancel" ? "" : tScore(t) ?? "", taskS(t) == null ? (t.status !== "cancel" && missInfo(t).length ? "Không tính: thiếu " + missInfo(t).join(", ") : "") : Math.round(taskS(t) * 10) / 10]); }
     const ps = people(m), kp = [[`ĐIỂM KPI THÁNG ${mLabel(m)}${m === curMonth ? " (tạm tính đến " + fmtD(today) + ")" : ""}`], [`${kpiFormula()}; trọng số W: Cao ${CFG.p_high}, Trung bình ${CFG.p_mid}, Thấp ${CFG.p_low}. Dưới ${MIN_SCORED} việc được chấm thì hệ số tạm tính 1,0.`], [],
-      ["Người", "Số việc", "Đã xong", "Quá hạn", "Việc được chấm", "Thời hạn TB", "Chất lượng TB", "KPI (%)", "Hệ số KPI"],
-      ...ps.map((p) => { const r = p.r, f = (v) => v == null ? "" : Math.round(v * 10) / 10; return [p.name, r.n, r.nd, r.over, r.ns, f(r.tAvg), f(r.qAvg), r.kpi == null ? "" : Math.round(r.kpi * 1000) / 10, !p.id || r.coef == null ? "" : r.coef + (r.tmp ? " (tạm tính)" : "")]; })];
+      ["Người", "Số việc", "Đã xong", "Quá hạn", "Việc được chấm", "Thời hạn TB", "Chất lượng TB", "KPI (%)", "Hệ số KPI", "Duyệt"],
+      ...ps.map((p) => { const r = p.r, f = (v) => v == null ? "" : Math.round(v * 10) / 10; return [p.name, r.n, r.nd, r.over, r.ns, f(r.tAvg), f(r.qAvg), r.kpi == null ? "" : Math.round(r.kpi * 1000) / 10, !p.id || r.coef == null ? "" : r.coef + (r.tmp ? " (tạm tính)" : ""), r.appr ? `Đã duyệt: ${r.appr.approved_name} ${fmtDT(r.appr.approved_at)}` : p.id && HAS_APPR ? "Chưa duyệt" : ""]; })];
     const wb = XLSX.utils.book_new(), w1 = XLSX.utils.aoa_to_sheet(aoa), w2 = XLSX.utils.aoa_to_sheet(kp);
-    w1["!cols"] = [6, 46, 12, 11, 18, 11, 40, 30, 30, 30, 30, 30, 30, 34, 14, 13, 28, 12, 11, 18, 22, 11, 12].map((w) => ({ wch: w })); w2["!cols"] = [22, 9, 9, 9, 14, 12, 13, 10, 16].map((w) => ({ wch: w }));
+    w1["!cols"] = [6, 46, 12, 11, 18, 11, 40, 30, 30, 30, 30, 30, 30, 34, 14, 13, 28, 12, 11, 18, 22, 11, 12].map((w) => ({ wch: w })); w2["!cols"] = [22, 9, 9, 9, 14, 12, 13, 10, 16, 34].map((w) => ({ wch: w }));
     XLSX.utils.book_append_sheet(wb, w1, `Tháng ${m.slice(5, 7)}-${m.slice(0, 4)}`); XLSX.utils.book_append_sheet(wb, w2, "KPI");
     XLSX.writeFile(wb, `ke-hoach-cong-viec-${m.slice(0, 7)}.xlsx`);
+  }
+
+  // ---------- duyệt KPI tháng (quản lý) ----------
+  // Những điểm cần xem lại trước khi duyệt (tính trên số hiện tại, chưa chốt).
+  function apprIssues(r) {
+    const open = r.n - r.nd, out = [];
+    if (r.pend) out.push([`${N(r.pend)} việc chờ chấm chất lượng`, "chưa tính vào KPI"]);
+    if (r.miss) out.push([`${N(r.miss)} việc thiếu hạn, ưu tiên hoặc tiêu chí Đạt`, "không tính vào KPI"]);
+    if (open) out.push([`${N(open)} việc chưa xong`, "tính 0 điểm"]);
+    if (r.tmp) out.push([`Dưới ${MIN_SCORED} việc được chấm`, "hệ số tạm tính 1,0"]);
+    return out;
+  }
+  function vApprove() {
+    const m = MON, ended = mEnd(m) < today, ps = people(m).filter((p) => p.id), nAp = ps.filter((p) => p.r.appr).length;
+    const head = `<div class="cardhead"><div><h2>Duyệt KPI tháng ${mLabel(m)}</h2>
+      <p class="hint keep">Hết tháng và chấm xong chất lượng, quản lý xem lại rồi bấm <b>Duyệt</b> cho từng người. Đã duyệt thì KPI % và hệ số được <b>chốt</b> để tính lương, việc của người đó trong tháng không ai sửa được nữa (kể cả quản lý). Cần sửa thì bấm <b>Bỏ duyệt</b>, sửa xong duyệt lại.</p></div></div>`;
+    if (!HAS_APPR) return `<div class="card">${head}<div class="msg warn">Chưa bật được phần duyệt KPI. Admin chạy file SQL <b>20261223030000_kpi_approval.sql</b> trong Supabase → SQL Editor, rồi tải lại trang.</div></div>`;
+    if (!ps.length) return `<div class="card">${head}${Shell.empty("inbox", "Tháng này chưa có ai được giao việc", "Giao việc cho nhân sự trong tab Kế hoạch tháng, hết tháng quay lại đây để duyệt.", '<button type="button" class="btn ghost sm" data-tab="kh">Mở Kế hoạch tháng</button>')}</div>`;
+    const left = ps.filter((p) => !p.r.appr);
+    const rows = ps.map((p) => { const r = p.r, a = r.appr, live = a ? r.live : r, iss = apprIssues(live);
+      const diff = a && (live.kpi == null) !== (a.kpi == null) || a && live.kpi != null && Math.abs(live.kpi - +a.kpi) > .0005;
+      return `<tr><td class="l"><button type="button" class="lnk" data-who="${esc(p.id)}" aria-label="Xem việc của ${esc(p.name)}">${esc(p.name)}</button></td>
+        <td>${a ? `<span class="pill p-good">✓ Đã duyệt</span><div class="sub2 muted">${esc(a.approved_name)} · ${fmtDT(a.approved_at)}</div><div class="sub2"><button type="button" class="btn ghost sm" data-unappr="${esc(p.id)}">Bỏ duyệt</button></div>`
+          : `<span class="pill p-mute">Chưa duyệt</span><div class="sub2"><button type="button" class="btn sm" data-appr="${esc(p.id)}" ${ended ? "" : 'disabled title="Duyệt được khi hết tháng"'}>Duyệt</button></div>`}</td>
+        <td><b>${S(r.kpi)}</b><div class="sub2 muted">${N(r.ns)} việc được chấm</div>${diff ? `<div class="sub2 muted">Nếu tính lại: ${S(live.kpi)}</div>` : ""}</td>
+        <td>${coefPill(r)}</td>
+        <td class="l">${a ? '<span class="muted">Đã chốt</span>' : iss.length ? iss.map(([x, y]) => `<div class="sub2">! ${x} <span class="muted">(${y})</span></div>`).join("") : '<span class="pos">✓ Đã chấm đủ</span>'}</td>
+</tr>`; }).join("");
+    return `<div class="card">${head}
+      ${ended ? "" : `<div class="msg muted" style="margin:0 0 10px">Tháng ${mLabel(m)} chưa kết thúc: số bên dưới là tạm tính. Duyệt được từ ngày ${fmtD(mAdd(m, 1))}.</div>`}
+      <div class="stkbar" style="margin:0 0 10px"><span><b>${N(nAp)} / ${N(ps.length)}</b> người đã duyệt</span><span class="grow"></span>
+        ${ended && left.length ? `<button type="button" class="btn sm" id="apAll">Duyệt ${left.length > 1 ? `cả ${N(left.length)} người còn lại` : "người còn lại"}</button>` : ""}</div>
+      <div class="tw"><table><thead><tr><th class="l">Người</th><th>Duyệt</th><th>KPI % ${tip("Chưa duyệt: số tính theo việc hiện tại. Đã duyệt: số đã chốt lúc duyệt. Dòng \"Nếu tính lại\" hiện khi cách tính đã đổi sau khi duyệt.")}</th><th>Hệ số KPI</th><th class="l">Cần xem lại ${tip("Những việc làm KPI chưa phản ánh đủ: việc chờ chấm chất lượng, việc thiếu thông tin, việc chưa xong. Nên chấm và bổ sung trước khi duyệt.")}</th></tr></thead><tbody>${rows}</tbody></table></div></div>`;
+  }
+  async function approve(ids) {
+    const ps = people(MON).filter((p) => ids.includes(p.id) && !p.r.appr); if (!ps.length) return;
+    const warn = ps.filter((p) => apprIssues(p.r).length);
+    const q = ps.length === 1 ? `Duyệt KPI tháng ${mLabel(MON)} của ${ps[0].name}: KPI ${S(ps[0].r.kpi)}, hệ số ${ps[0].r.coef == null ? "chưa có" : fmtC(ps[0].r.coef)}?` : `Duyệt KPI tháng ${mLabel(MON)} cho ${ps.length} người?`;
+    const w = warn.length ? `\n\nLưu ý: ${warn.map((p) => `${p.name}: ${apprIssues(p.r).map(([x, y]) => `${x} (${y})`).join("; ")}`).join(" · ")}.` : "";
+    if (!confirm(q + w + "\n\nSau khi duyệt, số được chốt và việc của " + (ps.length === 1 ? "người này" : "những người này") + " trong tháng không sửa được nữa (bỏ duyệt để mở lại).")) return;
+    const rows = ps.map((p) => ({ month: MON, person_id: p.id, kpi: p.r.kpi, coef: p.r.coef, n_scored: p.r.ns, tmp: !!p.r.tmp }));
+    const { data, error } = await sb.from("kpi_approvals").insert(rows).select();
+    if (error) return Shell.toast("Chưa duyệt được: " + error.message, { err: true });
+    APPR.push(...(data || rows).map((a) => ({ approved_name: WHO, ...a, approved_at: a.approved_at || new Date().toISOString(), month: String(a.month).slice(0, 10) }))); paint();
+    const got = (data || []).map((a) => a.id);
+    Shell.toast(ps.length === 1 ? `Đã duyệt KPI của ${ps[0].name}.` : `Đã duyệt KPI cho ${ps.length} người.`, { undo: got.length ? async () => { const { error: e2 } = await sb.from("kpi_approvals").delete().in("id", got); if (e2) return Shell.toast("Chưa hoàn tác được: " + e2.message, { err: true }); load(); } : null });
+  }
+  async function unapprove(id) {
+    const a = apprOf(MON, id); if (!a) return;
+    if (!confirm(`Bỏ duyệt KPI tháng ${mLabel(MON)} của ${pName(id)}?\n\nKết quả sẽ mở lại để sửa và KPI % tính lại theo số hiện tại. Sửa xong nhớ duyệt lại.`)) return;
+    const { error } = await sb.from("kpi_approvals").delete().eq("id", a.id);
+    if (error) return Shell.toast("Chưa bỏ duyệt được: " + error.message, { err: true });
+    APPR = APPR.filter((x) => x.id !== a.id); paint();
+    Shell.toast(`Đã bỏ duyệt KPI của ${pName(id)}.`);
   }
 
   // ---------- cơ chế KPI & lương (tab cho mọi người đọc) ----------
@@ -761,7 +836,7 @@
     if (kv == null) { o.innerHTML = '<p class="muted">Nhập KPI % để xem kết quả.</p>'; return; }
     const tmp = p && p.r.tmp, c = tmp ? 1 : coefOf(kv / 100), lk = K * c;
     o.innerHTML = `<div class="kpis kpis4">
-      <div class="kpi"><div class="l">KPI %</div><div class="v">${S(kv / 100)}</div><div class="n">${p ? `${N(p.r.ns)} việc được chấm${MON === curMonth ? " · tạm tính" : ""}` : "tự nhập"}</div></div>
+      <div class="kpi"><div class="l">KPI %</div><div class="v">${S(kv / 100)}</div><div class="n">${p ? `${N(p.r.ns)} việc được chấm${p.r.appr ? " · đã duyệt" : MON === curMonth ? " · tạm tính" : ""}` : "tự nhập"}</div></div>
       <div class="kpi"><div class="l">Hệ số KPI</div><div class="v">${fmtC(c)}</div><div class="n">${tmp ? `<span class="pill p-warn">Tạm tính: dưới ${MIN_SCORED} việc được chấm</span>` : COEF.find(([lo]) => kv / 100 >= lo - 1e-9)[2]}</div></div>
       <div class="kpi"><div class="l">Lương KPI thực nhận</div><div class="v">${N(lk)}</div><div class="n">${N(K)} × ${fmtC(c)}</div></div>
       <div class="kpi primary"><div class="l">Tổng lương</div><div class="v">${N(F + lk)}</div><div class="n">${N(F)} + ${N(lk)} (đ)</div></div></div>`;
@@ -822,6 +897,9 @@
     if (b.id === "newMon") return newMonth();
     if (b.id === "impBtn") { $("#impFile").value = ""; return $("#impFile").click(); }
     if (b.id === "xlsx") return exportXlsx();
+    if (b.dataset.appr) return approve([b.dataset.appr]);
+    if (b.id === "apAll") return approve(people(MON).filter((p) => p.id && !p.r.appr).map((p) => p.id));
+    if (b.dataset.unappr) return unapprove(b.dataset.unappr);
     if (b.id === "iCancel") { IMP = null; busy = ""; return paint(); }
     if (b.id === "iSave") return saveImport();
     if (b.id === "pAdd") {
