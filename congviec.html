@@ -188,7 +188,8 @@
   const missInfo = (t) => [!t.deadline && "hạn", !t.priority && "mức ưu tiên", !((t.target || "").trim() || (t.goal_metric || "").trim()) && "tiêu chí Đạt"].filter(Boolean);
   // Điểm việc S (0–110) hoặc null (chưa đủ để chấm). Không hoàn thành hoặc chất lượng Không đạt thì S = 0.
   function taskS(t) {
-    if (t.status === "cancel" || missInfo(t).length) return null;
+    if (t.status === "cancel") return null;
+    if (missInfo(t).length) return 0;          // thiếu hạn / ưu tiên / tiêu chí Đạt: điểm việc 0, vẫn tính vào KPI
     const T = tScore(t); if (T == null) return null;
     if (t.status !== "done") return 0;
     const Q = qScore(t); if (Q == null) return null;
@@ -205,7 +206,7 @@
       if (done) nd++;
       if (missInfo(t).length) miss++;
       const sc = taskS(t);
-      if (sc != null) { kw += w; ks += w * sc; ns++; const T = tScore(t); tW += w; tS += w * T; if (done) { qW += w; qS += w * qScore(t); } }
+      if (sc != null) { kw += w; ks += w * sc; ns++; if (!missInfo(t).length) { const T = tScore(t); tW += w; tS += w * T; if (done && qScore(t) != null) { qW += w; qS += w * qScore(t); } } }
       else if (done && !missInfo(t).length && !t.quality) pend++;
       if (done && t.self_quality) { sqw += w; sqs += w * QLV[t.self_quality][1]; nsq++; }
       if (!done && dl >= asof) continue;          // chưa đến hạn
@@ -304,7 +305,7 @@
     return `<div class="bctitle"><h2>Kết quả công việc tháng ${mLabel(m)}</h2><p>${m === curMonth ? "Tạm tính đến " + fmtD(today) : "Cả tháng"} · ${N(named.length)} người · ${N(monTasks(m).length)} việc</p></div>${apMsg}${tiles}
       ${dashboard(m, ps)}
       <div class="card"><div class="cardhead"><div><h2>Kết quả từng người</h2><p class="hint">Bấm tên để xem danh sách việc. Hệ số KPI theo bảng: từ 100% → 1,2 · 90% → 1,0 · 80% → 0,9 · 70% → 0,7 · 50% → 0,5 · dưới 50% → 0.</p></div></div>
-      <div class="tw"><table><thead><tr><th class="l">Người</th><th>Việc xong / tổng ${HAS_GOAL ? tip("Dòng Đạt mục tiêu: số việc có kết quả thực tế đạt mục tiêu / số việc đã đặt mục tiêu (không tính việc huỷ).") : ""}</th><th>Thời hạn TB ${tip("Điểm thời hạn (T) trung bình của các việc được chấm, có trọng số ưu tiên, thang 0–110: trước hạn 110, đúng hạn 100, trễ 1 ngày 80, trễ 2–3 ngày 60, trễ trên 3 ngày 30, không hoàn thành 0.")}</th><th>Chất lượng TB ${tip("Điểm chất lượng (Q) quản lý chấm, trung bình có trọng số, thang 0–110: Xuất sắc 110, Đạt 100, Khá 80, Trung bình 60, Không đạt 0. Dòng nhỏ là điểm tự đánh giá để đối chiếu.")}</th><th>KPI % ${tip(kpiFormula() + ". Chỉ tính việc đã chấm đủ thời hạn và chất lượng (việc chưa xong khi hết tháng tính 0).")}</th><th>Hệ số KPI ${tip("Tra theo KPI %: từ 100% → 1,2; 90% đến dưới 100% → 1,0; 80% → 0,9; 70% → 0,7; 50% → 0,5; dưới 50% → 0. Tháng có dưới " + MIN_SCORED + " việc được chấm thì tạm tính 1,0. Lương KPI thực nhận = Lương KPI × Hệ số KPI.")}</th></tr></thead><tbody>${rows}</tbody></table></div></div>
+      <div class="tw"><table><thead><tr><th class="l">Người</th><th>Việc xong / tổng ${HAS_GOAL ? tip("Dòng Đạt mục tiêu: số việc có kết quả thực tế đạt mục tiêu / số việc đã đặt mục tiêu (không tính việc huỷ).") : ""}</th><th>Thời hạn TB ${tip("Điểm thời hạn (T) trung bình của các việc được chấm, có trọng số ưu tiên, thang 0–110: trước hạn 110, đúng hạn 100, trễ 1 ngày 80, trễ 2–3 ngày 60, trễ trên 3 ngày 30, không hoàn thành 0.")}</th><th>Chất lượng TB ${tip("Điểm chất lượng (Q) quản lý chấm, trung bình có trọng số, thang 0–110: Xuất sắc 110, Đạt 100, Khá 80, Trung bình 60, Không đạt 0. Dòng nhỏ là điểm tự đánh giá để đối chiếu.")}</th><th>KPI % ${tip(kpiFormula() + ". Tính việc đã chấm đủ thời hạn và chất lượng; việc chưa xong khi hết tháng và việc thiếu hạn, ưu tiên hoặc tiêu chí Đạt tính 0.")}</th><th>Hệ số KPI ${tip("Tra theo KPI %: từ 100% → 1,2; 90% đến dưới 100% → 1,0; 80% → 0,9; 70% → 0,7; 50% → 0,5; dưới 50% → 0. Tháng có dưới " + MIN_SCORED + " việc được chấm thì tạm tính 1,0. Lương KPI thực nhận = Lương KPI × Hệ số KPI.")}</th></tr></thead><tbody>${rows}</tbody></table></div></div>
       ${lateCard}${histCard}${trendCard(m)}`;
   }
 
@@ -446,7 +447,7 @@
       : `<th class="l">Kết quả gần nhất</th>`;
     return bar + `<div class="card"><p class="hint keep" style="margin-bottom:10px">${N(list.length)} việc${list.length < all.length ? ` (lọc từ ${N(all.length)})` : ""} · bấm tên việc để xem chi tiết${IS_MGR ? ", sửa và chấm điểm" : canEdit(list.find(canEdit)) ? " và ghi kết quả, tự đánh giá việc của bạn" : ""}.</p>
       ${apprMsg(MON) && all.every((t) => !t.person_id || apprT(t)) ? "" : lockMsg(MON)}${apprMsg(MON)}${hiWarn(all)}${miss ? `<div class="msg warn" style="margin:0 0 10px">${N(miss)} việc chưa có mục tiêu. Bấm <b>Đặt mục tiêu</b> ở từng việc, ghi bằng con số (VD "Tỷ lệ hoàn ≤ 30%") hoặc bằng chữ (VD "Nộp tờ khai thuế trước ngày 20").</div>` : ""}
-      <div class="tw kplan"><table class="ktab"><thead><tr><th class="l">Việc · người phụ trách</th><th>Trạng thái · hạn</th>${head}${HAS_SELF ? `<th>Tự đánh giá ${tip("Người phụ trách tự chấm chất lượng việc của mình theo 5 mức: Xuất sắc 110, Đạt 100, Khá 80, Trung bình 60, Không đạt 0. Chỉ để so với điểm quản lý, không vào KPI.")}</th>` : ""}<th>Chất lượng · điểm việc ${tip("Quản lý trực tiếp chấm chất lượng ngay khi nghiệm thu việc: Xuất sắc 110, Đạt 100, Khá 80, Trung bình 60, Không đạt 0. Điểm việc S = 40% Thời hạn + 60% Chất lượng; Không đạt thì S = 0. Việc thiếu hạn, mức ưu tiên hoặc tiêu chí Đạt không tính KPI. Xem tab Cơ chế KPI & lương.")}</th><th><span class="sr-only">Thao tác</span></th></tr></thead><tbody>
+      <div class="tw kplan"><table class="ktab"><thead><tr><th class="l">Việc · người phụ trách</th><th>Trạng thái · hạn</th>${head}${HAS_SELF ? `<th>Tự đánh giá ${tip("Người phụ trách tự chấm chất lượng việc của mình theo 5 mức: Xuất sắc 110, Đạt 100, Khá 80, Trung bình 60, Không đạt 0. Chỉ để so với điểm quản lý, không vào KPI.")}</th>` : ""}<th>Chất lượng · điểm việc ${tip("Quản lý trực tiếp chấm chất lượng ngay khi nghiệm thu việc: Xuất sắc 110, Đạt 100, Khá 80, Trung bình 60, Không đạt 0. Điểm việc S = 40% Thời hạn + 60% Chất lượng; Không đạt thì S = 0. Việc thiếu hạn, mức ưu tiên hoặc tiêu chí Đạt bị tính điểm việc 0. Xem tab Cơ chế KPI & lương.")}</th><th><span class="sr-only">Thao tác</span></th></tr></thead><tbody>
       ${secs.map((g) => `<tr class="grp"><td class="l" colspan="${nCol}"><b>${esc(g.s)}</b> <span class="kgn">· ${N(g.items.length)} việc</span></td></tr>${g.items.map(row).join("")}`).join("")}</tbody></table></div></div>`;
   }
 
@@ -457,7 +458,7 @@
     let extra = "";
     if (col === "quality") {
       const mi = t.status === "cancel" ? [] : missInfo(t), sc = taskS(t), T = tScore(t);
-      extra = mi.length ? `<div class="sub2"><span class="pill p-warn">! Không tính KPI</span> <span class="muted">thiếu ${mi.join(", ")}</span></div>`
+      extra = mi.length ? `<div class="sub2"><span class="pill p-bad">! Điểm việc 0</span> <span class="muted">thiếu ${mi.join(", ")}</span></div>`
         : sc != null ? `<div class="sub2 muted">${t.status === "done" ? `Thời hạn ${T} · ` : ""}Điểm việc S <b>${N(Math.round(sc))}</b></div>`
         : t.status === "done" && !t.quality ? '<div class="sub2 muted">Thời hạn ' + T + " · chờ chấm chất lượng</div>" : "";
     }
@@ -482,8 +483,8 @@
         <label>Người phụ trách<select id="kdWho"><option value="">Chưa giao</option>${PEOPLE.filter((p) => p.active || p.id === v.person_id).map((p) => `<option value="${p.id}" ${p.id === v.person_id ? "selected" : ""}>${esc(p.name)}</option>`).join("")}</select></label>
         <label>Tần suất<select id="kdFreq">${[...new Set([...FREQ, v.freq])].map((f) => `<option ${f === v.freq ? "selected" : ""}>${esc(f)}</option>`).join("")}</select></label>
         <label><span>Mức ưu tiên ${tip("Trọng số W khi tính KPI: Cao 3 (khẩn cấp: thuế, hoá đơn, báo cáo Ban giám đốc), Trung bình 2, Thấp 1. Việc Cao nên không quá 30% số việc trong tháng. Việc phát sinh do cấp trên giao: tự động Cao.")}</span><select id="kdPrio">${PRIO.map((f) => `<option ${f === v.priority ? "selected" : ""}>${f}</option>`).join("")}</select></label>
-        <label><span>Hạn hoàn thành ${tip("Ngày phải xong việc, dùng để chấm điểm Thời hạn. Quản lý đồng ý gia hạn trước hạn cũ thì sửa sang hạn mới. Thiếu hạn thì việc không được tính KPI.")}</span><input type="date" id="kdDl" value="${v.deadline || ""}"></label>
-        ${area("kdTarget", `<span>Kết quả cần đạt ${tip("Mô tả ngắn việc làm xong phải ra sao, VD: Đảm bảo 13 file đơn hàng được cut cho kho kịp thời, xử lý hết đơn lỗi. Đây là tiêu chí Đạt của việc: thiếu cả ô này lẫn Mục tiêu thì việc không được tính KPI. Chọn mục tiêu kiểu Mô tả bằng chữ thì ô này chính là mục tiêu, không cần ghi lại.")}</span>`, v.target || gTxt, 2).replace("<label>", '<label style="grid-column:1/-1">')}</div>`
+        <label><span>Hạn hoàn thành ${tip("Ngày phải xong việc, dùng để chấm điểm Thời hạn. Quản lý đồng ý gia hạn trước hạn cũ thì sửa sang hạn mới. Thiếu hạn thì điểm việc = 0 (vẫn tính vào KPI, kéo KPI % xuống).")}</span><input type="date" id="kdDl" value="${v.deadline || ""}"></label>
+        ${area("kdTarget", `<span>Kết quả cần đạt ${tip("Mô tả ngắn việc làm xong phải ra sao, VD: Đảm bảo 13 file đơn hàng được cut cho kho kịp thời, xử lý hết đơn lỗi. Đây là tiêu chí Đạt của việc: thiếu cả ô này lẫn Mục tiêu thì điểm việc = 0 (vẫn tính vào KPI, kéo KPI % xuống). Chọn mục tiêu kiểu Mô tả bằng chữ thì ô này chính là mục tiêu, không cần ghi lại.")}</span>`, v.target || gTxt, 2).replace("<label>", '<label style="grid-column:1/-1">')}</div>`
       : `<div class="kros">${txt("Phần hành", v.section)}${txt("Người phụ trách", pName(v.person_id))}${txt("Tần suất · ưu tiên", v.freq + " · " + v.priority)}${txt("Hạn", fmtD(v.deadline))}${txt("Kết quả cần đạt", v.target)}${HAS_GOAL && ro ? txt("Mục tiêu", goalText(v)) : ""}</div>`;
     const metrics = [...new Set(TASKS.map((x) => (x.goal_metric || "").trim()).filter(Boolean))].sort((a, b) => a.localeCompare(b, "vi")).slice(0, 80);
     const gNum = isNum(v);
@@ -703,7 +704,7 @@
       ["STT", "Việc", "Tần suất", "Ưu tiên", "Người phụ trách", "Hạn", "Kết quả cần đạt", "Ghi chú", "Kết quả tuần 1", "Kết quả tuần 2", "Kết quả tuần 3", "Kết quả tuần 4", "Kết quả tuần 5", "Kết quả tháng", "Ngày hoàn thành", "Trạng thái", "Mục tiêu", "Kết quả thực tế", "Đạt mục tiêu", "Tự đánh giá", "Chất lượng (quản lý chấm)", "Thời hạn T", "Điểm việc S"]];
     let sec = null, k = 0;
     for (const t of list) { if ((t.section || "") !== sec) { sec = t.section || ""; aoa.push(["", sec || "Việc khác"]); }
-      aoa.push([++k, t.title, t.freq, t.priority, pName(t.person_id), fmtD(t.deadline), t.target, t.note, ...[0, 1, 2, 3, 4].map((i) => (t.weeks || [])[i] || ""), t.result, t.done_day ? fmtD(t.done_day) : "", isLate(t) ? "Quá hạn" : STATUS[t.status][0], goalText(t), t.actual == null ? "" : +t.actual, goalMet(t) == null ? "" : goalMet(t) ? "Đạt" : "Chưa đạt", t.self_quality ? QUAL[t.self_quality] : "", t.quality ? QUAL[t.quality] : "", t.status === "cancel" ? "" : tScore(t) ?? "", taskS(t) == null ? (t.status !== "cancel" && missInfo(t).length ? "Không tính: thiếu " + missInfo(t).join(", ") : "") : Math.round(taskS(t) * 10) / 10]); }
+      aoa.push([++k, t.title, t.freq, t.priority, pName(t.person_id), fmtD(t.deadline), t.target, t.note, ...[0, 1, 2, 3, 4].map((i) => (t.weeks || [])[i] || ""), t.result, t.done_day ? fmtD(t.done_day) : "", isLate(t) ? "Quá hạn" : STATUS[t.status][0], goalText(t), t.actual == null ? "" : +t.actual, goalMet(t) == null ? "" : goalMet(t) ? "Đạt" : "Chưa đạt", t.self_quality ? QUAL[t.self_quality] : "", t.quality ? QUAL[t.quality] : "", t.status === "cancel" ? "" : tScore(t) ?? "", taskS(t) == null ? "" : t.status !== "cancel" && missInfo(t).length ? "0 (thiếu " + missInfo(t).join(", ") + ")" : Math.round(taskS(t) * 10) / 10]); }
     const ps = people(m), kp = [[`ĐIỂM KPI THÁNG ${mLabel(m)}${m === curMonth ? " (tạm tính đến " + fmtD(today) + ")" : ""}`], [`${kpiFormula()}; trọng số W: Cao ${CFG.p_high}, Trung bình ${CFG.p_mid}, Thấp ${CFG.p_low}. Dưới ${MIN_SCORED} việc được chấm thì hệ số tạm tính 1,0.`], [],
       ["Người", "Số việc", "Đã xong", "Quá hạn", "Việc được chấm", "Thời hạn TB", "Chất lượng TB", "KPI (%)", "Hệ số KPI", "Duyệt"],
       ...ps.map((p) => { const r = p.r, f = (v) => v == null ? "" : Math.round(v * 10) / 10; return [p.name, r.n, r.nd, r.over, r.ns, f(r.tAvg), f(r.qAvg), r.kpi == null ? "" : Math.round(r.kpi * 1000) / 10, !p.id || r.coef == null ? "" : r.coef + (r.tmp ? " (tạm tính)" : ""), r.appr ? `Đã duyệt: ${r.appr.approved_name} ${fmtDT(r.appr.approved_at)}` : p.id && HAS_APPR ? "Chưa duyệt" : ""]; })];
@@ -718,7 +719,7 @@
   function apprIssues(r) {
     const open = r.n - r.nd, out = [];
     if (r.pend) out.push([`${N(r.pend)} việc chờ chấm chất lượng`, "chưa tính vào KPI"]);
-    if (r.miss) out.push([`${N(r.miss)} việc thiếu hạn, ưu tiên hoặc tiêu chí Đạt`, "không tính vào KPI"]);
+    if (r.miss) out.push([`${N(r.miss)} việc thiếu hạn, ưu tiên hoặc tiêu chí Đạt`, "tính 0 điểm"]);
     if (open) out.push([`${N(open)} việc chưa xong`, "tính 0 điểm"]);
     if (r.tmp) out.push([`Dưới ${MIN_SCORED} việc được chấm`, "hệ số tạm tính 1,0"]);
     return out;
@@ -809,7 +810,7 @@
       <p>→ KPI % = ${r1(sWS)} ÷ ${hs(sW)} = <b>${S(k)}</b> → hệ số <b>${fmtC(c)}</b> → Lương KPI = 3.000.000 × ${fmtC(c)} = <b>${N(3e6 * c)} đ</b> → Tổng lương = <b>${N(7e6 + 3e6 * c)} đ</b>.</p>
 
       <h3 class="ksub">6. Quy tắc vận hành</h3>
-      <ul><li>Mỗi việc phải có <b>hạn</b>, <b>mức ưu tiên</b> và <b>tiêu chí "Đạt"</b> (kết quả cần đạt hoặc mục tiêu). Thiếu một trong ba thì việc đó không tính vào KPI.</li>
+      <ul><li>Mỗi việc phải có <b>hạn</b>, <b>mức ưu tiên</b> và <b>tiêu chí "Đạt"</b> (kết quả cần đạt hoặc mục tiêu). Thiếu một trong ba thì việc đó bị tính <b>điểm việc = 0</b> (vẫn tính vào KPI, kéo KPI % xuống).</li>
         <li>Quản lý trực tiếp chấm chất lượng <b>ngay khi nghiệm thu</b> từng việc, không dồn đến cuối tháng.</li>
         <li>Tối thiểu <b>${MIN_SCORED} việc được chấm</b> mỗi tháng; ít hơn thì hệ số tạm tính 1,0.</li>
         <li>Có khiếu nại về điểm thì báo trong vòng <b>3 ngày làm việc</b>.</li>
