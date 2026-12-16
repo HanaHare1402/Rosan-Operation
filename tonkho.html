@@ -523,8 +523,14 @@
       return `<div class="msg" role="status"><b>Đang cập nhật ngày hoàn theo POS (${esc(RF.range)})…</b> ${RF.total ? `Đã kiểm ${N(RF.done)} / ${N(RF.total)} đơn · sửa ${N(RF.fixed)} đơn lệch.` : "Đang lấy danh sách đơn hoàn…"} Cậu cứ để trang mở, đừng tải lại.
         <div class="bar" style="height:6px;border-radius:4px;margin-top:6px;overflow:hidden"><div style="width:${p}%;height:100%;background:var(--accent)"></div></div></div>`; }
     if (RF.fin) return `<div class="msg pos" role="status">✓ Đã kiểm ${N(RF.total)} đơn hoàn (${esc(RF.range)}), sửa ${N(RF.fixed)} đơn ghi lệch ngày so với POS. Báo cáo đã tính lại. <button type="button" class="btn ghost sm" id="rfClose">Đóng</button></div>`;
-    return `<div class="msg" role="status"><b>Cập nhật ngày hoàn theo POS cho mọi mã hàng, kỳ ${per}.</b> Web hỏi lại POS từng đơn hoàn trong kỳ, đơn nào web ghi khác thời điểm chuyển sang “Đã hoàn” trên POS thì sửa theo POS. Mất khoảng 1 phút cho mỗi 500 đơn; trong lúc chạy cậu để trang mở.
-      <div class="formrow" style="margin-top:8px"><button type="button" class="btn sm" id="rfGo">Bắt đầu cập nhật</button><button type="button" class="btn ghost sm" id="rfClose">Huỷ</button></div></div>`;
+    // Mã có hàng hoàn trong kỳ (nhiều trước): đối chiếu riêng một mã nhanh hơn nhiều so với cả kỳ.
+    const hr = (BC.rows || []).filter((r) => r.hoan > 0).sort((a, b) => b.hoan - a.hoan), multiWh = new Set(hr.map((r) => r.wh)).size > 1;
+    return `<div class="msg" role="status"><b>Cập nhật ngày hoàn theo POS, kỳ ${per}.</b> Web hỏi lại POS từng đơn hoàn, đơn nào web ghi khác thời điểm chuyển sang “Đã hoàn” trên POS thì sửa theo POS.
+      <div style="margin-top:10px"><b>Cách 1 · Một mã hàng</b> <span class="muted">(nhanh, vài giây đến 1 phút)</span></div>
+      ${hr.length ? `<div class="formrow" style="margin-top:6px;align-items:center"><label class="sr-only" for="rfCode">Mã hàng cần đối chiếu</label><select id="rfCode" style="max-width:100%">${hr.map((r) => `<option value="${esc(r.wh + "|" + r.pk)}">${esc(r.code)}${r.name ? " · " + esc(r.name) : ""}${multiWh ? " · " + esc(whName(r.wh)) : ""} — hoàn ${N(r.hoan)}</option>`).join("")}</select><button type="button" class="btn sm" id="rfOne">${Shell.icon("compare")} Đối chiếu mã này</button></div>
+        <p class="hint keep" style="margin:4px 0 0">Chỉ liệt kê ${N(hr.length)} mã có hàng hoàn trong kỳ. Cũng có thể bấm vào một mã trong bảng rồi bấm “Đối chiếu ngày hoàn với POS”.</p>` : '<p class="muted" style="margin:6px 0 0">Kỳ này không có mã nào có hàng hoàn.</p>'}
+      <div style="margin-top:12px"><b>Cách 2 · Mọi mã hàng</b> <span class="muted">(lâu: khoảng 1 phút cho mỗi 500 đơn hoàn; trong lúc chạy cậu để trang mở)</span></div>
+      <div class="formrow" style="margin-top:6px"><button type="button" class="btn ghost sm" id="rfGo">Cập nhật mọi mã</button><button type="button" class="btn ghost sm" id="rfClose">Huỷ</button></div></div>`;
   }
   async function runRf() {
     const [from, to0] = bcRange(), to = to0 < today ? to0 : today;
@@ -1467,6 +1473,7 @@
     if (e.target.closest("#rfOpen")) { Object.assign(RF, { open: true, fin: false, err: "" }); return paint(); }
     if (e.target.closest("#rfClose")) { Object.assign(RF, { open: false, fin: false, err: "" }); return paint(); }
     if (e.target.closest("#rfGo")) return runRf();
+    if (e.target.closest("#rfOne")) { const v = ($("#rfCode") || {}).value; if (!v) return; RF.open = false; BC.mode = "ct"; BC.sel = v; BC.page = 0; paint(); return runRc(); }
     if (e.target.closest("#rcRun")) return runRc();
     if (e.target.closest("#rcFix")) { const ids = ((RC && RC.rows) || []).filter((x) => x.posDay && x.posDay !== x.day).map((x) => x.id); return runRc(ids); }
     if (e.target.closest("#ledAll")) { BC.sel = ""; BC.page = 0; return paint(); }
