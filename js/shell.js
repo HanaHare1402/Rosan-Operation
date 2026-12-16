@@ -488,7 +488,9 @@
   function showTip(t) {
     const txt = t.dataset.tip || t.getAttribute("aria-label") || "";
     if (!txt) return;
-    if (!tipBox.isConnected) document.body.appendChild(tipBox);
+    // Nút (?) nằm trong hộp thoại (dialog mở dạng modal nằm ở lớp trên cùng): gắn lời giải thích vào chính hộp thoại, không thì bị che.
+    const host = t.closest("dialog[open]") || document.body;
+    if (tipBox.parentNode !== host) host.appendChild(tipBox);
     tipOn = t; tipBox.textContent = txt; tipBox.hidden = false; tipBox.style.left = "0px"; tipBox.style.top = "0px";
     t.setAttribute("aria-describedby", "tipbox");
     const r = t.getBoundingClientRect(), b = tipBox.getBoundingClientRect(), gap = 8, vw = document.documentElement.clientWidth;

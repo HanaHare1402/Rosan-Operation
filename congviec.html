@@ -11,7 +11,7 @@
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Be+Vietnam+Pro:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap">
 <script src="js/i18n.js?v=20261223a"></script>
 <link rel="icon" type="image/png" href="img/favicon.png">
-<link rel="stylesheet" href="css/app.css?v=20261223b">
+<link rel="stylesheet" href="css/app.css?v=20261223c">
 </head>
 <body>
 <div class="app">
@@ -30,7 +30,7 @@
 <script src="config.js?v=20261212c"></script>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.109.0/dist/umd/supabase.js"></script>
 <script src="js/auth.js?v=20261218a"></script>
-<script src="js/shell.js?v=20261219a"></script>
+<script src="js/shell.js?v=20261223a"></script>
 <script src="js/chart3d.js?v=20261222a"></script>
 <script>
 (async function () {
@@ -458,31 +458,38 @@
         <label>Người phụ trách<select id="kdWho"><option value="">Chưa giao</option>${PEOPLE.filter((p) => p.active || p.id === v.person_id).map((p) => `<option value="${p.id}" ${p.id === v.person_id ? "selected" : ""}>${esc(p.name)}</option>`).join("")}</select></label>
         <label>Tần suất<select id="kdFreq">${[...new Set([...FREQ, v.freq])].map((f) => `<option ${f === v.freq ? "selected" : ""}>${esc(f)}</option>`).join("")}</select></label>
         <label><span>Mức ưu tiên ${tip("Trọng số W khi tính KPI: Cao 3 (khẩn cấp: thuế, hoá đơn, báo cáo Ban giám đốc), Trung bình 2, Thấp 1. Việc Cao nên không quá 30% số việc trong tháng. Việc phát sinh do cấp trên giao: tự động Cao.")}</span><select id="kdPrio">${PRIO.map((f) => `<option ${f === v.priority ? "selected" : ""}>${f}</option>`).join("")}</select></label>
-        <label>Hạn hoàn thành<input type="date" id="kdDl" value="${v.deadline || ""}"></label>
-        ${area("kdTarget", "Kết quả cần đạt", v.target, 2).replace("<label>", '<label style="grid-column:1/-1">')}</div>`
+        <label><span>Hạn hoàn thành ${tip("Ngày phải xong việc, dùng để chấm điểm Thời hạn. Quản lý đồng ý gia hạn trước hạn cũ thì sửa sang hạn mới. Thiếu hạn thì việc không được tính KPI.")}</span><input type="date" id="kdDl" value="${v.deadline || ""}"></label>
+        ${area("kdTarget", `<span>Kết quả cần đạt ${tip("Mô tả ngắn việc làm xong phải ra sao, VD: Đảm bảo 13 file đơn hàng được cut cho kho kịp thời, xử lý hết đơn lỗi. Đây là tiêu chí Đạt của việc: thiếu cả ô này lẫn Mục tiêu thì việc không được tính KPI.")}</span>`, v.target, 2).replace("<label>", '<label style="grid-column:1/-1">')}</div>`
       : `<div class="kros">${txt("Phần hành", v.section)}${txt("Người phụ trách", pName(v.person_id))}${txt("Tần suất · ưu tiên", v.freq + " · " + v.priority)}${txt("Hạn", fmtD(v.deadline))}${txt("Kết quả cần đạt", v.target)}${HAS_GOAL && ro ? txt("Mục tiêu", goalText(v)) : ""}</div>`;
     const metrics = [...new Set(TASKS.map((x) => (x.goal_metric || "").trim()).filter(Boolean))].sort((a, b) => a.localeCompare(b, "vi")).slice(0, 80);
     const gNum = isNum(v);
     const goalF = !HAS_GOAL || ro ? "" : `<h3 class="ksub">Mục tiêu ${tip("Mỗi việc cần một mục tiêu rõ ràng. Con số: chỉ số + điều kiện + con số, trang tự so với kết quả (Tối thiểu ≥ khi càng cao càng tốt, Tối đa ≤ khi càng thấp càng tốt như tỷ lệ hoàn). Mô tả bằng chữ: dùng cho việc không đo bằng số; cuối kỳ chọn Đạt / Chưa đạt.")}</h3>
+      <details class="kghelp"><summary>Cách đặt mục tiêu (bấm để xem)</summary><div class="kguide">
+        <p>Mục tiêu là cách đo xem việc <b>Đạt</b> hay <b>Chưa đạt</b>. Chọn một trong hai kiểu:</p>
+        <ul><li><b>Con số</b>: việc đo được bằng số. Điền 4 ô, đọc liền thành một câu:<br><b>Chỉ số</b> (đo cái gì) · <b>Điều kiện</b> (hướng nào là tốt) · <b>Mục tiêu</b> (con số cần đạt) · <b>Đơn vị</b>.<br>
+          VD: Số file đơn hàng cut cho kho mỗi ngày · Tối thiểu (≥) · 13 · file → "Số file đơn hàng cut cho kho mỗi ngày ≥ 13 file". Khi báo cáo, điền kết quả thực tế (VD 13), trang tự hiện ✓ Đạt / ✗ Chưa đạt.</li>
+          <li><b>Điều kiện</b>: Tối thiểu (≥) khi số càng cao càng tốt (số đơn xử lý, tỷ lệ đối soát) · Tối đa (≤) khi số càng thấp càng tốt (tỷ lệ hoàn ≤ 30%, đơn lỗi tồn ≤ 0) · Đúng bằng (=) khi phải đúng con số đó.</li>
+          <li><b>Mô tả bằng chữ</b>: việc khó đo bằng số. Ghi một câu điều kiện đạt, VD "Cut đủ 13 file cho kho trước 10h mỗi ngày, xử lý hết đơn lỗi trong ngày". Xong việc thì chọn Đạt / Chưa đạt.</li>
+          <li>Đạt / Chưa đạt là căn cứ để quản lý chấm Chất lượng; điểm KPI tính từ Thời hạn và Chất lượng (xem tab Cơ chế KPI &amp; lương).</li></ul></div></details>
       <div class="seg kgtype" role="radiogroup" aria-label="Kiểu mục tiêu"><label><input type="radio" name="kdGK" value="num" ${gNum ? "checked" : ""}> Con số</label><label><input type="radio" name="kdGK" value="txt" ${gNum ? "" : "checked"}> Mô tả bằng chữ</label></div>
       <div class="form kgoal" id="kdGNum" ${gNum ? "" : "hidden"}>
-        <label>Chỉ số<input type="text" id="kdGM" list="dlMetric" maxlength="120" value="${esc(gNum ? v.goal_metric || "" : "")}" placeholder="VD: Tỷ lệ hoàn"></label>
-        <label>Điều kiện<select id="kdGO">${Object.entries(OPS).map(([k, [, l]]) => `<option value="${k}" ${k === (v.goal_op || "ge") ? "selected" : ""}>${l}</option>`).join("")}</select></label>
-        <label>Mục tiêu<input type="text" inputmode="decimal" id="kdGV" value="${esc(numOut(v.goal_value))}" placeholder="VD: 30" autocomplete="off"></label>
-        <label>Đơn vị<input type="text" id="kdGU" list="dlUnit" maxlength="20" value="${esc(v.goal_unit || "")}" placeholder="VD: %"></label></div>
-      <div class="form" id="kdGTxt" ${gNum ? "hidden" : ""}><label style="grid-column:1/-1">Mục tiêu<textarea id="kdGT" rows="2" maxlength="500" placeholder="VD: Nộp tờ khai thuế GTGT trước ngày 20, không sai sót">${esc(!gNum && v.goal_metric ? v.goal_metric : v.target || "")}</textarea></label></div>
+        <label><span>Chỉ số ${tip("Đo cái gì. Ghi tên thứ cần đếm hoặc đo, VD: Số file đơn hàng cut cho kho mỗi ngày, Tỷ lệ hoàn, Số đơn lỗi tồn. Gõ vài chữ để chọn lại chỉ số đã dùng.")}</span><input type="text" id="kdGM" list="dlMetric" maxlength="120" value="${esc(gNum ? v.goal_metric || "" : "")}" placeholder="VD: Tỷ lệ hoàn"></label>
+        <label><span>Điều kiện ${tip("Hướng nào là tốt. Tối thiểu (≥): số càng cao càng tốt, đạt khi kết quả từ mục tiêu trở lên (VD số đơn xử lý ≥ 1.500). Tối đa (≤): số càng thấp càng tốt, đạt khi không vượt mục tiêu (VD tỷ lệ hoàn ≤ 30%). Đúng bằng (=): phải đúng con số.")}</span><select id="kdGO">${Object.entries(OPS).map(([k, [, l]]) => `<option value="${k}" ${k === (v.goal_op || "ge") ? "selected" : ""}>${l}</option>`).join("")}</select></label>
+        <label><span>Mục tiêu ${tip("Con số cần đạt, chỉ gõ số (VD 13 hoặc 30,5). Đơn vị ghi ở ô bên cạnh.")}</span><input type="text" inputmode="decimal" id="kdGV" value="${esc(numOut(v.goal_value))}" placeholder="VD: 30" autocomplete="off"></label>
+        <label><span>Đơn vị ${tip("Đơn vị của con số, VD: file, đơn, %, ngày, VNĐ. Kết quả thực tế điền cùng đơn vị này.")}</span><input type="text" id="kdGU" list="dlUnit" maxlength="20" value="${esc(v.goal_unit || "")}" placeholder="VD: %"></label></div>
+      <div class="form" id="kdGTxt" ${gNum ? "hidden" : ""}><label style="grid-column:1/-1"><span>Mục tiêu ${tip("Một câu điều kiện đạt, đọc là biết làm đến đâu thì Đạt, VD: Nộp tờ khai thuế GTGT trước ngày 20, không sai sót. Xong việc thì chọn Đạt / Chưa đạt.")}</span><textarea id="kdGT" rows="2" maxlength="500" placeholder="VD: Nộp tờ khai thuế GTGT trước ngày 20, không sai sót">${esc(!gNum && v.goal_metric ? v.goal_metric : v.target || "")}</textarea></label></div>
       <p class="hint keep kgprev" id="kdGP" aria-live="polite"></p>
       <datalist id="dlUnit">${UNITS.map((u) => `<option value="${esc(u)}">`).join("")}</datalist><datalist id="dlMetric">${metrics.map((x) => `<option value="${esc(x)}">`).join("")}</datalist>`;
     const weeks = [0, 1, 2, 3, 4].map((i) => ro ? txt(`Kết quả tuần ${i + 1}`, (v.weeks || [])[i]) : area("kdW" + i, `Kết quả tuần ${i + 1}`, (v.weeks || [])[i], 2)).join("");
     const rep = ro ? `<div class="kros">${txt("Trạng thái", STATUS[v.status][0])}${txt("Ngày hoàn thành", fmtD(v.done_day))}${weeks}${HAS_GOAL ? txt("Kết quả so với mục tiêu", (isNum(v) && v.actual != null ? withUnit(v.actual, v.goal_unit) + " · " : "") + (goalMet(v) == null ? "" : goalMet(v) ? "Đạt mục tiêu" : "Chưa đạt mục tiêu")) : ""}${txt("Kết quả tháng", v.result)}${txt("Ghi chú", v.note)}${HAS_SELF ? txt("Tự đánh giá", v.self_quality ? QUAL[v.self_quality] : "") : ""}${txt("Quản lý đánh giá", v.quality ? QUAL[v.quality] : "")}</div>`
       : `<div class="form">
-        <label>Trạng thái<select id="kdSt">${Object.entries(STATUS).filter(([k]) => mgr || k !== "cancel" || v.status === "cancel").map(([k, [l]]) => `<option value="${k}" ${k === v.status ? "selected" : ""}>${l}</option>`).join("")}</select></label>
-        <label>Ngày hoàn thành<input type="date" id="kdDone" value="${v.done_day || ""}"></label>
+        <label><span>Trạng thái ${tip("Chưa bắt đầu · Đang làm · Hoàn thành. Chọn Hoàn thành thì điền Ngày hoàn thành để tính điểm Thời hạn.")}</span><select id="kdSt">${Object.entries(STATUS).filter(([k]) => mgr || k !== "cancel" || v.status === "cancel").map(([k, [l]]) => `<option value="${k}" ${k === v.status ? "selected" : ""}>${l}</option>`).join("")}</select></label>
+        <label><span>Ngày hoàn thành ${tip("Ngày làm xong việc. So với Hạn hoàn thành để ra điểm Thời hạn: trước hạn từ 1 ngày 110, đúng hạn 100, trễ 1 ngày 80, trễ 2–3 ngày 60, trễ hơn 3 ngày 30.")}</span><input type="date" id="kdDone" value="${v.done_day || ""}"></label>
         ${HAS_MET ? `<label id="kdMetL" ${gNum ? "hidden" : ""}><span>Đạt mục tiêu? ${tip("Với mục tiêu ghi bằng chữ: người phụ trách hoặc quản lý chọn Đạt / Chưa đạt khi xong việc. Ghi chi tiết ở Kết quả tháng.")}</span><select id="kdMet"><option value="">Chưa đánh giá</option><option value="1" ${v.goal_met === true ? "selected" : ""}>✓ Đạt</option><option value="0" ${v.goal_met === false ? "selected" : ""}>✗ Chưa đạt</option></select></label>` : ""}
         ${HAS_GOAL ? `<label id="kdActL" ${gNum ? "" : "hidden"}><span>Kết quả thực tế ${tip("Con số đạt được, cùng đơn vị với mục tiêu. VD mục tiêu Tỷ lệ hoàn ≤ 30% thì điền 28 nếu tỷ lệ hoàn thực tế là 28%.")}</span><input type="text" inputmode="decimal" id="kdAct" value="${esc(numOut(v.actual))}" placeholder="Điền số" autocomplete="off"></label>` : ""}
         ${HAS_SELF ? `<label><span>Tự đánh giá ${tip("Người phụ trách tự chấm chất lượng theo 5 mức như quản lý. Chỉ để so sánh, không vào KPI.")}</span><select id="kdSQ"><option value="">Chưa chấm</option>${Object.entries(QUAL).map(([k, l]) => `<option value="${k}" ${+k === v.self_quality ? "selected" : ""}>${l}</option>`).join("")}</select></label>` : ""}
         ${mgr ? `<label><span>Chất lượng (quản lý chấm) ${tip("Quản lý trực tiếp chấm ngay khi nghiệm thu: Xuất sắc 110 (không phải sửa, vượt yêu cầu) · Đạt 100 (sửa nhỏ ≤ 1 lần) · Khá 80 (sửa 2 lần) · Trung bình 60 (sửa nhiều lần, chưa ảnh hưởng ra ngoài) · Không đạt 0 (làm lại, gây sai sót cho khách hàng / cơ quan thuế; điểm việc = 0).")}</span><select id="kdQ"><option value="">Chưa chấm</option>${Object.entries(QUAL).map(([k, l]) => `<option value="${k}" ${+k === v.quality ? "selected" : ""}>${l}</option>`).join("")}</select></label>` : ""}
-        </div><div class="kweeks">${weeks}</div><div class="form">${area("kdRes", "Kết quả tháng", v.result, 2)}${area("kdNote", "Ghi chú", v.note, 2)}</div>`;
+        </div><div class="kweeks">${weeks}</div><div class="form">${area("kdRes", `<span>Kết quả tháng ${tip("Tóm tắt kết quả cả tháng của việc: làm được gì, số liệu chính, vướng mắc. Quản lý đọc phần này khi chấm Chất lượng.")}</span>`, v.result, 2)}${area("kdNote", "Ghi chú", v.note, 2)}</div>`;
     d.innerHTML = `<form method="dialog" novalidate>
       <div class="pwhead"><span class="pwico" aria-hidden="true">${Shell.icon("task")}</span><div><h2 id="kdT">${t ? (ro ? "Chi tiết việc" : mgr ? "Sửa việc" : "Báo cáo việc") : "Thêm việc"} · tháng ${mLabel(v.month)}</h2>
         <p class="hint keep">${t ? (ro ? esc(t.title) : mgr ? "Sửa kế hoạch, ghi kết quả và chấm điểm." : esc(t.title)) : "Việc mới của tháng " + mLabel(v.month) + "."}${t && t.updated_by_name ? ` <span class="muted">· Sửa lần cuối: ${esc(t.updated_by_name)}</span>` : ""}</p></div>
@@ -800,6 +807,8 @@
   // ---------- sự kiện ----------
   // Cột biểu đồ 3D bấm được bằng bàn phím (Enter / Space) như nút.
   document.addEventListener("keydown", (e) => { const g = (e.key === "Enter" || e.key === " ") && e.target.closest && e.target.closest(".c3col[data-who]"); if (g) { e.preventDefault(); g.dispatchEvent(new MouseEvent("click", { bubbles: true })); } });
+  // Bấm dấu (?) nằm trong nhãn ô nhập: chỉ mở giải thích, không nhảy con trỏ vào ô.
+  document.addEventListener("click", (e) => { const t = e.target.closest && e.target.closest(".tip"); if (t && t.closest("label")) e.preventDefault(); }, true);
   document.addEventListener("click", async (e) => {
     const b = e.target.closest("button,[data-tab],.c3col[data-who]"); if (!b) return;
     if (b.closest(".more")) { const d = b.closest("details"); if (d && b.tagName === "BUTTON") d.open = false; }

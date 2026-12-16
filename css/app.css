@@ -1407,6 +1407,10 @@ table.ktab tr.grp td b{font-weight:750;color:var(--ink)}
 table.ktab tr.grp .kgn{font-size:12.5px;color:var(--muted);font-weight:500;letter-spacing:0}
 table.ktab .sub2.kwho{font-size:12.5px;color:var(--ink);font-weight:600;margin-top:3px}
 table.ktab td{vertical-align:top}
+details.kghelp{margin:0 0 10px;border:1px solid var(--line);border-radius:8px;padding:0 12px;background:var(--panel-2)}
+details.kghelp>summary{cursor:pointer;min-height:36px;display:flex;align-items:center;font-size:13px;font-weight:600;color:var(--accent-ink,var(--accent))}
+details.kghelp>summary:focus-visible{outline:2px solid var(--accent);outline-offset:2px;border-radius:6px}
+details.kghelp[open]>summary{border-bottom:1px solid var(--line);margin-bottom:6px}
 /* Kế hoạch tháng: bảng cuộn trong khung, dòng tiêu đề cột luôn hiện khi kéo */
 .tw.kplan{max-height:calc(100vh - 110px);max-height:calc(100dvh - 110px);overflow:auto}
 .tw.kplan thead th{position:sticky;top:0;z-index:3;background:var(--panel-2);box-shadow:inset 0 -1px 0 var(--line)}
