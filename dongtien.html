@@ -9,7 +9,7 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Be+Vietnam+Pro:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap">
-<script src="js/i18n.js?v=20261223b"></script>
+<script src="js/i18n.js?v=20261223c"></script>
 <link rel="icon" type="image/png" href="img/favicon.png">
 <link rel="stylesheet" href="css/app.css?v=20261223c">
 </head>
@@ -584,7 +584,7 @@
     const fopts = FUNDS.map((x) => `<option value="${esc(x.id)}" ${L.fund === x.id ? "selected" : ""}>${esc(x.name)}</option>`).join("");
     const tools = `<div class="stkbar"><input type="search" id="lq" placeholder="Tìm diễn giải hoặc hạng mục" value="${esc(L.q)}" aria-label="Tìm diễn giải hoặc hạng mục" style="width:260px;max-width:100%">
       ${lFiltered() ? '<button type="button" class="btn ghost sm" id="lClear">Xoá lọc cột</button>' : ""}
-      <span class="grow"></span>${IS_KTV ? `<button type="button" class="btn sm" id="lAdd" aria-expanded="${!!(L.add || L.multi)}">+ Thêm giao dịch</button>` : ""}${CAN_WRITE ? `<button type="button" class="btn ghost sm" id="lTrash" aria-expanded="${!!TR}">Lịch sử xoá</button><button type="button" class="btn ghost sm" id="lImp" aria-expanded="${!!L.imp}">Tải sổ thu chi (Excel)</button><button type="button" class="btn sm" id="lAdd" aria-expanded="${!!(L.add || L.multi)}">+ Thêm giao dịch</button>` : ""}</div>`;
+      <span class="grow"></span><button type="button" class="btn ghost sm" id="lHist" aria-expanded="${!!HL}">Lịch sử sửa</button>${IS_KTV ? `<button type="button" class="btn sm" id="lAdd" aria-expanded="${!!(L.add || L.multi)}">+ Thêm giao dịch</button>` : ""}${CAN_WRITE ? `<button type="button" class="btn ghost sm" id="lTrash" aria-expanded="${!!TR}">Lịch sử xoá</button><button type="button" class="btn ghost sm" id="lImp" aria-expanded="${!!L.imp}">Tải sổ thu chi (Excel)</button><button type="button" class="btn sm" id="lAdd" aria-expanded="${!!(L.add || L.multi)}">+ Thêm giao dịch</button>` : ""}</div>`;
     // Lọc theo từng cột: bấm phễu ở tiêu đề cột (hiện khi rê chuột) để mở hàng lọc.
     const fshow = L.fopen || lFiltered(), [rf, rt] = range();
     const on = { day: L.f.d1 || L.f.d2, cat: L.kind || L.f.cat, fund: L.fund, note: L.f.note, amt: L.f.min || L.f.max };
@@ -611,7 +611,7 @@
       : !L.rows.length && !fshow && !L.q ? Shell.empty("inbox", "Không có giao dịch", "Kỳ đang chọn chưa có giao dịch nào.", "")
       : `<div class="tw"><table class="fltab">${thead}<tbody>
         ${L.rows.map((r) => `<tr><td class="l">${CAN_WRITE ? `<input type="checkbox" class="lSel" data-id="${r.id}" ${L.sel.has(r.id) ? "checked" : ""} aria-label="Chọn giao dịch ngày ${fmtD(r.day)}" style="margin-right:6px">` : ""}${fmtD(r.day)}</td><td class="l" style="white-space:normal"><span class="pill ${r.kind === "thu" ? "p-good" : r.kind === "chi" ? "p-bad" : "p-info"}">${KIND[r.kind]}</span> ${esc(r.cat)}</td>
-          <td class="l">${esc(fundName(r.fund_id))}${r.fund_to ? ` <span aria-label="sang">→</span> ${esc(fundName(r.fund_to))}` : ""}</td><td class="l" style="white-space:normal;max-width:320px">${esc(r.note)}${r.batch ? `<div class="sub2">từ file ${esc(r.batch)}</div>` : ""}</td>
+          <td class="l">${esc(fundName(r.fund_id))}${r.fund_to ? ` <span aria-label="sang">→</span> ${esc(fundName(r.fund_to))}` : ""}</td><td class="l" style="white-space:normal;max-width:320px">${esc(r.note)}${r.batch ? `<div class="sub2">từ file ${esc(r.batch)}</div>` : ""}${r.edited_at ? `<div class="sub2"><button type="button" class="lnk" data-lhist="${r.id}" aria-label="Xem lịch sử sửa giao dịch ngày ${fmtD(r.day)}">Đã sửa · ${esc(r.edited_by_name || "")} · ${atT(r.edited_at)}</button></div>` : ""}</td>
           <td><b>${r.kind === "chi" ? "−" : ""}${N(r.vnd)}</b>${r.currency && r.currency !== "VND" && r.amount != null ? `<div class="sub2">${qf.format(r.amount)} ${esc(r.currency)} × ${qf.format(r.rate)}</div>` : ""}${r.kind === "chuyen" && r.amount_to != null ? `<div class="sub2">quỹ nhận: ${qf.format(r.amount_to)} ${esc((byId(FUNDS, r.fund_to) || {}).currency || "")}</div>` : ""}</td>${balCell(r)}
           ${CAN_ENTRY ? `<td style="white-space:nowrap"><button type="button" class="btn ghost sm" data-ledit="${r.id}" aria-label="Sửa giao dịch ngày ${fmtD(r.day)}">Sửa</button>${IS_KTV ? "" : ` <button type="button" class="btn ghost sm" data-ldel="${r.id}">${L.arm === r.id ? "Bấm lần nữa để xoá" : "Xoá"}</button>`}</td>` : ""}</tr>`).join("") || `<tr><td class="l muted" colspan="${cols}">Không có giao dịch khớp bộ lọc. <button type="button" class="lnk" id="lClear2">Xoá lọc</button></td></tr>`}</tbody></table></div>
         <div class="formrow" style="justify-content:space-between"><span class="muted">${L.rows.length ? `${N(L.page * LIM + 1)}–${N(L.page * LIM + L.rows.length)} / ` : ""}${N(L.total)} giao dịch</span><span><button type="button" class="btn ghost sm" id="lPrev" ${L.page ? "" : "disabled"}>Trang trước</button> <button type="button" class="btn ghost sm" id="lNext" ${(L.page + 1) * LIM < L.total ? "" : "disabled"}>Trang sau</button></span></div>`;
@@ -631,7 +631,7 @@
         ${B.arm ? `<div class="msg warn">Đổi hạng mục của <b>${N(L.total)}</b> giao dịch đang lọc (mọi trang, không chỉ trang đang xem) thành <b>“${esc(B.cat)}”</b>. Báo cáo theo hạng mục tính lại theo hạng mục mới. Bấm “Xác nhận đổi” để làm.</div>` : ""}
         <div class="msg ${B.cls || ""}" role="status">${B.msg || ""}</div>
         <div class="formrow"><button type="submit" class="btn sm" ${B.busy ? "disabled" : ""}>${B.busy ? "Đang đổi…" : B.arm ? "Xác nhận đổi" : "Đổi hạng mục"}</button><button type="button" class="btn ghost sm" id="bCancel">Huỷ</button></div></form>`);
-    return head("Sổ thu chi", "Mỗi giao dịch một dòng. Khi lọc theo phạm vi, sổ hiện giao dịch của các quỹ thuộc phạm vi đó.") + tools + (TR ? vTrash() : "") + (L.imp ? vImport() : "") + (L.add ? vAdd() : "") + (L.multi ? vMulti() : "") + `<div class="card">${bulk}${balBar}${body}</div>`;
+    return head("Sổ thu chi", "Mỗi giao dịch một dòng. Khi lọc theo phạm vi, sổ hiện giao dịch của các quỹ thuộc phạm vi đó.") + tools + (HL ? vHist() : "") + (TR ? vTrash() : "") + (L.imp ? vImport() : "") + (L.add ? vAdd() : "") + (L.multi ? vMulti() : "") + `<div class="card">${bulk}${balBar}${body}</div>`;
   }
   // Chuyển quỹ sang quỹ khác tiền tệ: trả về tiền tệ của quỹ nhận (để hỏi số tiền thực nhận).
   const toCur = (a) => { if (a.kind !== "chuyen" || !a.to) return ""; const c = (byId(FUNDS, a.to) || {}).currency || "VND"; return c !== a.cur ? c : ""; };
@@ -1307,6 +1307,47 @@
     T.busy = null; T.prog = ""; paint();
     L.key = ""; loadTrash(); await loadSum(true); loadLedger(true);
   }
+  // ---------- lịch sử sửa giao dịch (file SQL 20261223020000_cash_edit_log.sql) ----------
+  let HL = null;   // { txn: id hoặc null, rows, tx: Map id → giao dịch, err }
+  const atT = (t) => { const d = new Date(t); return fmtD(isoD(d)) + " " + pad(d.getHours()) + ":" + pad(d.getMinutes()); };
+  const HF = { day: "Ngày", kind: "Loại", cat: "Hạng mục", fund_id: "Quỹ", fund_to: "Quỹ nhận", note: "Diễn giải", currency: "Tiền tệ", amount: "Số tiền nguyên tệ",
+    rate: "Tỷ giá", vnd: "Số tiền (VNĐ)", amount_to: "Số tiền quỹ nhận", project_id: "Dự án", team_id: "Team", channel_id: "Kênh" };
+  function hVal(k, v) {
+    if (v == null || v === "") return '<span class="muted">(trống)</span>';
+    if (k === "day") return fmtD(v);
+    if (k === "kind") return esc(KIND[v] || v);
+    if (k === "fund_id" || k === "fund_to") return esc(fundName(v));
+    if (k === "vnd") return N(v);
+    if (k === "amount" || k === "rate" || k === "amount_to") return qf.format(+v);
+    if (k === "project_id" || k === "team_id" || k === "channel_id") { const l = CAT[k === "project_id" ? "projects" : k === "team_id" ? "teams" : "channels"] || []; return esc((l.find((x) => x.id === v) || { name: v }).name); }
+    return esc(v);
+  }
+  async function loadHist() {
+    const h = HL; let q = sb.from("cash_txns_log").select("*").order("at", { ascending: false }).limit(200);
+    if (h.txn) q = q.eq("txn_id", h.txn);
+    const { data, error } = await q;
+    if (HL !== h) return;
+    if (error) { h.err = sqlMissing(error) ? "sql" : error.message; h.rows = []; return paint(); }
+    h.rows = data || [];
+    const ids = [...new Set(h.rows.map((x) => x.txn_id))].filter((id) => !h.tx.has(id));
+    for (let i = 0; i < ids.length; i += 200) { const t = await sb.from("cash_txns").select("id,day,kind,note,vnd").in("id", ids.slice(i, i + 200)); (t.data || []).forEach((x) => h.tx.set(x.id, x)); }
+    if (HL === h) paint();
+  }
+  function vHist() {
+    const h = HL, one = h.txn && h.tx.get(h.txn);
+    const head = `<div class="cardhead"><div><h2>Lịch sử sửa giao dịch${h.txn ? "" : " · 200 lần sửa gần nhất"}</h2><p class="hint keep">${h.txn ? `Giao dịch ${one ? `ngày ${fmtD(one.day)} · ${esc(one.note || KIND[one.kind] || "")}` : "#" + h.txn}. <button type="button" class="lnk" id="hAll">Xem mọi giao dịch đã sửa</button>` : "Mỗi lần sửa ghi lại người sửa, thời điểm và số cũ → số mới. Không ai sửa hay xoá được lịch sử này."}</p></div>
+      <button type="button" class="btn ghost sm" id="hClose">Đóng</button></div>`;
+    if (h.err === "sql") return `<div class="card">${head}${Shell.empty("alert", "Chưa bật lịch sử sửa trên database", "Admin chạy file SQL <b>20261223020000_cash_edit_log.sql</b> trong Supabase → SQL Editor, rồi mở lại.", "")}</div>`;
+    if (h.err) return `<div class="card">${head}<div class="msg neg">Chưa tải được lịch sử sửa: ${esc(h.err)}</div></div>`;
+    if (!h.rows) return `<div class="card">${head}<p class="muted" role="status">Đang tải lịch sử sửa…</p><div class="skel" style="height:80px"></div></div>`;
+    if (!h.rows.length) return `<div class="card">${head}${Shell.empty("inbox", "Chưa có lần sửa nào", h.txn ? "Giao dịch này chưa bị sửa từ khi bật lịch sử sửa." : "Từ khi bật lịch sử sửa, chưa ai sửa giao dịch nào.", "")}</div>`;
+    const rows = h.rows.map((x) => { const t = h.tx.get(x.txn_id), ks = Object.keys(x.new || {});
+      const tx = `<td class="l" style="white-space:normal;min-width:140px">${t ? `${fmtD(t.day)} · ${esc(t.note || KIND[t.kind] || "")}` : `<span class="muted">Giao dịch #${x.txn_id} (đã xoá)</span>`}`;
+      return `<tr><td class="l" style="white-space:nowrap">${atT(x.at)}<div class="sub2">${esc(x.by_name || "")}</div></td>
+        <td class="l" style="white-space:normal;min-width:190px">${ks.map((k) => `<div><span class="muted">${esc(HF[k] || k)}:</span> <s class="muted">${hVal(k, (x.old || {})[k])}</s> <span aria-label="thành">→</span> <b>${hVal(k, x.new[k])}</b></div>`).join("")}</td>${tx}</td></tr>`; }).join("");
+    return `<div class="card">${head}<div class="tw"><table><thead><tr><th class="l">Thời điểm · người sửa</th><th class="l">Thay đổi (cũ → mới)</th><th class="l">Giao dịch</th></tr></thead><tbody>${rows}</tbody></table></div></div>`;
+  }
+  function openHist(txn) { HL = { txn: txn || null, rows: null, tx: new Map(), err: "" }; TR = null; paint(); loadHist(); }
   function vTrash() {
     const T = TR;
     if (T.err === "sql") return `<div class="card">${Shell.empty("alert", "Chưa bật lịch sử xoá trên database", "Admin chạy file SQL <b>20261212080000_cash_trash.sql</b> trong Supabase → SQL Editor, rồi mở lại.", '<button type="button" class="btn ghost sm" id="trClose">Đóng</button>')}</div>`;
@@ -1591,7 +1632,11 @@
       L.add.o = { amount: L.add.amount, rate: L.add.rate, cur, vnd: +r.vnd };  // giữ số VNĐ gốc nếu không đổi số tiền / tỷ giá
       L.imp = null; paint(); const f = $("#addForm"); if (f) { f.scrollIntoView({ block: "nearest" }); $("#aDay").focus(); } return;
     }
-    if (e.target.closest("#lTrash")) { if (TR) TR = null; else { TR = { q: "", d1: "", d2: "", page: 0, rows: null, sel: new Set(), selRows: new Map(), all: false }; loadTrash(); } return paint(); }
+    if (e.target.closest("#lHist")) { if (HL && !HL.txn) { HL = null; return paint(); } return openHist(null); }
+    if (e.target.closest("#hClose")) { HL = null; paint(); const b = $("#lHist"); if (b) b.focus(); return; }
+    if (e.target.closest("#hAll")) return openHist(null);
+    const lh = e.target.closest("[data-lhist]"); if (lh) { openHist(+lh.dataset.lhist); window.scrollTo({ top: 0, behavior: "smooth" }); return; }
+    if (e.target.closest("#lTrash")) { HL = null; if (TR) TR = null; else { TR = { q: "", d1: "", d2: "", page: 0, rows: null, sel: new Set(), selRows: new Map(), all: false }; loadTrash(); } return paint(); }
     if (e.target.closest("#trClose")) { TR = null; paint(); const b = $("#lTrash"); if (b) b.focus(); return; }
     if (e.target.closest("#trPrev") && TR) { TR.page = Math.max(0, TR.page - 1); return loadTrash(); }
     if (e.target.closest("#trNext") && TR) { TR.page++; return loadTrash(); }
