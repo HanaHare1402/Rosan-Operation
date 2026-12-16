@@ -7,6 +7,7 @@
   --bg:#f4f6f5; --panel:#ffffff; --panel-2:#fafbfa; --sunk:#eef1ef; --line:#e1e5e2; --line-2:#b9c1bc;
   --ink:#16201b; --ink-2:#34403a; --muted:#56635c; --faint:#6b7770;
   --accent:#0d7a62; --accent-2:#0a6450; --accent-soft:#e1f2ec; --accent-ink:#09503f;
+  --kgrp-bg:#fbf28a; --kgrp-bar:#c9bb00; --kgrp-ink:#2b2800; --kgrp-sub:#5c5600;
   --good:#1f7a3a; --good-soft:#e3f3e7; --warn:#a15c00; --warn-soft:#fdf0dc; --bad:#b42318; --bad-soft:#fde8e6; --info:#2257b8; --info-soft:#e7eefb; --doing:#6a54b6; --doing-soft:#eeebf8;
   --fb:#3461c1; --gg:#1e8e5a; --tt:#16201b; --sp:#d4582a; --lz:#7a3fb0;
   --shadow-1:0 1px 2px rgba(16,32,24,.05),0 1px 1px rgba(16,32,24,.03);
@@ -19,6 +20,7 @@
   --bg:#0f1412; --panel:#161c19; --panel-2:#1a211d; --sunk:#202824; --line:#28312c; --line-2:#36413b;
   --ink:#e6ebe8; --ink-2:#c9d1cc; --muted:#a3aea8; --faint:#8a968f;
   --accent:#3cc29f; --accent-2:#5fd3b4; --accent-soft:#163a30; --accent-ink:#9be6d0;
+  --kgrp-bg:#d9cc0a; --kgrp-bar:#fff35a; --kgrp-ink:#1c1a00; --kgrp-sub:#3d3900;
   --good:#5cc27a; --good-soft:#17301f; --warn:#e8a445; --warn-soft:#382914; --bad:#f2827a; --bad-soft:#3b1c1a; --info:#7da5f2; --info-soft:#18233a; --doing:#a493dd; --doing-soft:#262139;
   --fb:#7d9ef0; --gg:#5cc58f; --tt:#e6ebe8; --sp:#f08a5f; --lz:#b98be6;
   --shadow-1:0 1px 2px rgba(0,0,0,.3); --shadow-2:0 8px 28px rgba(0,0,0,.45); color-scheme:dark}}
@@ -26,6 +28,7 @@
   --bg:#0f1412; --panel:#161c19; --panel-2:#1a211d; --sunk:#202824; --line:#28312c; --line-2:#36413b;
   --ink:#e6ebe8; --ink-2:#c9d1cc; --muted:#a3aea8; --faint:#8a968f;
   --accent:#3cc29f; --accent-2:#5fd3b4; --accent-soft:#163a30; --accent-ink:#9be6d0;
+  --kgrp-bg:#d9cc0a; --kgrp-bar:#fff35a; --kgrp-ink:#1c1a00; --kgrp-sub:#3d3900;
   --good:#5cc27a; --good-soft:#17301f; --warn:#e8a445; --warn-soft:#382914; --bad:#f2827a; --bad-soft:#3b1c1a; --info:#7da5f2; --info-soft:#18233a; --doing:#a493dd; --doing-soft:#262139;
   --fb:#7d9ef0; --gg:#5cc58f; --tt:#e6ebe8; --sp:#f08a5f; --lz:#b98be6;
   --shadow-1:0 1px 2px rgba(0,0,0,.3); --shadow-2:0 8px 28px rgba(0,0,0,.45); color-scheme:dark}
@@ -1402,9 +1405,9 @@ td select.fbS{min-width:170px}
 .cfk .kpi .l::before{content:"";width:8px;height:8px;margin-top:4px;border-radius:2px;background:var(--k);flex:none}
 .cfk .kpi .v,.cfk .kpi.primary .v{color:var(--k)}
 /* ---------- Kế hoạch công việc & KPI (congviec.html) ---------- */
-table.ktab tr.grp td{background:var(--accent-soft);border-top:1px solid var(--line-2);box-shadow:inset 4px 0 0 var(--accent);font-size:14px;letter-spacing:.03em;color:var(--ink);padding-top:11px;padding-bottom:11px}
-table.ktab tr.grp td b{font-weight:750;color:var(--ink)}
-table.ktab tr.grp .kgn{font-size:12.5px;color:var(--muted);font-weight:500;letter-spacing:0}
+table.ktab tr.grp td{background:var(--kgrp-bg);border-top:1px solid var(--line-2);box-shadow:inset 5px 0 0 var(--kgrp-bar);font-size:14px;letter-spacing:.03em;color:var(--kgrp-ink);padding-top:11px;padding-bottom:11px}
+table.ktab tr.grp td b{font-weight:750;color:var(--kgrp-ink)}
+table.ktab tr.grp .kgn{font-size:12.5px;color:var(--kgrp-sub);font-weight:500;letter-spacing:0}
 table.ktab .sub2.kwho{font-size:12.5px;color:var(--ink);font-weight:600;margin-top:3px}
 table.ktab td{vertical-align:top}
 details.kghelp{margin:0 0 10px;border:1px solid var(--line);border-radius:8px;padding:0 12px;background:var(--panel-2)}
