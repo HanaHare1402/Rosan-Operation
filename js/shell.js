@@ -582,10 +582,10 @@
     }
     function draw() {
       if (!st || !el) return;
-      const done = st.fin, pct = done ? 100 : (shown = Math.min(99, Math.max(shown, Math.floor((st.pct || 0) * 100))));   // không lùi khi có thêm phần mới cần tải
+      const done = st.fin, pct = done ? 100 : (shown = Math.min(95, Math.max(shown, Math.floor((st.pct || 0) * 100))));   // không lùi khi có thêm phần mới cần tải
       el.querySelector(".netbar i").style.width = Math.max(4, pct) + "%";
       const p = el.querySelector(".netpill"); p.setAttribute("aria-valuenow", pct);
-      el.querySelector(".t").textContent = done ? "Đã tải xong số liệu" : `Đang tải số liệu ${pct}%`;
+      el.querySelector(".t").textContent = done ? "Đã tải xong số liệu" : `Đang tải số liệu ${pct}%` + (st.slow === 1 ? " · máy chủ đang xử lý, lâu hơn mọi lần" : st.slow === 2 ? " · máy chủ đang xử lý" : "");
       el.classList.toggle("done", !!done);
     }
     window.addEventListener("tv-net", (e) => {
