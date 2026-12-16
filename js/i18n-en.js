@@ -3557,6 +3557,26 @@ window.I18N_EN = {
 "Tỷ trọng số việc theo trạng thái của cả nhóm trong tháng (không tính việc huỷ). Quá hạn: chưa xong mà đã qua hạn.": "Share of the team's tasks by status this month (cancelled tasks excluded). Overdue: not done and past the deadline.",
 "Việc đã xong / việc đã đến hạn của từng người, có hệ số theo mức ưu tiên. Bấm vào cột để xem danh sách việc của người đó.": "Tasks done / tasks due for each person, weighted by priority. Click a bar to see that person's tasks.",
 "Điểm KPI thang 100, xếp từ cao xuống thấp. Vạch đứt là các mốc xếp loại 60 (Đạt), 75 (Tốt), 90 (Xuất sắc). Cột xanh: từ 60 điểm; cột đỏ: dưới 60 điểm (Cần cải thiện). Bấm vào cột để xem việc của người đó.": "KPI score out of 100, highest first. Dashed lines mark the grades 60 (Pass), 75 (Good), 90 (Excellent). Green bars: 60 or more; red bars: below 60 (Needs improvement). Click a bar to see that person's tasks.",
-"Cột vàng: tổng thu; cột xanh lá đậm: tổng chi của từng tháng. Đường cam: dòng tiền thuần = thu − chi (chấm rỗng viền đỏ khi âm). Biểu đồ luôn lấy 12 tháng gần nhất tính đến ngày cuối của kỳ đang chọn (nếu kỳ dài hơn thì lấy cả kỳ, tối đa 24 tháng).": "Yellow bars: total receipts; dark green bars: total payments per month. Orange line: net cash flow = receipts − payments (hollow red dot when negative). The chart always shows the last 12 months up to the end of the selected period (the whole period if longer, up to 24 months)."
+"Cột vàng: tổng thu; cột xanh lá đậm: tổng chi của từng tháng. Đường cam: dòng tiền thuần = thu − chi (chấm rỗng viền đỏ khi âm). Biểu đồ luôn lấy 12 tháng gần nhất tính đến ngày cuối của kỳ đang chọn (nếu kỳ dài hơn thì lấy cả kỳ, tối đa 24 tháng).": "Yellow bars: total receipts; dark green bars: total payments per month. Orange line: net cash flow = receipts − payments (hollow red dot when negative). The chart always shows the last 12 months up to the end of the selected period (the whole period if longer, up to 24 months).",
+"Cách tính điểm KPI": "How the KPI score is calculated",
+"Bấm để xem công thức và ví dụ": "Click to see the formula and an example",
+"1. Việc nào được tính": "1. Which tasks count",
+"2. Bốn phần điểm (mỗi phần từ 0% đến 100%)": "2. The four score parts (each 0% to 100%)",
+"3. Điểm KPI (thang 100)": "3. KPI score (out of 100)",
+"Ví dụ": "Example",
+"Đổi trọng số và hệ số": "Change weights and multipliers",
+"Khoá cập nhật kết quả": "Lock result updates",
+"Khoá vào ngày (của tháng sau)": "Lock on day (of the next month)",
+"Lưu ngày khoá": "Save lock day",
+"Đang tắt: nhân sự sửa được kết quả mọi tháng.": "Off: staff can edit results of any month.",
+"Ngày khoá phải là số nguyên từ 0 đến 28 (0 = không khoá).": "The lock day must be a whole number from 0 to 28 (0 = no lock).",
+"Đã tắt khoá: nhân sự sửa được kết quả mọi tháng.": "Lock turned off: staff can edit results of any month.",
+"Đã lưu: kế hoạch mỗi tháng khoá với nhân sự từ ngày {0} tháng sau.": "Saved: each month's plan locks for staff from day {0} of the next month.",
+"Tháng {0} đã khoá với nhân sự từ {1}. Quản lý vẫn sửa được.": "Month {0} has been locked for staff since {1}. Managers can still edit.",
+"Kế hoạch tháng {0} đã khoá từ {1}: chỉ quản lý được cập nhật kết quả. Cần sửa gì, cậu nhờ quản lý nhé.": "The plan for {0} has been locked since {1}: only managers can update results. Ask a manager if anything needs changing.",
+"Hạn cập nhật kết quả tháng {0}: hết ngày {1}. Từ {2} chỉ quản lý được sửa.": "Deadline to update results for {0}: end of {1}. From {2} only managers can edit.",
+"VD: việc tháng {0} khoá với nhân sự từ ngày {1}.": "E.g. tasks of {0} lock for staff from {1}.",
+"Đến ngày này của tháng sau (tính theo giờ Việt Nam), kế hoạch tháng trước tự khoá: nhân sự không sửa được kết quả, trạng thái, mục tiêu hay tự đánh giá nữa. Chỉ quản lý vẫn cập nhật được. Đặt 0 nếu không muốn khoá.": "On this day of the next month (Vietnam time), the previous month's plan locks automatically: staff can no longer edit results, status, goals or self-assessment. Only managers can still update. Set 0 for no lock.",
+"Chưa bật được tính năng khoá. Admin chạy file SQL": "Locking is not enabled yet. An admin needs to run the SQL file"
 };
 if (window.I18N && I18N._start) I18N._start();

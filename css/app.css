@@ -1613,3 +1613,14 @@ table.rztab td.wrap{white-space:normal;line-height:1.35}
 .c3col:focus-visible rect.hit{stroke:var(--accent);stroke-width:2}
 .k3d{min-height:200px}
 .card.cfx .sw.ln{border-top-color:var(--cf-net)}
+/* Kế hoạch công việc: cách tính điểm KPI */
+.kguide{font-size:13px;color:var(--ink-2);line-height:1.6}
+.kguide ul{margin:4px 0 10px;padding-left:20px;display:grid;gap:3px}
+.kguide p{margin:4px 0 10px}
+.kguide .kformula{background:var(--sunk);border-left:3px solid var(--accent);border-radius:6px;padding:10px 12px;font-weight:650;color:var(--ink)}
+details.kgcard>summary{list-style:none;cursor:pointer;display:flex;align-items:baseline;gap:10px;flex-wrap:wrap;min-height:32px}
+details.kgcard>summary::-webkit-details-marker{display:none}
+details.kgcard>summary h2::before{content:"▸ ";color:var(--muted)}
+details.kgcard[open]>summary h2::before{content:"▾ "}
+details.kgcard[open]>summary{margin-bottom:10px}
+details.kgcard>summary:focus-visible{outline:2px solid var(--accent);outline-offset:3px;border-radius:6px}
