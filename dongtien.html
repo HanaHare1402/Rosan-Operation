@@ -11,7 +11,7 @@
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Be+Vietnam+Pro:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap">
 <script src="js/i18n.js?v=20261219a"></script>
 <link rel="icon" type="image/png" href="img/favicon.png">
-<link rel="stylesheet" href="css/app.css?v=20261220a">
+<link rel="stylesheet" href="css/app.css?v=20261221a">
 </head>
 <body>
 <div class="app">
@@ -74,7 +74,7 @@
     return /^(vnd|vnđ|đ|d|dong|đồng)$/.test(t) ? "VND" : /^(php|peso|₱)$/.test(t) ? "Peso" : /^(usd|\$)$/.test(t) ? "USD" : /^(cny|rmb|nhândântệ|tệ|¥)$/.test(t) ? "CNY" : /^(thb|baht|฿)$/.test(t) ? "THB" : String(c).trim(); };
 
   // ---------- trạng thái ----------
-  const TABS = [["tq", "Tổng quan"], ["hm", "Theo hạng mục"], ["so", "Sổ thu chi"], ["quy", "Quỹ / tài khoản"]];
+  const TABS = [["tq", "Tổng quan"], ["bd", "Biểu đồ"], ["hm", "Theo hạng mục"], ["so", "Sổ thu chi"], ["quy", "Quỹ / tài khoản"]];
   let tab = (location.hash.slice(1) || "tq"); if (!TABS.some(([k]) => k === tab)) tab = "tq";
   let CAT = { projects: [], teams: [], channels: [] }, FUNDS = [], dbErr = "";
   const F = { preset: store.get("cf_preset", "month"), from: "", to: "", by: store.get("cf_by", "t") };
@@ -229,7 +229,7 @@
     if (tab === "so") return vLedger();
     if (!SUM) return `<div class="kpis kpis4">${'<div class="kpi"><div class="skel" style="height:12px;width:55%"></div><div class="skel" style="height:26px;width:70%;margin-top:10px"></div></div>'.repeat(4)}</div><div class="card"><p class="muted" role="status">Đang tính dòng tiền…</p><div class="skel" style="height:160px"></div></div>`;
     if (!FUNDS.length) return `<div class="card">${Shell.empty("inbox", "Chưa có số liệu dòng tiền", "Tải file sổ thu chi (Excel) hoặc thêm quỹ / tài khoản để bắt đầu.", CAN_WRITE ? '<button type="button" class="btn sm" data-tab="so">Tải sổ thu chi</button>' : "")}</div>`;
-    return tab === "hm" ? vCats() : vOverview();
+    return tab === "hm" ? vCats() : tab === "bd" ? vDash() : vOverview();
   }
   const head = (title, h) => `<div class="bctitle"><h2>${title}${h ? " " + tip(h) : ""}</h2><p>${esc(perLabel())} · ${esc(scopeText())}</p></div>`;
 
@@ -276,6 +276,91 @@
     return head("Báo cáo dòng tiền tổng quan", "") + tiles + attn + fundCard + grpCard;
   }
 
+  // ---------- Biểu đồ (dashboard) ----------
+  const curMonthKey = () => isoD(new Date()).slice(0, 7);
+  const mLab = (m) => { const [y, mo] = m.split("-"); return `Tháng ${+mo}/${y}`; };
+  // Bước chia trục: 1 / 2 / 2,5 / 5 × 10^n, tối đa ~5 vạch.
+  const niceStep = (mx) => { const s = Math.pow(10, Math.floor(Math.log10(Math.max(mx, 1)))); return [1, 2, 2.5, 5, 10].map((x) => x * s).find((x) => mx / x <= 5) || s * 10; };
+  // Thu và chi theo tháng: cột đôi trên một trục, dòng tiền thuần ghi dưới mỗi tháng.
+  function cfMonthChart(months, by) {
+    // Vẽ đúng bề rộng khung (chữ không bị phóng / thu nhỏ theo màn hình).
+    const vw = ($("#view") && $("#view").clientWidth) || 720, W = Math.max(320, Math.min(1200, vw - 42)), narrow = W < 560;
+    const H = narrow ? 240 : 280, L = narrow ? 92 : 112, Rr = 10, T = 14, showNet = months.length <= (narrow ? 3 : 6), B = !showNet ? 34 : narrow ? 70 : 56, iw = W - L - Rr, ih = H - T - B;
+    const mx = Math.max(1, ...months.map((m) => Math.max(by[m].thu, by[m].chi))), st = niceStep(mx), top = Math.ceil(mx / st) * st, y = (v) => T + ih - (v / top) * ih;
+    const gw = iw / months.length, bw = Math.min(56, gw * 0.32), fs = narrow ? 10.5 : 11;
+    let g = "";
+    for (let v = 0; v <= top + 1e-6; v += st) g += `<line x1="${L}" x2="${W - Rr}" y1="${y(v)}" y2="${y(v)}" stroke="var(--line)"/><text x="${L - 8}" y="${y(v) + 4}" text-anchor="end" font-size="${fs}" fill="var(--muted)">${N(v)}</text>`;
+    months.forEach((m, i) => { const a = by[m], cx = L + gw * i + gw / 2, net = a.thu - a.chi;
+      const tip2 = `${mLab(m)} · Thu ${M(a.thu)} · Chi ${M(a.chi)} · Thuần ${net < 0 ? "−" : ""}${M(Math.abs(net))}`;
+      const bar = (v, x, col) => v > 0 ? `<path d="M${x},${y(0)} V${y(v) + 4} Q${x},${y(v)} ${x + 4},${y(v)} H${x + bw - 4} Q${x + bw},${y(v)} ${x + bw},${y(v) + 4} V${y(0)} Z" fill="${col}"/>` : "";
+      g += `<g class="cfm" tabindex="0" role="img" aria-label="${esc(tip2)}"><title>${esc(tip2)}</title><rect x="${cx - gw / 2}" y="${T}" width="${gw}" height="${ih}" fill="transparent"/>${bar(a.thu, cx - bw - 1, "var(--cf-in)")}${bar(a.chi, cx + 1, "var(--cf-out)")}</g>`;
+      g += `<text x="${cx}" y="${H - B + 18}" text-anchor="middle" font-size="${narrow ? 11 : 12}" fill="var(--ink-2)">${narrow ? m.slice(5) + "/" + m.slice(0, 4) : mLab(m)}</text>`;
+      if (showNet) { const nv = `${net < 0 ? "−" : "+"}${M(Math.abs(net))}`, fill = net < 0 ? "var(--bad)" : "var(--muted)";
+        g += narrow ? `<text x="${cx}" y="${H - B + 34}" text-anchor="middle" font-size="10.5" fill="var(--muted)">Thuần</text><text x="${cx}" y="${H - B + 50}" text-anchor="middle" font-size="10.5" font-weight="600" fill="${fill}">${nv}</text>`
+          : `<text x="${cx}" y="${H - B + 36}" text-anchor="middle" font-size="11.5" font-weight="600" fill="${fill}">Thuần ${nv}</text>`; } });
+    g += `<line x1="${L}" x2="${W - Rr}" y1="${y(0)}" y2="${y(0)}" stroke="var(--line-2)"/>`;
+    return `<svg class="chart" viewBox="0 0 ${W} ${H}" style="max-width:${W}px" role="group" aria-label="Thu và chi theo tháng">${g}</svg>
+      <div class="chart-legend"><span><i class="sw" style="background:var(--cf-in)"></i>Thu</span><span><i class="sw" style="background:var(--cf-out)"></i>Chi</span><span>Rê chuột / chạm vào cột để xem số</span></div>`;
+  }
+  // Thanh ngang theo hạng mục / kênh: tên · độ dài · số tiền (+ tỷ trọng).
+  function cfBars(list, col, tot, opt = {}) {
+    if (!list.length) return `<p class="muted">${opt.empty || "Kỳ này chưa có số."}</p>`;
+    const mx = Math.max(1, ...list.map((x) => Math.abs(x.v)));
+    return `<div class="cfbars">${list.map((x) => { const neg = x.v < 0, pct = tot ? ` <small>${P(x.v / tot)}</small>` : "";
+      const t = `${x.name}: ${neg ? "−" : ""}${M(Math.abs(x.v))}${tot ? " (" + P(x.v / tot) + ")" : ""}${x.sub ? " · " + x.sub : ""}`;
+      return `<div class="cfbar" title="${esc(t)}"><span class="nm">${esc(x.name)}</span><span class="tr" aria-hidden="true"><i style="width:${(Math.abs(x.v) / mx * 100).toFixed(1)}%;background:${neg ? "var(--bad)" : col}"></i></span><span class="vl"><span class="${neg ? "neg" : ""}">${neg ? "−" : ""}${M(Math.abs(x.v))}</span>${neg ? ' <span class="pill p-bad">âm</span>' : pct}</span></div>`; }).join("")}</div>`;
+  }
+  function vDash() {
+    const months = [...new Set((SUM || []).filter((r) => r.m !== "truoc").map((r) => r.m))].sort();
+    if (!months.length) return head("Biểu đồ dòng tiền") + `<div class="card">${Shell.empty("inbox", "Kỳ này chưa có thu chi", "Chọn kỳ khác hoặc tải sổ thu chi của kỳ này.", CAN_WRITE ? '<button type="button" class="btn sm" data-tab="so">Tải sổ thu chi</button>' : "")}</div>`;
+    const T = totals(SUM), Pv = PREV ? totals(PREV) : null;
+    const ft = fundTable().filter((x) => fundIn(x.f) && (x.used || x.f.active));
+    const cash0 = ft.reduce((s, x) => s + x.open, 0), cash1 = ft.reduce((s, x) => s + x.close, 0);
+    const by = {}; months.forEach((m) => { by[m] = { thu: 0, chi: 0 }; });
+    const cat = { thu: new Map(), chi: new Map() }, catM = { thu: new Map(), chi: new Map() };
+    (SUM || []).forEach((r) => { if (r.m === "truoc" || r.k === "chuyen" || !inScope(r)) return; by[r.m][r.k] += r.v;
+      const k = catKey(r.c), a = cat[r.k].get(k) || { name: r.c || "(chưa ghi hạng mục)", v: 0 }; a.v += r.v; cat[r.k].set(k, a);
+      const mm = catM[r.k].get(k) || {}; mm[r.m] = (mm[r.m] || 0) + r.v; catM[r.k].set(k, mm); });
+    // Tối đa 8 hạng mục lớn nhất, phần còn lại gộp "Khác".
+    const top = (k, n = 8) => { const l = [...cat[k].values()].sort((a, b) => b.v - a.v); if (l.length <= n) return l; const rest = l.slice(n - 1);
+      return l.slice(0, n - 1).concat([{ name: `Khác (${N(rest.length)} hạng mục)`, v: rest.reduce((s, x) => s + x.v, 0) }]); };
+    const tile = (cls, l, v, sub, h) => `<div class="kpi ${cls}"><div class="l">${l} ${tip(h)}</div><div class="v">${v}</div><div class="n">${sub || ""}</div></div>`;
+    const tiles = `<div class="kpis kpis4 cfk">
+      ${tile("primary k-net", "Dòng tiền thuần", Mc(T.net), delta(T.net, Pv && Pv.net), "Tổng thu − tổng chi trong kỳ. Không tính tiền chuyển giữa các quỹ của công ty.")}
+      ${tile("k-thu", "Tổng thu", M(T.thu), delta(T.thu, Pv && Pv.thu), "Tiền thực nhận vào các quỹ trong kỳ.")}
+      ${tile("k-chi", "Tổng chi", M(T.chi), delta(T.chi, Pv && Pv.chi, true), "Tiền thực chi ra trong kỳ.")}
+      ${tile("k-ton", "Tồn quỹ cuối kỳ", Mc(cash1), `đầu kỳ ${M(cash0)} · ${cash1 >= cash0 ? "tăng" : "giảm"} ${M(Math.abs(cash1 - cash0))}`, "Tổng số dư các quỹ / tài khoản trong phạm vi đang xem, tại cuối kỳ.")}</div>`;
+    // Điều cần chú ý: rút ra tự động từ số trong kỳ.
+    const ins = [];
+    const chiL = [...cat.chi.values()].sort((a, b) => b.v - a.v);
+    if (chiL[0] && T.chi) ins.push(`Khoản chi lớn nhất: <b>${esc(chiL[0].name)}</b> ${M(chiL[0].v)}, chiếm <b>${P(chiL[0].v / T.chi)}</b> tổng chi.`);
+    const negM = months.filter((m) => by[m].thu - by[m].chi < 0);
+    if (negM.length) ins.push(`<span class="neg">▼</span> Dòng tiền thuần <b class="neg">âm</b> trong ${negM.map(mLab).join(", ")}: chi nhiều hơn thu.`);
+    else ins.push(`<span class="pos">▲</span> Tháng nào trong kỳ cũng thu nhiều hơn chi.`);
+    if (months.length >= 2) { const a = months[months.length - 2], b = months[months.length - 1];
+      if (b === curMonthKey()) ins.push(`<span class="muted">${mLab(b)} chưa hết tháng nên so với tháng trước chỉ mang tính tạm thời.</span>`);
+      const ch = [...catM.chi.entries()].map(([k, mm]) => ({ name: cat.chi.get(k).name, d: (mm[b] || 0) - (mm[a] || 0), a: mm[a] || 0, b: mm[b] || 0 })).sort((x, y) => y.d - x.d);
+      if (ch[0] && ch[0].d > 0) ins.push(`Chi tăng nhiều nhất ${mLab(b).toLowerCase()} so với ${mLab(a).toLowerCase()}: <b>${esc(ch[0].name)}</b> <span class="neg">▲ ${M(ch[0].d)}</span> (${M(ch[0].a)} → ${M(ch[0].b)}).`);
+      const dn = ch[ch.length - 1]; if (dn && dn.d < 0) ins.push(`Chi giảm nhiều nhất: <b>${esc(dn.name)}</b> <span class="pos">▼ ${M(-dn.d)}</span> (${M(dn.a)} → ${M(dn.b)}).`);
+    }
+    const negF = ft.filter((x) => Math.round(x.close) < 0);
+    if (negF.length) ins.push(`<span class="neg">!</span> <b>${N(negF.length)} quỹ đang âm</b> cuối kỳ: ${negF.slice(0, 4).map((x) => esc(x.f.name)).join(", ")}${negF.length > 4 ? "…" : ""}.`);
+    // Tồn quỹ cuối kỳ theo kênh (quỹ không gắn kênh → Chung).
+    const bal = new Map(); ft.forEach((x) => { const k = fundDims(x.f).ch || ""; const b = bal.get(k) || { v: 0, o: 0, n: 0 }; b.v += x.close; b.o += x.open; b.n++; bal.set(k, b); });
+    const balL = [...bal.entries()].map(([k, b]) => ({ name: k ? dimName("ch", k) : "Chung (chưa gắn kênh)", v: b.v, sub: `${N(b.n)} quỹ · đầu kỳ ${M(b.o)}` })).sort((a, b) => b.v - a.v);
+    const card = (t, sub, body, h) => `<div class="card"><h2>${t}${h ? " " + tip(h) : ""}</h2><p class="sub">${sub}</p>${body}</div>`;
+    return head("Biểu đồ dòng tiền", "Tóm tắt bằng biểu đồ cho kỳ và phạm vi đang chọn. Số chi tiết xem ở thẻ Theo hạng mục và Tổng quan. Không tính tiền chuyển giữa các quỹ.") + `<div class="cfdash">${tiles}
+      ${card("Điều cần chú ý", "Tự rút ra từ số của kỳ đang xem", `<ul class="cfins">${ins.map((x) => `<li>${x}</li>`).join("")}</ul>`)}
+      ${card("Thu và chi theo tháng", `${mLab(months[0])}${months.length > 1 ? " – " + mLab(months[months.length - 1]) : ""} · <button type="button" class="lnk" data-tab="hm">Xem bảng số</button>`, cfMonthChart(months, by), "Cột xanh: tổng thu; cột cam: tổng chi của từng tháng. Dòng chữ dưới mỗi tháng: dòng tiền thuần = thu − chi (đỏ khi âm).")}
+      <div class="grid2 even">
+        ${card("Cơ cấu chi theo hạng mục", `Tổng chi ${M(T.chi)} · % là tỷ trọng trong tổng chi`, cfBars(top("chi"), "var(--cf-out)", T.chi, { empty: "Kỳ này chưa có khoản chi." }))}
+        ${card("Cơ cấu thu theo hạng mục", `Tổng thu ${M(T.thu)} · % là tỷ trọng trong tổng thu`, cfBars(top("thu"), "var(--cf-in)", T.thu, { empty: "Kỳ này chưa có khoản thu." }))}
+      </div>
+      ${card("Tồn quỹ cuối kỳ theo kênh", `Tổng ${M(cash1)} · quỹ không gắn kênh tính vào “Chung”`, cfBars(balL, "var(--accent)", 0, { empty: "Chưa có quỹ nào trong phạm vi đang chọn." }), "Tổng số dư (quy đổi VNĐ) của các quỹ / tài khoản thuộc mỗi kênh tại cuối kỳ. Rê chuột lên dòng để xem số quỹ và số dư đầu kỳ.")}
+    </div>`;
+  }
+
+  let cfRz = 0, cfRzW = 0; window.addEventListener("resize", () => { if (tab !== "bd") return; clearTimeout(cfRz); cfRz = setTimeout(() => { const w = $("#view") && $("#view").clientWidth; if (w && w !== cfRzW) { cfRzW = w; paint(); } }, 200); });
   function vCats() {
     const months = [...new Set((SUM || []).filter((r) => r.m !== "truoc").map((r) => r.m))].sort();
     const agg = { thu: new Map(), chi: new Map() };

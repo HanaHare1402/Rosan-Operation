@@ -1551,3 +1551,19 @@ table.rztab td.stk,table.rztab th.stk{position:sticky;left:0;z-index:2;box-shado
 table.rztab td.stk{background:var(--panel)}
 table.rztab thead th.stk{z-index:4}
 table.rztab td.wrap{white-space:normal;line-height:1.35}
+/* ---------- Dòng tiền → Biểu đồ ---------- */
+:root{--cf-in:#3461c1;--cf-out:#d4582a}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){--cf-in:#6b8ee8;--cf-out:#e0784c}}
+:root[data-theme="dark"]{--cf-in:#6b8ee8;--cf-out:#e0784c}
+.cfdash .card h2{margin-bottom:2px}
+.cfdash .card .sub{font-size:12.5px;color:var(--muted);margin:0 0 12px}
+.cfbars{display:grid;gap:10px}
+.cfbar{display:grid;grid-template-columns:minmax(0,190px) minmax(0,1fr) auto;gap:10px;align-items:center;font-size:12.5px}
+.cfbar .nm{color:var(--ink-2);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.cfbar .tr{height:14px;background:var(--sunk);border-radius:4px;overflow:hidden}
+.cfbar .tr i{display:block;height:100%;border-radius:0 4px 4px 0;min-width:2px}
+.cfbar .vl{font-family:var(--mono);font-size:12px;text-align:right;white-space:nowrap;color:var(--ink)}
+.cfbar .vl small{color:var(--muted);font-family:var(--font);margin-left:6px}
+.cfbar:hover .nm{color:var(--ink)}
+.cfins{margin:0;padding-left:18px;display:grid;gap:6px;font-size:13px;color:var(--ink-2)}
+@media (max-width:600px){.cfbar{grid-template-columns:minmax(0,1fr) auto}.cfbar .tr{grid-column:1/-1;grid-row:2}}
