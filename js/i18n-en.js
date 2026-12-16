@@ -3552,6 +3552,6 @@ window.I18N_EN = {
 "Chi": "Payments",
 "Rê chuột hoặc chạm vào một tháng để xem số": "Hover or tap a month to see the figures",
 "Tháng {0} (chưa hết tháng)": "Month {0} (month not over)",
-"Cột vàng: tổng thu; cột xanh lá: tổng chi của từng tháng. Đường đậm: dòng tiền thuần = thu − chi (chấm đỏ khi âm). Biểu đồ luôn lấy 12 tháng gần nhất tính đến ngày cuối của kỳ đang chọn (nếu kỳ dài hơn thì lấy cả kỳ, tối đa 24 tháng).": "Yellow bars: total receipts; green bars: total payments per month. White line: net cash flow = receipts − payments (red dot when negative). The chart always shows the last 12 months up to the end of the selected period (the whole period if longer, up to 24 months)."
+"Cột vàng: tổng thu; cột xanh lá đậm: tổng chi của từng tháng. Đường đậm: dòng tiền thuần = thu − chi (chấm đỏ khi âm). Biểu đồ luôn lấy 12 tháng gần nhất tính đến ngày cuối của kỳ đang chọn (nếu kỳ dài hơn thì lấy cả kỳ, tối đa 24 tháng).": "Yellow bars: total receipts; dark green bars: total payments per month. Line: net cash flow = receipts − payments (red dot when negative). The chart always shows the last 12 months up to the end of the selected period (the whole period if longer, up to 24 months)."
 };
 if (window.I18N && I18N._start) I18N._start();

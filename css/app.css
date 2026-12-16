@@ -1596,12 +1596,10 @@ table.rztab td.wrap{white-space:normal;line-height:1.35}
 .cftt .sw{display:inline-block;width:12px;height:10px;border-radius:2px}
 .cftt .sw.ln{height:0;border-top:2px solid var(--ink-2);border-radius:0}
 /* Dòng tiền → Biểu đồ: khung nền xanh đậm, cột / vành khuyên 3D gam vàng – xanh lá (giống mẫu của kế toán) */
-.card.cfx{--panel:#0f3a40;--panel-2:#12434a;--sunk:#174d54;--line:#25595f;--line-2:#4a7f85;--ink:#f4f9f9;--ink-2:#d5e5e5;--muted:#a9c5c6;--faint:#90b2b3;
-  --accent:#f5e600;--accent-soft:#1d4f55;--head:#0b3035;--bad:#ff8f86;--good:#a6e58a;--bc:#f5e600;--bs:#0b3035;
-  --cf-in:#f2e205;--cf-in-t:#fff77e;--cf-in-d:#a39800;--cf-out:#6aa84f;--cf-out-t:#98cb80;--cf-out-d:#44733a;--floor:rgba(255,255,255,.12);
-  --cv1:#f2e205;--cv1d:#a39800;--cv2:#6aa84f;--cv2d:#44733a;--cv3:#4fc3c7;--cv3d:#2b878b;--cv4:#f39c34;--cv4d:#a5651a;--cv5:#f28cb1;--cv5d:#a5577a;--cv0:#a3b8ba;--cv0d:#677f81;
-  background:var(--panel);color:var(--ink);border-color:#1d555c}
-.card.cfx h2{color:#f5e600}
+.card.cfx{--cf-in:#f2e205;--cf-in-t:#fff77e;--cf-in-d:#a39800;--cf-in-s:#8a8000;--cf-out:#274e13;--cf-out-t:#3f7424;--cf-out-d:#173309;--cf-out-s:#173309;--floor:var(--sunk);
+  --cv1:#f2e205;--cv1d:#a39800;--cv2:#274e13;--cv2d:#173309;--cv3:#4fc3c7;--cv3d:#2b878b;--cv4:#f39c34;--cv4d:#a5651a;--cv5:#f28cb1;--cv5d:#a5577a;--cv0:#a3b8ba;--cv0d:#677f81}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]) .card.cfx{--cf-out:#4d8a2e;--cf-out-t:#6aa84f;--cf-out-d:#2f5f17;--cf-out-s:#2f5f17;--cv2:#4d8a2e;--cv2d:#2f5f17;--cf-in-s:#a39800}}
+:root[data-theme="dark"] .card.cfx{--cf-out:#4d8a2e;--cf-out-t:#6aa84f;--cf-out-d:#2f5f17;--cf-out-s:#2f5f17;--cv2:#4d8a2e;--cv2d:#2f5f17;--cf-in-s:#a39800}
 .cfleg .cftot{margin:0 0 4px;color:var(--muted);font-size:12.5px}
 .cfleg .cftot b{color:var(--ink);font-family:var(--mono);font-weight:600;margin-left:4px}
 .cfdn .cfseg{outline:none}

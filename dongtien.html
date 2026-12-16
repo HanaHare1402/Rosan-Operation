@@ -11,7 +11,7 @@
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Be+Vietnam+Pro:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap">
 <script src="js/i18n.js?v=20261219a"></script>
 <link rel="icon" type="image/png" href="img/favicon.png">
-<link rel="stylesheet" href="css/app.css?v=20261221d">
+<link rel="stylesheet" href="css/app.css?v=20261221e">
 </head>
 <body>
 <div class="app">
@@ -285,7 +285,7 @@
   function cfMonthChart(months, by) {
     // Vẽ đúng bề rộng khung (chữ không bị phóng / thu nhỏ theo màn hình).
     const vw = ($("#view") && $("#view").clientWidth) || 720, W = Math.max(320, Math.min(1800, vw - 42)), narrow = W < 560, n = months.length;
-    const showVal = !narrow && W / n >= 190, H = narrow ? 260 : 330, L = narrow ? 92 : 112, Rr = 16, T = showVal ? 44 : 22, showNet = n <= (narrow ? 3 : 6), B = !showNet ? 34 : narrow ? 70 : 56, iw = W - L - Rr, ih = H - T - B;
+    const showVal = !narrow && W / n >= 190, H = narrow ? 260 : 330, L = narrow ? 92 : 112, Rr = 16, T = showVal ? 44 : 22, showNet = n <= (narrow ? 2 : 6), B = !showNet ? 34 : narrow ? 70 : 56, iw = W - L - Rr, ih = H - T - B;
     const nets = months.map((m) => by[m].thu - by[m].chi);
     const mx = Math.max(1, ...months.map((m) => Math.max(by[m].thu, by[m].chi)), ...nets), mn = Math.min(0, ...nets);
     const st = niceStep(mx - mn), top = Math.ceil(mx / st) * st, bot = Math.floor(mn / st) * st, y = (v) => T + ((top - v) / (top - bot)) * ih;
@@ -298,7 +298,7 @@
       const tip2 = `${mLab(m)} · Thu ${M(a.thu)} · Chi ${M(a.chi)} · Thuần ${net < 0 ? "−" : ""}${M(Math.abs(net))}`;
       // Cột khối 3D: mặt trước đúng chiều cao số tiền, mặt trên / bên chỉ để tạo chiều sâu.
       const bar = (v, x, k) => { if (!(v > 0)) return ""; const yv = y(v), y0 = y(0);
-        return `<polygon points="${x + bw},${yv} ${x + bw + dp},${yv - dy} ${x + bw + dp},${y0 - dy} ${x + bw},${y0}" fill="var(--cf-${k}-d)"/><rect x="${x}" y="${yv}" width="${bw}" height="${y0 - yv}" fill="var(--cf-${k})"/><polygon points="${x},${yv} ${x + dp},${yv - dy} ${x + bw + dp},${yv - dy} ${x + bw},${yv}" fill="var(--cf-${k}-t)"/>`
+        return `<polygon points="${x + bw},${yv} ${x + bw + dp},${yv - dy} ${x + bw + dp},${y0 - dy} ${x + bw},${y0}" fill="var(--cf-${k}-d)"/><rect x="${x}" y="${yv}" width="${bw}" height="${y0 - yv}" fill="var(--cf-${k})" stroke="var(--cf-${k}-s)" stroke-width=".8"/><polygon points="${x},${yv} ${x + dp},${yv - dy} ${x + bw + dp},${yv - dy} ${x + bw},${yv}" fill="var(--cf-${k}-t)"/>`
           + (showVal ? `<text x="${x + bw / 2 + dp / 2}" y="${ly[k]}" text-anchor="middle" font-size="10.5" font-weight="600" fill="var(--ink)" stroke="var(--panel)" stroke-width="3" paint-order="stroke">${M(v)}</text>` : ""); };
       // Số trên đầu cột: nếu hai số gần nhau thì đẩy số của cột cao hơn lên một dòng để không chồng chữ.
       const ly = { in: y(Math.max(a.thu, 0)) - dy - 6, out: y(Math.max(a.chi, 0)) - dy - 6 };
@@ -357,7 +357,7 @@
       tops += `<g class="cfseg" tabindex="0" role="img" aria-label="${esc(t)}"><title>${esc(t)}</title>${face}</g>`;
       // ranh giới giữa hai phần
       if (l.length > 1) tops += `<path d="M${pt(a0, r)} L${pt(a0, R)}" stroke="var(--panel)" stroke-width="1.5" pointer-events="none"/>`;
-      if (fr >= 0.05) { const am = (a0 + a1) / 2; labs += `<text x="${(X + (R + r) / 2 * Math.sin(am)).toFixed(1)}" y="${(Y - (R + r) / 2 * Math.cos(am) * k + 4).toFixed(1)}" text-anchor="middle" font-size="11" font-weight="700" fill="#10282b">${P(fr)}</text>`; }
+      if (fr >= 0.05) { const am = (a0 + a1) / 2; labs += `<text x="${(X + (R + r) / 2 * Math.sin(am)).toFixed(1)}" y="${(Y - (R + r) / 2 * Math.cos(am) * k + 4).toFixed(1)}" text-anchor="middle" font-size="11" font-weight="700" fill="${id === 2 ? "#ffffff" : "#10282b"}">${P(fr)}</text>`; }
       a0 = a1; });
     const svg = `<svg viewBox="0 0 240 150" class="cfdn" role="group" aria-label="${esc(label)}">${inner}${outer}${tops}<g pointer-events="none">${labs}</g></svg>`;
     const leg = `<div class="cfleg"><p class="cftot">${esc(label)} <b>${M(tot)}</b></p>${l.map((x) => `<div title="${esc(x.name + ": " + M(x.v) + " (" + P(x.v / tot) + ")")}"><i class="sw" style="background:${x.col}"></i><span class="nm">${esc(x.name)}</span><span class="vl">${M(x.v)}</span><span class="pc">${P(x.v / tot)}</span></div>`).join("")}</div>`;
@@ -430,7 +430,7 @@
       const rest = l.slice(5); return l.slice(0, 5).concat([{ name: `Khác (${N(rest.length)} hạng mục)`, v: rest.reduce((s, x) => s + x.v, 0), other: 1 }]); };
     const [, tTo] = range();
     return head("Biểu đồ dòng tiền", "Tóm tắt bằng biểu đồ cho kỳ và phạm vi đang chọn. Không tính tiền chuyển giữa các quỹ.") + `<div class="cfdash">
-      ${card("Thu, chi qua các tháng", `12 tháng gần nhất, tính đến ${fmtD(tTo)} · ${esc(scopeText())}`, trendCard(), "Cột vàng: tổng thu; cột xanh lá: tổng chi của từng tháng. Đường đậm: dòng tiền thuần = thu − chi (chấm đỏ khi âm). Biểu đồ luôn lấy 12 tháng gần nhất tính đến ngày cuối của kỳ đang chọn (nếu kỳ dài hơn thì lấy cả kỳ, tối đa 24 tháng).", "cfx")}
+      ${card("Thu, chi qua các tháng", `12 tháng gần nhất, tính đến ${fmtD(tTo)} · ${esc(scopeText())}`, trendCard(), "Cột vàng: tổng thu; cột xanh lá đậm: tổng chi của từng tháng. Đường đậm: dòng tiền thuần = thu − chi (chấm đỏ khi âm). Biểu đồ luôn lấy 12 tháng gần nhất tính đến ngày cuối của kỳ đang chọn (nếu kỳ dài hơn thì lấy cả kỳ, tối đa 24 tháng).", "cfx")}
       <div class="grid2 even">
         ${card("Cơ cấu thu", `Kỳ đang chọn · tổng thu ${M(T.thu)}`, cfDonut(top5("thu"), T.thu, "Tổng thu"), "Tỷ trọng từng hạng mục thu trong tổng thu của kỳ. 5 hạng mục lớn nhất, phần còn lại gộp vào “Khác”.", "cfx")}
         ${card("Cơ cấu chi", `Kỳ đang chọn · tổng chi ${M(T.chi)}`, cfDonut(top5("chi"), T.chi, "Tổng chi"), "Tỷ trọng từng hạng mục chi trong tổng chi của kỳ. 5 hạng mục lớn nhất, phần còn lại gộp vào “Khác”.", "cfx")}
