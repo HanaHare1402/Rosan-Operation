@@ -28,7 +28,7 @@
 <script defer src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
 <script src="config.js?v=20261212c"></script>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.109.0/dist/umd/supabase.js"></script>
-<script src="js/auth.js?v=20261223g"></script>
+<script src="js/auth.js?v=20261223h"></script>
 <script src="js/shell.js?v=20261223g"></script>
 <script>
 (async function () {
@@ -1734,10 +1734,14 @@
   paint();
   await loadBase(); paint();
   // Tải số ngay, không chờ đồng bộ chi phí ads; đồng bộ xong mà có thay đổi thì tính lại.
+  // Đồng bộ ads chạy ngầm: không tính vào thanh tải. Có ads mới thì tải lại ngầm khi đợt tải chính đã xong.
+  if (window.TVNet && TVNet.ignore) TVNet.ignore("cash_ads_sync");
+  const Q = (f) => (window.TVNet && TVNet.idle ? TVNet.idle().then(() => TVNet.quiet(f)) : f());
   const adsP = syncAds();
   await loadSum(true);
   if (tab === "so") loadLedger();
-  if (await adsP) { L.key = ""; await loadSum(true); if (tab === "so") loadLedger(true); }
+  // Có ads mới: tải lại ngầm (không hiện lại thanh "Đang tải số liệu").
+  if (await adsP) { await Q(async () => { L.key = ""; await loadSum(true); if (tab === "so") await loadLedger(true); }); }
 })();
 </script>
 </body>

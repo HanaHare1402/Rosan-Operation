@@ -34,7 +34,7 @@
 <script defer src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
 <script src="config.js?v=20261212c"></script>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.109.0/dist/umd/supabase.js"></script>
-<script src="js/auth.js?v=20261223g"></script>
+<script src="js/auth.js?v=20261223h"></script>
 <script src="js/settings-db.js?v=20261212c"></script>
 <script src="js/shell.js?v=20261223g"></script>
 <script>
@@ -174,13 +174,20 @@ function renderFilters(){
 let ROWS=[],PREV=[],PRODS=null,loading=false,loadErr='',loadSeq=0;
 // Gọi một lần lấy cả bảng (hàm *_json); database chưa có hàm đó thì đọc từng trang 1.000 dòng như cũ.
 const NO_JSON={};
+// Việc chạy ngầm: không tính vào thanh "Đang tải số liệu" (js/auth.js).
+// BG: chờ đợt tải chính xong rồi mới chạy ngầm.
+const QUIET=f=>window.TVNet&&TVNet.quiet?TVNet.quiet(f):f();
+const BG=f=>window.TVNet&&TVNet.idle?TVNet.idle().then(()=>QUIET(f)):f();
+// Phần chỉ dùng cho cảnh báo / menu: không tính vào thanh tải.
+if(window.TVNet&&TVNet.ignore)TVNet.ignore('stock_report_all','pos_shops','admin_unmapped');
 async function rpcAll(fn,args,ord){
   if(!NO_JSON[fn]){const r=await sbc.rpc(fn+'_json',args);if(!r.error)return {data:r.data||[]};if(/function|schema cache|could not find/i.test(r.error.message))NO_JSON[fn]=true;else return r}
   return fetchAll(()=>ord.reduce((q,c)=>q.order(c,{nullsFirst:true}),sbc.rpc(fn,args)));
 }
 try{localStorage.removeItem('tv_cache_dash')}catch(e){}
 const mapRow=r=>({day:r.day,proj:r.project_id,team:r.team_id,staff:r.staff_id,mk:r.marketer,ch:r.channel_id,mkt:r.market_id,shop:r.shop_id,g:r.st_group,n:+r.orders,rev:+r.revenue_vnd,cogs:+r.cogs_vnd||0,miss:+r.cogs_missing||0});
-async function loadData(){
+// silent: tự tải lại sau khi kéo đơn mới từ POS — giữ số đang hiện cho tới khi có số mới, không hiện thanh tải.
+async function loadData(silent){
   const seq=++loadSeq;loadErr='';
   // Chưa xác định kênh: lấy mọi kênh rồi giữ đơn chưa gán kênh (chạy được cả khi database chưa có bản lọc '__none').
   // Chọn nhiều kênh / thị trường hoặc "Chưa xác định kênh": lấy rộng rồi lọc tại đây (chạy được cả khi database chưa có bản lọc nhiều).
@@ -191,9 +198,9 @@ async function loadData(){
   const DO=['day','project_id','team_id','staff_id','marketer','channel_id','market_id','shop_id','st_group'];
   const dash=a=>rpcAll('dash_orders',a,DO);
   // Không hiện số của lần mở trước (người xem lướt nhanh dễ đọc nhầm số cũ): chờ số mới, phần nào về trước hiện trước.
-  loading=true;
+  if(!silent)loading=true;
   // Bảng sản phẩm tải cùng lúc với số đơn (trước đây chờ số đơn xong mới tải).
-  PRODS=null;
+  if(!silent)PRODS=null;
   if(['sanpham','nhansu','tongquan','team','kqkd'].includes(view)||(SEE_COST&&view==='canhbao'))loadProducts();
   render();
   const [cur,prev]=await Promise.all([dash({...base,p_from:dayISO(from),p_to:dayISO(to)}),
@@ -1090,7 +1097,7 @@ function dSpark(vals,fmt,cap){
 const GNAME=g=>g?'Nhóm '+g+' ('+{1:'khó đẩy',2:'chưa đẩy mạnh',3:'dễ đẩy'}[g]+')':'Chưa xếp nhóm';
 function dailyCard(teamId){
   ensureTD();
-  if(ME.scope!=='self'&&CONTEST.key!==F.proj){CONTEST.key=F.proj;CONTEST.rows=null;const pj=F.proj;setTimeout(()=>loadContest(pj),1200)}
+  if(ME.scope!=='self'&&CONTEST.key!==F.proj){CONTEST.key=F.proj;CONTEST.rows=null;const pj=F.proj;setTimeout(()=>BG(()=>loadContest(pj)),1200)}
   const title=teamId?'Theo dõi theo ngày · '+esc(teamName(teamId)):'Theo dõi theo ngày · tất cả team';
   if(TD.err)return `<div class="card blk c-cyan"><h2>${title}</h2>${Shell.empty('alert','Chưa tải được bảng theo dõi',esc(TD.err)+'<br>Kiểm tra đã chạy file SQL 20261026010000_team_daily.sql trên Supabase chưa.')}</div>`;
   if(TD.loading&&!TD.rows.length)return `<div class="card blk c-cyan"><h2>${title}</h2><div class="skel" style="height:14px;margin-top:14px"></div><div class="skel" style="height:180px;margin-top:12px"></div></div>`;
@@ -1175,7 +1182,7 @@ async function loadSD(key,staff){
 function staffDailyCard(staffId){
   const key=JSON.stringify([staffId,F.mkt,F.ch,F.range,F.from,F.to]);
   if(key!==SD.key){SD.key=key;SD.loading=true;SD.rows=[];loadSD(key,staffId)}
-  if(CONTEST.key!==F.proj){CONTEST.key=F.proj;CONTEST.rows=null;const pj=F.proj;setTimeout(()=>loadContest(pj),1200)}
+  if(CONTEST.key!==F.proj){CONTEST.key=F.proj;CONTEST.rows=null;const pj=F.proj;setTimeout(()=>BG(()=>loadContest(pj)),1200)}
   const title='Theo dõi theo ngày · '+esc(staffName(staffId));
   if(SD.err)return `<div class="card blk c-cyan"><h2>${title}</h2>${Shell.empty('alert','Chưa tải được bảng theo dõi',esc(SD.err)+'<br>Kiểm tra đã chạy file SQL 20261026020000_staff_daily.sql trên Supabase chưa.')}</div>`;
   if(SD.loading&&!SD.rows.length)return `<div class="card blk c-cyan"><h2>${title}</h2><div class="skel" style="height:14px;margin-top:14px"></div><div class="skel" style="height:180px;margin-top:12px"></div></div>`;
@@ -1809,7 +1816,7 @@ let STK=null;
 // Tồn kho tính khá nặng: lưu kết quả trên máy 10 phút, mọi tab / lần mở trong 10 phút dùng lại.
 function loadStock(){if(!SEE_STOCK)return;
   try{const c=JSON.parse(localStorage.getItem('tv_stk')||'null');if(c&&c.u===ME.id&&Date.now()-c.at<6e5){useStock(c.data);return}}catch(e){}
-  sbc.rpc('stock_report_all').then(({data,error})=>{if(error)return;
+  return sbc.rpc('stock_report_all').then(({data,error})=>{if(error)return;
   try{const v=JSON.stringify({u:ME.id,at:Date.now(),data:(data||[]).map(r=>({product_key:r.product_key,name:r.name,code:r.code,on_hand:r.on_hand,cho_gui:r.cho_gui,sold_30d:r.sold_30d}))});if(v.length<3e6)localStorage.setItem('tv_stk',v)}catch(e){}
   useStock(data)})}
 function useStock(data){const m=new Map();
@@ -2096,7 +2103,7 @@ const h=(location.hash||'').slice(1).split('?')[0];
 view=V[h]&&ALLOWED.includes(h)?h:(HOME&&ALLOWED.includes(HOME)?HOME:ALLOWED[0]);
 try{history.replaceState(null,'',hashFor(view))}catch(e){}
 render();loadData();
-// Phần phụ (tồn kho cho cảnh báo, shop lỗi đồng bộ, mục chưa khai báo) tải sau để số chính hiện trước.
+// Phần phụ (tồn kho cho cảnh báo, shop lỗi đồng bộ, mục chưa khai báo) tải sau để số chính hiện trước; không tính vào thanh tải.
 const later=f=>setTimeout(f,1800);
 later(loadStock);
 later(()=>sbc.from('pos_shops').select('id,name,active,last_sync_status,last_sync_error').then(({data})=>{SHOPS=data||[];render()}));
@@ -2129,7 +2136,7 @@ async function refreshPOS(){
     if(Array.isArray(r.results))changed=r.results.some(x=>+x.orders>0)||+r.recomputed>0||+r.purged>0}
   catch(e){freshErr=e.message}
   lastRefresh=Date.now();refreshing=false;showFresh();
-  if(changed)loadData();
+  if(changed)BG(()=>loadData(true));
 }
 document.addEventListener('click',e=>{if(e.target.matches&&e.target.matches('.psel'))pShift=e.shiftKey;if(e.target.closest('#refreshNow'))refreshPOS();if(e.target.closest('#pXlsx'))exportProds();if(e.target.closest('#pSelNone')){pSel.clear();pLast='';render()}});
 document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible'&&Date.now()-lastRefresh>60000)refreshPOS()});

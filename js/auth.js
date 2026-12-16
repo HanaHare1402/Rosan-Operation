@@ -70,6 +70,8 @@
   try { HIST = JSON.parse(localStorage.getItem(TKEY) || "{}") || {}; } catch (e) {}
   const msOf = (k) => HIST["k:" + k] || DEF_MS;
   const NET = { reqs: [], plan: [], key: "", t0: 0 };
+  const IGN = new Set();
+  let netQuiet = 0, netIdle = true, idleW = [];
   let netLast = 0, netTick = 0, netFin = 0, netFirst = true;   // đợt đầu khi mở trang có khoá riêng ("mo")
   const reqKey = (u) => { const m = /\/rest\/v1\/(rpc\/)?([a-z0-9_]+)/.exec(u); return m ? (m[1] ? "rpc/" : "") + m[2] : "khac"; };
   const pageKey = () => (location.pathname.split("/").pop() || "index.html") + (location.hash || "").split(/[?&]/)[0];
@@ -83,6 +85,9 @@
       else { const x = (now - r.s) / w; got += w * (x < 1 ? 0.8 * x : 0.8 + 0.12 * (1 - Math.exp((1 - x) / 4))); }   // quá thời gian thường mất: nhích rất chậm, không tới đủ
     }
     for (const k of left) tot += msOf(k);
+    // Chưa có lần trước để biết trang cần bao nhiêu phần (lần đầu mở trên máy này): coi như còn khoảng ngần ấy phần nữa chưa bắt đầu,
+    // để % không vọt lên gần đủ khi vài phần đầu vừa xong.
+    if (!NET.plan.length) tot *= 2;
     return tot ? Math.min(0.95, got / tot) : 0;   // chưa xong hẳn thì không quá 95 %
   }
   // Phần nào đang chờ lâu hơn hẳn mọi lần (1) hoặc chưa có lần trước để so mà đã chờ quá 3 giây (2): báo để người xem biết máy chủ còn đang làm.
@@ -97,7 +102,9 @@
   }
   // Một đợt tải = các lần hỏi nối nhau, cách nhau dưới 0,7 giây (trang hay tải nhiều bước liền nhau).
   function netStart(k) {
-    k = k || "khac"; clearTimeout(netFin);
+    k = k || "khac";
+    if (netQuiet || IGN.has(k.replace(/^rpc\//, ""))) return null;   // việc chạy ngầm: không tính
+    clearTimeout(netFin); netIdle = false;
     const idle = NET.reqs.every((r) => r.e);
     if (idle && Date.now() - netLast > 700) { NET.key = "p:" + pageKey() + "|" + (netFirst ? "mo" : k); netFirst = false; NET.plan = HIST[NET.key] || []; NET.reqs = []; NET.t0 = Date.now(); }
     const r = { k, s: Date.now(), e: 0 }; NET.reqs.push(r);
@@ -109,13 +116,19 @@
     const old = HIST["k:" + r.k], ms = Math.max(50, r.e - r.s);
     HIST["k:" + r.k] = Math.round(old ? old * 0.6 + ms * 0.4 : ms);
     netEmit();
-    if (NET.reqs.every((x) => x.e)) netFin = setTimeout(() => { if (!NET.reqs.every((x) => x.e)) return; HIST[NET.key] = NET.reqs.map((x) => x.k).slice(0, 40); netSave(); netEmit(true); }, 700);
+    if (NET.reqs.every((x) => x.e)) netFin = setTimeout(() => { if (!NET.reqs.every((x) => x.e)) return; HIST[NET.key] = NET.reqs.map((x) => x.k).slice(0, 40); netSave(); netEmit(true); netIdle = true; idleW.splice(0).forEach((f) => f()); }, 700);
   }
-  window.TVNet = { start: netStart, end: netEnd };
+  // Việc chạy ngầm (không làm người xem phải chờ) không tính vào thanh tải:
+  //  - TVNet.ignore("ten_ham", …): các phần trang chỉ dùng phụ (vd. tồn kho để đếm cảnh báo trên menu);
+  //  - TVNet.quiet(() => …): mọi lần hỏi máy chủ bắt đầu trong lúc hàm chạy (vd. tự tải lại số sau khi kéo đơn mới từ POS);
+  //    nên gọi sau TVNet.idle() (đợt tải chính đã xong) để không giấu luôn phần chính đang tải dở.
+  async function netQuietRun(f) { netQuiet++; try { return await (typeof f === "function" ? f() : f); } finally { netQuiet--; } }
+  window.TVNet = { start: netStart, end: netEnd, ignore: (...ks) => ks.forEach((k) => IGN.add(k)), quiet: netQuietRun, idle: () => new Promise((res) => (netIdle ? res() : idleW.push(res))) };
   async function trackFetch(url, opt) {
     const u = String((url && url.url) || url);
     if (!/\/rest\/v1\//.test(u)) return fetch(url, opt);
     const t = netStart(reqKey(u));
+    if (!t) return fetch(url, opt);
     try {
       const r = await fetch(url, opt);
       if (!r.body || r.status === 204 || r.status === 304) { netEnd(t); return r; }
