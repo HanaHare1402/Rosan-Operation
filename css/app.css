@@ -1597,7 +1597,7 @@ table.rztab td.wrap{white-space:normal;line-height:1.35}
 .cftt .sw.ln{height:0;border-top:2px solid var(--ink-2);border-radius:0}
 /* Dòng tiền → Biểu đồ: khung nền xanh đậm, cột / vành khuyên 3D gam vàng – xanh lá (giống mẫu của kế toán) */
 .card.cfx{--cf-in:#f2e205;--cf-in-t:#fff77e;--cf-in-d:#a39800;--cf-in-s:#8a8000;--cf-out:#274e13;--cf-out-t:#3f7424;--cf-out-d:#173309;--cf-out-s:#173309;--floor:var(--sunk);
-  --cv1:#f2e205;--cv1d:#a39800;--cv2:#274e13;--cv2d:#173309;--cv3:#4fc3c7;--cv3d:#2b878b;--cv4:#f39c34;--cv4d:#a5651a;--cv5:#f28cb1;--cv5d:#a5577a;--cv0:#a3b8ba;--cv0d:#677f81}
+  --cv1:#f2e205;--cv1d:#a39800;--cv2:#274e13;--cv2d:#173309;--cv3:#e0533d;--cv3d:#9c3121;--cv4:#4fc3c7;--cv4d:#2b878b;--cv5:#f28cb1;--cv5d:#a5577a;--cv0:#a3b8ba;--cv0d:#677f81;--cf-net:#e0533d}
 @media (prefers-color-scheme:dark){:root:not([data-theme="light"]) .card.cfx{--cf-out:#4d8a2e;--cf-out-t:#6aa84f;--cf-out-d:#2f5f17;--cf-out-s:#2f5f17;--cv2:#4d8a2e;--cv2d:#2f5f17;--cf-in-s:#a39800}}
 :root[data-theme="dark"] .card.cfx{--cf-out:#4d8a2e;--cf-out-t:#6aa84f;--cf-out-d:#2f5f17;--cf-out-s:#2f5f17;--cv2:#4d8a2e;--cv2d:#2f5f17;--cf-in-s:#a39800}
 .cfleg .cftot{margin:0 0 4px;color:var(--muted);font-size:12.5px}
@@ -1612,3 +1612,4 @@ table.rztab td.wrap{white-space:normal;line-height:1.35}
 .c3col:hover rect.hit,.c3col:focus-visible rect.hit{fill:var(--sunk)}
 .c3col:focus-visible rect.hit{stroke:var(--accent);stroke-width:2}
 .k3d{min-height:200px}
+.card.cfx .sw.ln{border-top-color:var(--cf-net)}

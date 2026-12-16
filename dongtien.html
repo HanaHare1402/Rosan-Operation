@@ -11,7 +11,7 @@
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Be+Vietnam+Pro:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap">
 <script src="js/i18n.js?v=20261219a"></script>
 <link rel="icon" type="image/png" href="img/favicon.png">
-<link rel="stylesheet" href="css/app.css?v=20261222a">
+<link rel="stylesheet" href="css/app.css?v=20261222b">
 </head>
 <body>
 <div class="app">
@@ -74,8 +74,8 @@
     return /^(vnd|vnđ|đ|d|dong|đồng)$/.test(t) ? "VND" : /^(php|peso|₱)$/.test(t) ? "Peso" : /^(usd|\$)$/.test(t) ? "USD" : /^(cny|rmb|nhândântệ|tệ|¥)$/.test(t) ? "CNY" : /^(thb|baht|฿)$/.test(t) ? "THB" : String(c).trim(); };
 
   // ---------- trạng thái ----------
-  const TABS = [["tq", "Tổng quan"], ["bd", "Biểu đồ"], ["hm", "Theo hạng mục"], ["so", "Sổ thu chi"], ["quy", "Quỹ / tài khoản"]];
-  let tab = (location.hash.slice(1) || "tq"); if (!TABS.some(([k]) => k === tab)) tab = "tq";
+  const TABS = [["bd", "Biểu đồ"], ["tq", "Tổng quan"], ["hm", "Theo hạng mục"], ["so", "Sổ thu chi"], ["quy", "Quỹ / tài khoản"]];
+  let tab = (location.hash.slice(1) || "bd"); if (!TABS.some(([k]) => k === tab)) tab = "bd";
   let CAT = { projects: [], teams: [], channels: [] }, FUNDS = [], dbErr = "";
   const F = { preset: store.get("cf_preset", "month"), from: "", to: "", by: store.get("cf_by", "t") };
   // Phạm vi: null = tất cả; Set = các mục đã tích. shared: gồm khoản chưa gắn dự án / team / kênh.
@@ -310,8 +310,8 @@
       if (showNet) { const nv = `${net < 0 ? "−" : "+"}${M(Math.abs(net))}`, fill = net < 0 ? "var(--bad)" : "var(--muted)";
         g += narrow ? `<text x="${c}" y="${H - B + 34}" text-anchor="middle" font-size="10.5" fill="var(--muted)">Thuần</text><text x="${c}" y="${H - B + 50}" text-anchor="middle" font-size="10.5" font-weight="600" fill="${fill}">${nv}</text>`
           : `<text x="${c}" y="${H - B + 36}" text-anchor="middle" font-size="11.5" font-weight="600" fill="${fill}">Thuần ${nv}</text>`; } });
-    const line = n > 1 ? `<path d="${months.map((m, i) => (i ? "L" : "M") + cx(i) + "," + y(nets[i])).join(" ")}" fill="none" stroke="var(--ink)" stroke-width="2" stroke-linejoin="round"/>` : "";
-    const dots = months.map((m, i) => `<circle cx="${cx(i)}" cy="${y(nets[i])}" r="4" fill="${nets[i] < 0 ? "var(--bad)" : "var(--ink)"}" stroke="var(--panel)" stroke-width="2"/>`).join("");
+    const line = n > 1 ? `<path d="${months.map((m, i) => (i ? "L" : "M") + cx(i) + "," + y(nets[i])).join(" ")}" fill="none" stroke="var(--cf-net)" stroke-width="2.5" stroke-linejoin="round"/>` : "";
+    const dots = months.map((m, i) => `<circle cx="${cx(i)}" cy="${y(nets[i])}" r="4.5" fill="${nets[i] < 0 ? "var(--panel)" : "var(--cf-net)"}" stroke="${nets[i] < 0 ? "var(--bad)" : "var(--panel)"}" stroke-width="2"/>`).join("");
     return `<div class="cfmw"><svg class="chart cfmc" viewBox="0 0 ${W} ${H}" style="max-width:${W}px" role="group" aria-label="Thu, chi qua các tháng">${g}${hit}<g pointer-events="none"><polygon points="${L},${y(0)} ${L + dp},${y(0) - dy} ${W - Rr + Math.min(dp, Rr)},${y(0) - dy} ${W - Rr},${y(0)}" fill="var(--floor)"/><line x1="${L}" x2="${W - Rr}" y1="${y(0)}" y2="${y(0)}" stroke="var(--line-2)"/>${bars}${line}${dots}</g></svg><div class="cftt" role="status" aria-live="polite" hidden></div></div>
       <div class="chart-legend"><span><i class="sw" style="background:var(--cf-in)"></i>Thu</span><span><i class="sw" style="background:var(--cf-out)"></i>Chi</span><span><i class="sw ln"></i>Thuần (thu − chi)</span><span>Rê chuột hoặc chạm vào một tháng để xem số</span></div>`;
   }
@@ -357,7 +357,7 @@
       tops += `<g class="cfseg" tabindex="0" role="img" aria-label="${esc(t)}"><title>${esc(t)}</title>${face}</g>`;
       // ranh giới giữa hai phần
       if (l.length > 1) tops += `<path d="M${pt(a0, r)} L${pt(a0, R)}" stroke="var(--panel)" stroke-width="1.5" pointer-events="none"/>`;
-      if (fr >= 0.05) { const am = (a0 + a1) / 2; labs += `<text x="${(X + (R + r) / 2 * Math.sin(am)).toFixed(1)}" y="${(Y - (R + r) / 2 * Math.cos(am) * k + 4).toFixed(1)}" text-anchor="middle" font-size="11" font-weight="700" fill="${id === 2 ? "#ffffff" : "#10282b"}">${P(fr)}</text>`; }
+      if (fr >= 0.05) { const am = (a0 + a1) / 2; labs += `<text x="${(X + (R + r) / 2 * Math.sin(am)).toFixed(1)}" y="${(Y - (R + r) / 2 * Math.cos(am) * k + 4).toFixed(1)}" text-anchor="middle" font-size="11" font-weight="700" fill="${id === 2 || id === 3 ? "#ffffff" : "#10282b"}">${P(fr)}</text>`; }
       a0 = a1; });
     const svg = `<svg viewBox="0 0 240 150" class="cfdn" role="group" aria-label="${esc(label)}">${inner}${outer}${tops}<g pointer-events="none">${labs}</g></svg>`;
     const leg = `<div class="cfleg"><p class="cftot">${esc(label)} <b>${M(tot)}</b></p>${l.map((x) => `<div title="${esc(x.name + ": " + M(x.v) + " (" + P(x.v / tot) + ")")}"><i class="sw" style="background:${x.col}"></i><span class="nm">${esc(x.name)}</span><span class="vl">${M(x.v)}</span><span class="pc">${P(x.v / tot)}</span></div>`).join("")}</div>`;
@@ -430,7 +430,7 @@
       const rest = l.slice(5); return l.slice(0, 5).concat([{ name: `Khác (${N(rest.length)} hạng mục)`, v: rest.reduce((s, x) => s + x.v, 0), other: 1 }]); };
     const [, tTo] = range();
     return head("Biểu đồ dòng tiền", "Tóm tắt bằng biểu đồ cho kỳ và phạm vi đang chọn. Không tính tiền chuyển giữa các quỹ.") + `<div class="cfdash">
-      ${card("Thu, chi qua các tháng", `12 tháng gần nhất, tính đến ${fmtD(tTo)} · ${esc(scopeText())}`, trendCard(), "Cột vàng: tổng thu; cột xanh lá đậm: tổng chi của từng tháng. Đường đậm: dòng tiền thuần = thu − chi (chấm đỏ khi âm). Biểu đồ luôn lấy 12 tháng gần nhất tính đến ngày cuối của kỳ đang chọn (nếu kỳ dài hơn thì lấy cả kỳ, tối đa 24 tháng).", "cfx")}
+      ${card("Thu, chi qua các tháng", `12 tháng gần nhất, tính đến ${fmtD(tTo)} · ${esc(scopeText())}`, trendCard(), "Cột vàng: tổng thu; cột xanh lá đậm: tổng chi của từng tháng. Đường cam: dòng tiền thuần = thu − chi (chấm rỗng viền đỏ khi âm). Biểu đồ luôn lấy 12 tháng gần nhất tính đến ngày cuối của kỳ đang chọn (nếu kỳ dài hơn thì lấy cả kỳ, tối đa 24 tháng).", "cfx")}
       <div class="grid2 even">
         ${card("Cơ cấu thu", `Kỳ đang chọn · tổng thu ${M(T.thu)}`, cfDonut(top5("thu"), T.thu, "Tổng thu"), "Tỷ trọng từng hạng mục thu trong tổng thu của kỳ. 5 hạng mục lớn nhất, phần còn lại gộp vào “Khác”.", "cfx")}
         ${card("Cơ cấu chi", `Kỳ đang chọn · tổng chi ${M(T.chi)}`, cfDonut(top5("chi"), T.chi, "Tổng chi"), "Tỷ trọng từng hạng mục chi trong tổng chi của kỳ. 5 hạng mục lớn nhất, phần còn lại gộp vào “Khác”.", "cfx")}
