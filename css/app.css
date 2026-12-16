@@ -1643,3 +1643,15 @@ details.kgcard>summary h2::before{content:"▸ ";color:var(--muted)}
 details.kgcard[open]>summary h2::before{content:"▾ "}
 details.kgcard[open]>summary{margin-bottom:10px}
 details.kgcard>summary:focus-visible{outline:2px solid var(--accent);outline-offset:3px;border-radius:6px}
+
+/* Thanh tiến trình tải số liệu (js/shell.js) */
+.netprog .netbar{position:fixed;top:0;left:0;right:0;height:3px;z-index:9998;background:transparent;pointer-events:none}
+.netprog .netbar i{display:block;height:100%;width:4%;background:var(--accent);transition:width .25s ease}
+.netprog .netpill{position:fixed;right:16px;bottom:16px;z-index:9998;display:flex;align-items:center;gap:8px;max-width:calc(100vw - 32px);
+  background:var(--panel);color:var(--ink);border:1px solid var(--line-2);border-radius:99px;padding:7px 14px;font-size:12.5px;font-weight:600;box-shadow:var(--shadow-2);font-variant-numeric:tabular-nums}
+.netprog .netpill .spin{flex:none}
+.netprog.done .netpill .spin{display:none}
+.netprog.done .netpill .t::before{content:"✓ ";color:var(--good)}
+@media (max-width:640px){.netprog .netpill{left:16px;right:16px;justify-content:center}}
+@media print{.netprog{display:none}}
+@supports selector(:has(a)){body:has(.netprog:not([hidden])) .toasts{bottom:64px}}
