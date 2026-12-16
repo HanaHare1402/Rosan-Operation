@@ -26,7 +26,7 @@
     ke_toan: ["tongquan", "tonkho", "donhang", "kqkd", "kpi", "chiphi", "canhbao", "caidat", "dongtien", "congviec", "tygia", "giavon"],
     // Kế toán viên: chỉ Nhập xuất tồn (nhập phiếu, gửi phiếu kiểm kho), Sổ thu chi của Dòng tiền (thêm, sửa giao dịch) và việc của mình.
     // Không xoá được phiếu kho, giao dịch, chứng từ nào; database chặn cả xoá lẫn đọc số liệu khác (file SQL 20261223010000_ke_toan_vien.sql).
-    ke_toan_vien: ["tonkho", "dongtien", "congviec"],
+    ke_toan_vien: ["tonkho", "dongtien", "congviec", "tygia", "giavon"],   // Tỷ giá, Giá vốn: chỉ xem
     van_don: ["donhang", "canhbao", "congviec"],
     kho: ["sanpham", "tonkho", "donhang", "canhbao", "congviec"],
     sale: ["tongquan", "nhansu", "donhang", "sanpham"],

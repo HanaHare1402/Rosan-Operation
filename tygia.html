@@ -27,7 +27,7 @@
 <script defer src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
 <script src="config.js?v=20261212c"></script>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.109.0/dist/umd/supabase.js"></script>
-<script src="js/auth.js?v=20261223e"></script>
+<script src="js/auth.js?v=20261223f"></script>
 <script src="js/shell.js?v=20261223f"></script>
 <script>
 (async function () {
@@ -38,7 +38,7 @@
   Shell.render(ME, "tygia");
   const $ = (s) => document.querySelector(s);
   if (!(Auth.VIEWS[ME.role] || []).includes("tygia")) {
-    $("#view").innerHTML = `<div class="card">${Shell.empty("lock", "Không có quyền", "Màn Tỷ giá dành cho kế toán, quản lý và ban lãnh đạo.", '<a class="btn ghost sm" href="./">Về bảng điều hành</a>')}</div>`;
+    $("#view").innerHTML = `<div class="card">${Shell.empty("lock", "Không có quyền", "Màn Tỷ giá dành cho kế toán, kế toán viên, quản lý và ban lãnh đạo.", '<a class="btn ghost sm" href="./">Về bảng điều hành</a>')}</div>`;
     return;
   }
   const CAN_EDIT = ME.role === "admin" || ME.role === "ke_toan";
@@ -141,7 +141,7 @@
     if (dbErr === "sql") return `<div class="card">${Shell.empty("alert", "Chưa bật phần Tỷ giá trên database", "Admin chạy file SQL <b>20261215000000_fx_rates.sql</b> trong Supabase → SQL Editor, rồi tải lại trang.", '<button type="button" class="btn ghost sm" id="reload2">Tải lại</button>')}</div>`;
     if (dbErr) return `<div class="card">${Shell.empty("alert", "Chưa tải được tỷ giá", esc(dbErr), '<button type="button" class="btn ghost sm" id="reload2">Thử lại</button>')}</div>`;
     if (tab === "lt" && CAN_EDIT) return vCurs();
-    if (!active().length) return `<div class="card">${Shell.empty("inbox", "Chưa có loại tiền nào đang theo dõi", CAN_EDIT ? "Vào tab Loại tiền để thêm hoặc bật loại tiền cần theo dõi." : "Kế toán chưa khai báo loại tiền.", CAN_EDIT ? '<button type="button" class="btn sm" data-tab="lt">Mở tab Loại tiền</button>' : "")}</div>`;
+    if (!active().length) return `<div class="card">${Shell.empty("inbox", "Chưa có loại tiền nào đang theo dõi", CAN_EDIT ? "Vào tab Loại tiền để thêm hoặc bật loại tiền cần theo dõi." : (ME.role === "ke_toan_vien" ? "Có thể database chưa mở quyền xem tỷ giá cho kế toán viên: nhờ admin chạy file SQL 20261223050000_ktv_xem_tygia.sql. Nếu đã chạy thì kế toán chưa khai báo loại tiền." : "Kế toán chưa khai báo loại tiền."), CAN_EDIT ? '<button type="button" class="btn sm" data-tab="lt">Mở tab Loại tiền</button>' : "")}</div>`;
     return tab === "bd" ? vChart() : vMonth();
   }
 

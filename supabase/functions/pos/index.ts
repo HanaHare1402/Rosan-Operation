@@ -618,7 +618,7 @@ async function handle(req: Request): Promise<Response> {
     // Đối chiếu thời điểm hoàn của từng đơn với POS (kéo lại đơn đầy đủ, có lịch sử trạng thái).
     // fix = true: ghi lại đơn từ bản đầy đủ để database tính lại ngày gửi / ngày hoàn theo lịch sử trạng thái của POS.
     if (body.action === "return_ids") {
-      if (!role || !["admin", "ke_toan", "quan_ly"].includes(role)) return json({ error: "Chỉ admin, kế toán, quản lý" }, 403);
+      if (!role || !["admin", "ke_toan", "ke_toan_vien", "quan_ly"].includes(role)) return json({ error: "Chỉ admin, kế toán, quản lý" }, 403);
       const from = String(body.from || ""), to = String(body.to || "");
       if (!/^\d{4}-\d\d-\d\d$/.test(from) || !/^\d{4}-\d\d-\d\d$/.test(to)) return json({ error: "Thiếu khoảng ngày" }, 400);
       const a = new Date(Date.parse(from + "T00:00:00Z") - 86400000).toISOString(), z = new Date(Date.parse(to + "T00:00:00Z") + 2 * 86400000).toISOString();
@@ -633,7 +633,8 @@ async function handle(req: Request): Promise<Response> {
     }
 
     if (body.action === "return_check") {
-      if (!role || !["admin", "ke_toan", "quan_ly"].includes(role)) return json({ error: "Chỉ admin, kế toán, quản lý" }, 403);
+      // Kế toán viên được đối chiếu và sửa ngày hoàn theo POS: chỉ ghi lại đơn theo bản trên POS, không xoá gì.
+      if (!role || !["admin", "ke_toan", "ke_toan_vien", "quan_ly"].includes(role)) return json({ error: "Chỉ admin, kế toán, kế toán viên, quản lý" }, 403);
       const ids = (Array.isArray(body.ids) ? body.ids : []).map((x: unknown) => String(x)).filter(Boolean).slice(0, 25);
       if (!ids.length) return json({ ok: true, rows: [] });
       const { data: web, error } = await sb.from("orders").select("shop_id, pos_order_id, tracking, status, returned_at").in("pos_order_id", ids);
