@@ -264,7 +264,10 @@
     if (err) { $("#view").innerHTML = `<div class="card">${Shell.empty("alert", "Chưa tải được tồn kho", esc(err), '<button class="btn ghost sm" type="button" id="reload2">Thử lại</button>')}</div>`; return; }
     if (loading && !WH.length) return;
     const keepFocus = document.activeElement && document.activeElement.id, selStart = document.activeElement && document.activeElement.selectionStart;
-    $("#view").innerHTML = ({ ton: vTon, phieu: vPhieu, kiem: vKiem, combo: vCombo, kho: vKho, bc: vBc })[tab]();
+    // Kế toán viên mà database trả về 0 dòng tồn: thường do chưa chạy file SQL mở quyền (không có số tồn, giá vốn → không có giá trị).
+    const ktvMiss = ME.role === "ke_toan_vien" && !loading && !R.length && (tab === "ton" || tab === "bc")
+      ? `<div class="msg neg" role="status" style="margin-bottom:10px"><b>Chưa xem được số tồn và giá trị tồn.</b> Database chưa mở quyền xem tồn kho cho kế toán viên: nhờ admin chạy file SQL <b>20261223060000_ktv_ton_kho.sql</b> trên Supabase, rồi tải lại trang.</div>` : "";
+    $("#view").innerHTML = ktvMiss + ({ ton: vTon, phieu: vPhieu, kiem: vKiem, combo: vCombo, kho: vKho, bc: vBc })[tab]();
     fitTable();
     if (keepFocus) { const e = document.getElementById(keepFocus); if (e) { e.focus(); try { if (selStart != null) e.setSelectionRange(selStart, selStart); } catch (x) {} } }
   }
