@@ -59,27 +59,68 @@
 
   const configured = !!(cfg.SUPABASE_URL && cfg.SUPABASE_ANON_KEY);
   // Giữ đăng nhập trên máy (localStorage) và tự gia hạn phiên; đóng trình duyệt mở lại không phải đăng nhập lại.
-  // Theo dõi tiến trình tải số liệu (thanh % do js/shell.js vẽ): đếm phần đã tải xong / tổng số phần, số byte đã nhận.
-  // Chỉ tính các lần đọc / ghi số liệu (/rest/v1/), không tính đăng nhập hay hàm nền.
-  const NET = { n: 0, d: 0, b: 0, t0: 0 };
-  let netT = 0;
-  const netEmit = (now) => { if (!now && Date.now() - netT < 120) return; netT = Date.now(); try { window.dispatchEvent(new CustomEvent("tv-net", { detail: { ...NET } })); } catch (e) {} };
-  // Một đợt tải = các lần hỏi nối nhau, cách nhau dưới 0,7 giây (trang hay tải nhiều bước liền nhau): đếm chung để % không nhảy về 0.
-  let netLast = 0;
-  const netStart = () => { if (NET.n === NET.d && Date.now() - netLast > 700) Object.assign(NET, { n: 0, d: 0, b: 0, t0: Date.now() }); NET.n++; netEmit(true); };
-  const netEnd = () => { NET.d++; netLast = Date.now(); netEmit(true); };
-  window.TVNet = { start: netStart, end: netEnd, bytes: (k) => { NET.b += k; netEmit(); } };
+  // Tiến trình tải số liệu (thanh % do js/shell.js vẽ). Chỉ tính các lần đọc / ghi số liệu (/rest/v1/), không tính đăng nhập.
+  // Máy chủ không báo trước một phần sẽ mất bao lâu, nên % được ước như sau (đúng hơn chỉ đếm phần):
+  //  - mỗi phần (một lần hỏi máy chủ) có "trọng số" = thời gian phần đó thật sự mất ở các lần mở trước trên máy này;
+  //  - phần đã xong tính đủ trọng số; phần đang tải tính theo thời gian đã chờ so với thời gian thường mất (tối đa 90 % của nó);
+  //  - các phần lần trước có mà lần này chưa bắt đầu vẫn được tính vào tổng, nên % không chạy vội lên 100 rồi đứng.
+  // Máy chỉ lưu thời gian tải (tv_nett), không lưu số liệu.
+  const TKEY = "tv_nett", DEF_MS = 1500;
+  let HIST = {};
+  try { HIST = JSON.parse(localStorage.getItem(TKEY) || "{}") || {}; } catch (e) {}
+  const msOf = (k) => HIST["k:" + k] || DEF_MS;
+  const NET = { reqs: [], plan: [], key: "", t0: 0 };
+  let netLast = 0, netTick = 0, netFin = 0, netFirst = true;   // đợt đầu khi mở trang có khoá riêng ("mo")
+  const reqKey = (u) => { const m = /\/rest\/v1\/(rpc\/)?([a-z0-9_]+)/.exec(u); return m ? (m[1] ? "rpc/" : "") + m[2] : "khac"; };
+  const pageKey = () => (location.pathname.split("/").pop() || "index.html") + (location.hash || "").split(/[?&]/)[0];
+  function netPct() {
+    const now = Date.now(), left = NET.plan.slice();
+    let tot = 0, got = 0;
+    for (const r of NET.reqs) {
+      const i = left.indexOf(r.k); if (i >= 0) left.splice(i, 1);
+      const w = msOf(r.k); tot += w;
+      if (r.e) got += w;
+      else { const x = (now - r.s) / w; got += w * (x < 1 ? 0.9 * x : 0.9 + 0.09 * (1 - Math.exp(1 - x))); }   // quá thời gian thường mất: nhích chậm dần, không tới đủ
+    }
+    for (const k of left) tot += msOf(k);
+    return tot ? got / tot : 0;
+  }
+  // fin: đợt tải đã xong hẳn (mọi phần xong và 0,7 giây không có phần mới) — chỉ lúc đó mới báo 100 %.
+  const netEmit = (fin) => { try { const n = NET.reqs.length, d = NET.reqs.filter((r) => r.e).length; window.dispatchEvent(new CustomEvent("tv-net", { detail: { n, d, fin: !!fin, pct: fin ? 1 : netPct() } })); } catch (e) {} };
+  function netSave() {
+    try {
+      const ks = Object.keys(HIST); if (ks.length > 300) ks.slice(0, ks.length - 300).forEach((k) => delete HIST[k]);
+      localStorage.setItem(TKEY, JSON.stringify(HIST));
+    } catch (e) {}
+  }
+  // Một đợt tải = các lần hỏi nối nhau, cách nhau dưới 0,7 giây (trang hay tải nhiều bước liền nhau).
+  function netStart(k) {
+    k = k || "khac"; clearTimeout(netFin);
+    const idle = NET.reqs.every((r) => r.e);
+    if (idle && Date.now() - netLast > 700) { NET.key = "p:" + pageKey() + "|" + (netFirst ? "mo" : k); netFirst = false; NET.plan = HIST[NET.key] || []; NET.reqs = []; NET.t0 = Date.now(); }
+    const r = { k, s: Date.now(), e: 0 }; NET.reqs.push(r);
+    if (!netTick) netTick = setInterval(() => { if (NET.reqs.every((x) => x.e)) { clearInterval(netTick); netTick = 0; } else netEmit(); }, 250);
+    netEmit(); return r;
+  }
+  function netEnd(r) {
+    if (!r || r.e) return; r.e = Date.now(); netLast = r.e;
+    const old = HIST["k:" + r.k], ms = Math.max(50, r.e - r.s);
+    HIST["k:" + r.k] = Math.round(old ? old * 0.6 + ms * 0.4 : ms);
+    netEmit();
+    if (NET.reqs.every((x) => x.e)) netFin = setTimeout(() => { if (!NET.reqs.every((x) => x.e)) return; HIST[NET.key] = NET.reqs.map((x) => x.k).slice(0, 40); netSave(); netEmit(true); }, 700);
+  }
+  window.TVNet = { start: netStart, end: netEnd };
   async function trackFetch(url, opt) {
-    if (!/\/rest\/v1\//.test(String((url && url.url) || url))) return fetch(url, opt);
-    netStart();
+    const u = String((url && url.url) || url);
+    if (!/\/rest\/v1\//.test(u)) return fetch(url, opt);
+    const t = netStart(reqKey(u));
     try {
       const r = await fetch(url, opt);
-      if (!r.body || r.status === 204 || r.status === 304) { netEnd(); return r; }
-      const rd = r.body.getReader(), parts = [];
-      for (;;) { const { done, value } = await rd.read(); if (done) break; parts.push(value); NET.b += value.length; netEmit(); }
-      netEnd();
-      return new Response(new Blob(parts), { status: r.status, statusText: r.statusText, headers: r.headers });
-    } catch (e) { netEnd(); throw e; }
+      if (!r.body || r.status === 204 || r.status === 304) { netEnd(t); return r; }
+      const b = await r.blob();
+      netEnd(t);
+      return new Response(b, { status: r.status, statusText: r.statusText, headers: r.headers });
+    } catch (e) { netEnd(t); throw e; }
   }
   const sb = configured && window.supabase ? window.supabase.createClient(cfg.SUPABASE_URL, cfg.SUPABASE_ANON_KEY, {
     auth: { persistSession: true, autoRefreshToken: true, detectSessionInUrl: true },
