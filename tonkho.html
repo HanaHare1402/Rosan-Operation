@@ -130,7 +130,7 @@
   try { history.replaceState(null, "", "#" + tab); } catch (e) {}
   const S = { wh: store.get("stk_wh", "all"), st: HP.get("st") || "all", q: "", page: 0, per: +store.get("per_stk", "50") || 50, detail: null, sort: null };
   let DRAFTS = [], DRAFT_OK = false, rev = null;
-  let WH = [], R = [], COUNTS = [], MOVES = [], POSWH = [], KNOWN = new Map(), loading = true, err = "", loadedAt = null;
+  let WH = [], R = [], COUNTS = [], MOVES = [], POSWH = [], POSSHOP = null, KNOWN = new Map(), loading = true, err = "", loadedAt = null;
   let form = null, formMsg = "", arm = null, kiem = null, retEdit = null, cfgEdit = null, cfgMsg = "";
   let KITS = null, kitQ = "", kitEdit = null, kitMsg = "";
 
@@ -158,6 +158,13 @@
     if (bad && stale) { loading = false; Shell.toast("Chưa tải được số mới: " + bad.error.message, { err: true }); return paint(); }
     if (!bad) stale = false;
     applyAll(res, false);
+  }
+  // Shop trên POS (cho màn Cấu hình kho). null = chưa tải; [] kèm SHOP_ERR = database chưa có hàm.
+  let SHOP_ERR = "";
+  async function loadShops() {
+    const { data, error } = await sb.rpc("stock_pos_shops");
+    SHOP_ERR = error ? (/stock_pos_shops|schema cache|function/i.test(error.message || "") ? "sql" : error.message) : "";
+    POSSHOP = error ? [] : (data || []); if (tab === "kho") paint();
   }
   function fetchRes() {
     return Promise.all([
@@ -1344,6 +1351,8 @@
 
   // ===== Cấu hình kho =====
   function vKho() {
+    if (POSSHOP === null && CAN_CFG) { POSSHOP = []; loadShops(); }
+    const shopName = (id) => ((POSSHOP || []).find((x) => x.id === id) || { name: id }).name;
     const used = (id) => POSWH.filter((p) => p.wh_id === id).reduce((t, p) => t + +p.orders, 0);
     const e = cfgEdit;
     const formHtml = e ? `<form id="cfgForm" class="editor stkform" novalidate><h3 style="margin:0 0 8px">${e.id ? "Sửa kho" : "Thêm kho"}</h3>
@@ -1356,12 +1365,19 @@
     const opt = (sel) => `<option value="">Chưa gán</option>` + WH.filter((w) => w.active).map((w) => `<option value="${esc(w.id)}" ${w.id === sel ? "selected" : ""}>${esc(w.name)}</option>`).join("");
     return `<div class="card c-orange"><div class="cardhead"><div><h2>Danh sách kho</h2><p class="hint keep">Thêm kho mới khi phát sinh. Kho ngừng dùng không bị xoá số cũ, chỉ ẩn khỏi bảng tồn.</p></div>${e ? "" : '<button type="button" class="btn sm" id="cAdd">+ Thêm kho</button>'}</div>
       ${formHtml}
-      <div class="tw" style="margin-top:12px"><table><thead><tr><th class="l">Kho</th><th class="l">Tên kho trên POS</th><th>Đơn 60 ngày</th><th class="l">Kiểm kho gần nhất</th><th class="l">Trạng thái</th><th></th></tr></thead><tbody>
-        ${WH.map((w) => `<tr><td class="l"><b>${esc(w.name)}</b>${w.note ? `<div class="sub2">${esc(w.note)}</div>` : ""}</td><td class="l">${(w.pos_names || []).length ? w.pos_names.map((x) => `<span class="chip">${esc(x)}</span>`).join(" ") : '<span class="pill p-warn">Chưa gán</span>'}</td>
+      <div class="tw" style="margin-top:12px"><table><thead><tr><th class="l">Kho</th><th class="l">Lấy hàng từ POS ${tip("Kho đã chọn shop: mọi đơn và phiếu nhập của shop đó tính vào kho này. Kho chưa chọn shop: gán theo tên kho ghi trên đơn / phiếu POS.")}</th><th>Đơn 60 ngày</th><th class="l">Kiểm kho gần nhất</th><th class="l">Trạng thái</th><th></th></tr></thead><tbody>
+        ${WH.map((w) => `<tr><td class="l"><b>${esc(w.name)}</b>${w.note ? `<div class="sub2">${esc(w.note)}</div>` : ""}</td><td class="l">${(w.pos_shop_ids || []).length ? `<span class="muted">Shop:</span> ${w.pos_shop_ids.map((x) => `<span class="chip">${esc(shopName(x))}</span>`).join(" ")}` : (w.pos_names || []).length ? `<span class="muted">Tên kho:</span> ${w.pos_names.map((x) => `<span class="chip">${esc(x)}</span>`).join(" ")}` : '<span class="pill p-warn">Chưa gán</span>'}</td>
           <td>${N(used(w.id))}</td><td class="l">${asOf(w.id) ? "đầu ngày " + fmtD(asOf(w.id)) : '<span class="muted">chưa có</span>'}</td><td class="l">${w.active ? '<span class="pill p-good">Đang dùng</span>' : '<span class="pill p-mute">Ngừng dùng</span>'}</td>
           <td class="actions"><button type="button" class="lnk" data-editwh="${esc(w.id)}">Sửa</button></td></tr>`).join("")}
       </tbody></table></div></div>
-      <div class="card"><div class="cardhead"><div><h2>Kho trên POS</h2><p class="hint keep">Kho mà đơn trên POS ghi nhận trong 60 ngày qua. Gán mỗi kho POS vào một kho ở đây để đơn trừ đúng tồn.</p></div></div>
+      <div class="card"><div class="cardhead"><div><h2>Shop trên POS</h2><p class="hint keep">Mỗi shop trên POS tương ứng một kho ở đây (giống danh sách cửa hàng trên Pancake). Đơn xuất, đơn hoàn và phiếu nhập của shop nào tính vào kho đó.
+          Đổi xong, vào tab Phiếu kho bấm <b>“Lấy phiếu nhập từ POS”</b> để phiếu nhập cũ được xếp lại đúng kho.</p></div></div>
+        ${SHOP_ERR === "sql" ? `<div class="msg neg" role="status">Database chưa có phần chia kho theo shop: admin chạy file SQL <b>20261223080000_kho_theo_shop.sql</b> trên Supabase, rồi tải lại trang.</div>`
+          : SHOP_ERR ? `<div class="msg neg" role="status">Chưa tải được danh sách shop: ${esc(SHOP_ERR)}</div>`
+          : (POSSHOP || []).length ? `<div class="tw"><table><thead><tr><th class="l">Shop trên POS</th><th>Đơn 60 ngày</th><th class="l">Tính vào kho</th></tr></thead><tbody>
+            ${POSSHOP.map((p) => `<tr><td class="l"><b>${esc(p.name)}</b>${p.active === false ? ' <span class="pill p-mute">ngừng đồng bộ</span>' : ""}</td><td>${N(p.orders)}</td><td class="l"><select data-mapshop="${esc(p.id)}" aria-label="Kho cho shop ${esc(p.name)}">${opt(p.wh_id)}</select></td></tr>`).join("")}
+          </tbody></table></div>` : '<p class="muted" role="status">Đang tải danh sách shop…</p>'}</div>
+      <div class="card"><div class="cardhead"><div><h2>Tên kho trên POS</h2><p class="hint keep">Chỉ dùng cho kho <b>chưa chọn shop</b> ở bảng trên: đơn / phiếu POS ghi tên kho nào thì tính vào kho được gán tên đó.</p></div></div>
         ${POSWH.length ? `<div class="tw"><table><thead><tr><th class="l">Kho trên POS</th><th>Số đơn 60 ngày</th><th class="l">Trừ vào kho</th></tr></thead><tbody>
           ${POSWH.map((p) => `<tr><td class="l"><b>${esc(p.pos_name)}</b></td><td>${N(p.orders)}</td><td class="l"><select data-mappos="${esc(p.pos_name)}" aria-label="Gán ${esc(p.pos_name)} vào kho">${opt(p.wh_id)}</select></td></tr>`).join("")}
         </tbody></table></div>` : Shell.empty("plug", "Chưa thấy kho nào trong đơn POS", "Đồng bộ đơn từ POS rồi tải lại trang.", "")}</div>`;
@@ -1380,6 +1396,17 @@
     if (res.error) return bad("Chưa lưu được: " + esc(res.error.message));
     if (!res.data || !res.data.length) return bad("Tài khoản này không có quyền sửa kho.");
     cfgEdit = null; cfgMsg = ""; Shell.toast("Đã lưu " + name + "."); await loadAll();
+  }
+  // Chọn kho cho một shop POS: bỏ shop khỏi kho cũ, thêm vào kho mới (mỗi shop chỉ thuộc một kho).
+  async function mapShop(shopId, whId) {
+    for (const w of WH) {
+      const ids = w.pos_shop_ids || [], has = ids.includes(shopId);
+      if (w.id === whId && !has) { const r = await sb.from("warehouses").update({ pos_shop_ids: [...ids, shopId] }).eq("id", w.id); if (r.error) return Shell.toast("Chưa lưu được: " + r.error.message, { err: 1 }); }
+      if (w.id !== whId && has) { const r = await sb.from("warehouses").update({ pos_shop_ids: ids.filter((x) => x !== shopId) }).eq("id", w.id); if (r.error) return Shell.toast("Chưa lưu được: " + r.error.message, { err: 1 }); }
+    }
+    const nm = ((POSSHOP || []).find((x) => x.id === shopId) || {}).name || shopId;
+    Shell.toast(whId ? `Đã chọn: shop “${nm}” tính vào ${whName(whId)}. Nhớ bấm “Lấy phiếu nhập từ POS” để xếp lại phiếu nhập cũ.` : `Đã bỏ chọn shop “${nm}”.`);
+    POSSHOP = null; await loadAll();
   }
   async function mapPos(posName, whId) {
     // Bỏ tên này khỏi kho cũ, thêm vào kho mới.
@@ -1560,6 +1587,7 @@
     if (e.target.id === "kWh" || e.target.id === "kDay" || e.target.name === "kEnd" || e.target.name === "kRet" || e.target.name === "kMode") { readKiem(); if (e.target.id === "kWh" || e.target.name === "kMode") { kiem.rows = null; kiem.msg = ""; } return paint(); }
     if (e.target.id === "kFile" && e.target.files[0]) { loadKnown().then(() => parseCount(e.target.files[0])); return; }
     const mp = e.target.closest("[data-mappos]"); if (mp) return mapPos(mp.dataset.mappos, mp.value);
+    const ms = e.target.closest("[data-mapshop]"); if (ms) return mapShop(ms.dataset.mapshop, ms.value);
   });
   document.addEventListener("submit", (e) => { e.preventDefault(); if (e.target.id === "mForm") saveForm(); if (e.target.id === "cfgForm") saveCfg(); if (e.target.id === "kitForm") saveKit(); if (e.target.id === "mgManForm") mergeManual(); });
   window.addEventListener("hashchange", () => {
