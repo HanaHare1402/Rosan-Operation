@@ -72,7 +72,7 @@
   }
 
   // ---------- trạng thái ----------
-  let CURS = [], DAILY = [], CLOSE = [], dbErr = "", loading = true, loadedAt = null;
+  let CURS = [], DAILY = [], CLOSE = [], FUNDS = [], dbErr = "", loading = true, loadedAt = null;
   const TABS = () => [["bd", "Biểu đồ"], ["th", "Tỷ giá tháng"], ...(CAN_EDIT ? [["lt", "Loại tiền"]] : [])];
   let tab = location.hash.slice(1) || "bd";
   let MON = store.get("fx_month", curMonth);
@@ -83,6 +83,9 @@
   // Loại tiền Vietcombank có niêm yết, được lấy tự động 9:00 sáng mỗi ngày (tỷ giá Bán). Peso không có trên Vietcombank.
   const VCB = ["USD", "CNY", "THB", "EUR", "JPY", "GBP", "AUD", "SGD", "KRW", "HKD", "CAD", "CHF"];
   const AUTO = "Tự động – Vietcombank";
+  // Tỷ giá lấy tự động từ quỹ (SQL 20261223110000_fx_tu_quy.sql): ô tự động có ghi chú bắt đầu "Tự động – quỹ".
+  const FUNDNOTE = "Tự động – quỹ";
+  const srcName = (c) => { const f = FUNDS.find((x) => x.id === c.src_fund); return f ? f.name : ""; };
   const rateOf = (d, c) => { const r = DAILY.find((x) => x.day === d && x.currency === c); return r ? +r.rate : null; };
   const closed = (m, c) => CLOSE.find((x) => x.month === m && x.currency === c);
   const prevRate = (d, c) => { let best = null; for (const x of DAILY) if (x.currency === c && x.day < d && (!best || x.day > best.day)) best = x; return best ? +best.rate : null; };
@@ -98,6 +101,7 @@
         all(() => sb.from("fx_daily").select("*").order("day").order("currency")),
         all(() => sb.from("fx_month_close").select("*").order("month")),
       ]);
+      if (CAN_EDIT) { const fr = await sb.from("cash_funds").select("id,name,currency,active").order("sort").order("name"); FUNDS = fr.error ? [] : (fr.data || []); }
       CURS = c; DAILY = d.map((x) => ({ ...x, day: String(x.day).slice(0, 10) })); CLOSE = k.map((x) => ({ ...x, month: String(x.month).slice(0, 10) }));
       dbErr = ""; loadedAt = new Date();
     } catch (e) { dbErr = isMissing(e) ? "sql" : (e.message || String(e)); }
@@ -257,13 +261,15 @@
       const dflt = ENTRY && ENTRY.slice(0, 7) === m.slice(0, 7) ? ENTRY : rateOf(lastDay(m), cs[0].code) == null || !miss.length ? lastDay(m) : miss[miss.length - 1];
       ENTRY = dflt;
       const allClosed = cs.every((c) => closed(m, c.code));
-      entry = allClosed ? "" : `<div class="card" id="fxEntry"><div class="cardhead"><div><h2>Nhập tỷ giá</h2><p class="hint">Số VNĐ đổi được 1 đơn vị tiền, VD 1 PHP = 403,25 VNĐ. Mỗi ngày nhập một lần; nhập lại cùng ngày là sửa. USD, CNY, THB tự lấy tỷ giá bán Vietcombank lúc 9:00 sáng; kế toán sửa tay thì giữ số của kế toán.</p></div></div>
+      entry = allClosed ? "" : `<div class="card" id="fxEntry"><div class="cardhead"><div><h2>Nhập tỷ giá</h2><p class="hint">Số VNĐ đổi được 1 đơn vị tiền, VD 1 PHP = 403,25 VNĐ. Mỗi ngày nhập một lần; nhập lại cùng ngày là sửa. USD, CNY, THB tự lấy tỷ giá bán Vietcombank lúc 9:00 sáng; PHP có thể lấy tự động từ một quỹ (ô bên dưới). Kế toán sửa tay thì giữ số của kế toán.</p></div></div>
         <div class="fxform">
           <label>Ngày<input type="date" id="fxDay" value="${dflt}" min="${m}" max="${lastDay(m)}"></label>
           ${cs.map((c) => { const v = rateOf(dflt, c.code), pv = prevRate(dflt, c.code), lk = closed(m, c.code);
             return `<label title="${esc(c.name)}">1 ${esc(c.code)} = ? VNĐ<input type="text" inputmode="decimal" id="fxIn${c.code}" data-cur="${c.code}" value="${v == null ? "" : esc(R(v))}" placeholder="${pv == null ? "VD " + ({ PHP: "403,25", USD: "26.350", CNY: "3.690", THB: "826" }[c.code] || "1.000") : "Hôm trước " + esc(R(pv))}" autocomplete="off" ${lk ? 'disabled title="Tháng đã chốt"' : ""}></label>`; }).join("")}
           <div class="fxbtn"><button type="button" class="btn" id="fxSave">Lưu tỷ giá ${fmtD(dflt).slice(0, 5)}</button></div>
         </div>
+        ${cs.filter((c) => !VCB.includes(c.code)).map((c) => `<div class="formrow" style="margin:10px 0 0;align-items:center"><label style="display:inline-flex;gap:8px;align-items:center;flex-wrap:wrap">Tỷ giá ${esc(c.code)} lấy tự động từ quỹ ${tip("Chọn một quỹ (VD J&T - Phi): tỷ giá mỗi ngày = tổng số VNĐ ÷ tổng số " + c.code + " của các khoản Thu của quỹ đó trong ngày (không tính khoản chi, chuyển quỹ), tự cập nhật khi thêm / sửa / xoá giao dịch trên trang Dòng tiền. Ngày quỹ không có giao dịch thì để trống. Không ghi đè ô kế toán đã nhập tay và tháng đã chốt. Muốn lấy lại số tự động cho một ngày đã nhập tay: xoá ô đó rồi chọn lại quỹ.")}
+          <select data-srcfund="${esc(c.code)}" aria-label="Quỹ lấy tỷ giá ${esc(c.code)}"><option value="">Không – nhập tay</option>${FUNDS.filter((f) => f.active !== false || f.id === c.src_fund).map((f) => `<option value="${esc(f.id)}" ${f.id === c.src_fund ? "selected" : ""}>${esc(f.name)}${f.currency ? " · " + esc(f.currency) : ""}</option>`).join("")}</select></label></div>`).join("")}
         ${miss.length ? `<p class="hint keep" style="margin:10px 0 0">Còn <b>${N(miss.length)} ngày</b> chưa nhập đủ: ${miss.slice(-8).map((d) => `<button type="button" class="lnk" data-day="${d}">${fmtD(d).slice(0, 5)}</button>`).join(", ")}${miss.length > 8 ? " …" : ""}</p>` : `<p class="hint keep" style="margin:10px 0 0"><span class="pos">✓</span> Đã nhập đủ tỷ giá đến ${fmtD(lastDay(m))}.</p>`}
         <div class="msg" id="fxMsg" role="alert"></div></div>`;
     }
@@ -281,7 +287,7 @@
       return `<tr${w === 0 || w === 6 ? ' class="fxwk"' : ""}><td class="l">${CAN_EDIT && !cs.every((c) => closed(m, c.code)) ? `<button type="button" class="lnk" data-day="${d}" aria-label="Nhập / sửa tỷ giá ngày ${fmtD(d)}">${fmtD(d)}</button>` : fmtD(d)} <span class="muted">${WD[w]}</span></td>
         ${cs.map((c) => { const v = rateOf(d, c.code), pv = prevRate(d, c.code), ch = v != null && pv != null ? v - pv : null;
           return `<td>${v == null ? '<span class="pill p-warn">Chưa nhập</span>' : `<b>${R(v)}</b>${ch && Math.abs(ch) >= .005 ? `<div class="sub2 ${ch > 0 ? "fxup" : "fxdn"}">${ch > 0 ? "▲" : "▼"} ${R(Math.abs(ch))}</div>` : ""}`}</td>`; }).join("")}
-        <td class="l"><span class="muted">${(() => { const ns = [...new Set(DAILY.filter((x) => x.day === d).map((x) => x.updated_by_name).filter(Boolean))]; return ns.map((n) => n === AUTO ? "Vietcombank (tự động)" : esc(n)).join(", "); })()}</span></td></tr>`; }).join("");
+        <td class="l"><span class="muted">${(() => { const ns = [...new Set(DAILY.filter((x) => x.day === d).map((x) => String(x.note || "").startsWith(FUNDNOTE) ? "Quỹ " + x.note.slice(FUNDNOTE.length).trim() + " (tự động)" : x.updated_by_name === AUTO ? "Vietcombank (tự động)" : x.updated_by_name).filter(Boolean))]; return ns.map((n) => esc(n)).join(", "); })()}</span></td></tr>`; }).join("");
     const foot = `<tfoot><tr><td class="l">Số ngày đã nhập</td>${cs.map((c) => { const r = RT[c.code]; return `<td>${N(r.n)} / ${N(r.nd)}</td>`; }).join("")}<td></td></tr>
       <tr class="fxavg"><td class="l"><b>Tỷ giá áp dụng tháng</b> ${tip(formula)}</td>${cs.map((c) => { const r = RT[c.code]; return `<td><b>${R(r.rate)}</b><div class="sub2">${r.closed ? "Đã chốt" : r.n ? "Tạm tính" : ""}</div></td>`; }).join("")}<td></td></tr></tfoot>`;
     const table = `<div class="card">${head}${days.length ? `<div class="tw"><table class="fxtab"><thead><tr><th class="l">Ngày</th>${cs.map((c) => `<th>${esc(c.code)}</th>`).join("")}<th class="l">Người nhập</th></tr></thead><tbody>${rows}</tbody>${foot}</table></div>`
@@ -322,7 +328,7 @@
       if (v === old) continue;
       const pv = prevRate(day, c.code);
       if (pv && Math.abs(v - pv) / pv > .05) warn.push(`${c.code}: ${R(v)} lệch ${(Math.abs(v - pv) / pv * 100).toFixed(1).replace(".", ",")}% so với ngày trước (${R(pv)})`);
-      rows.push({ day, currency: c.code, rate: v });
+      rows.push({ day, currency: c.code, rate: v, note: "" });   // nhập tay: bỏ dấu "tự động" để quỹ không ghi đè
     }
     if (!rows.length && !dels.length) return bad("Chưa có tỷ giá mới để lưu. Gõ tỷ giá vào ô của từng loại tiền.");
     if (warn.length && !confirm("Tỷ giá thay đổi nhiều, cậu kiểm tra lại giúp tớ:\n" + warn.join("\n") + "\n\nVẫn lưu?")) return;
@@ -399,6 +405,17 @@
     Object.assign(CURS.find((c) => c.code === code), patch); Shell.toast(ok);
   }
 
+  async function setSrcFund(cur, fid, el) {
+    const prev = (CURS.find((c) => c.code === cur) || {}).src_fund || "", f = FUNDS.find((x) => x.id === fid);
+    if (!fid && prev && !confirm(`Bỏ lấy tỷ giá ${cur} tự động? Các ô ${cur} đã lấy tự động của tháng chưa chốt sẽ bị xoá (ô nhập tay giữ nguyên).`)) { el.value = prev; return; }
+    el.disabled = true;
+    const { data, error } = await sb.rpc("fx_fund_set", { p_cur: cur, p_fund: fid || null });
+    el.disabled = false;
+    if (error) { el.value = prev; return Shell.toast(isMissing(error) ? "Database chưa có phần lấy tỷ giá từ quỹ: admin chạy file SQL 20261223110000_fx_tu_quy.sql trên Supabase." : "Chưa đổi được: " + error.message, { err: true }); }
+    Shell.toast(fid ? `Tỷ giá ${cur} lấy tự động từ quỹ ${f ? f.name : fid}: đã cập nhật ${N(+data || 0)} ngày.` : `Đã bỏ lấy tỷ giá ${cur} tự động (xoá ${N(+data || 0)} ô tự động).`);
+    return load();
+  }
+
   // ---------- sự kiện ----------
   document.addEventListener("click", async (e) => {
     const b = e.target.closest("button,[data-tab]"); if (!b) return;
@@ -429,6 +446,7 @@
     if (t.id === "fxMon") { MON = t.value; store.set("fx_month", MON); ENTRY = null; return paint(); }
     if (t.id === "fxDay") { ENTRY = t.value && t.value.slice(0, 7) === MON.slice(0, 7) ? t.value : ENTRY; return paint(); }
     if (t.dataset.cname) { const n = t.value.trim(); if (!n) { t.value = CURS.find((c) => c.code === t.dataset.cname).name; return Shell.toast("Tên không được để trống.", { err: true }); } return updCur(t.dataset.cname, { name: n }, "Đã đổi tên."); }
+    if (t.dataset.srcfund) return setSrcFund(t.dataset.srcfund, t.value, t);
     if (t.dataset.csort) return updCur(t.dataset.csort, { sort: Math.max(0, Math.round(+t.value || 0)) }, "Đã đổi thứ tự.");
     if (t.dataset.cact) return updCur(t.dataset.cact, { active: t.checked }, t.checked ? `Đã bật ${t.dataset.cact}.` : `Đã ẩn ${t.dataset.cact}.`);
   });
