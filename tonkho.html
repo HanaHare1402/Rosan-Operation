@@ -1379,7 +1379,7 @@
           : (POSSHOP || []).length ? `<div class="tw"><table><thead><tr><th class="l">Shop trên POS</th><th>Đơn 60 ngày</th><th class="l">Tính vào kho</th></tr></thead><tbody>
             ${POSSHOP.map((p) => `<tr><td class="l"><b>${esc(p.name)}</b>${p.active === false ? ' <span class="pill p-mute">ngừng đồng bộ</span>' : ""}</td><td>${N(p.orders)}</td><td class="l"><select data-mapshop="${esc(p.id)}" aria-label="Kho cho shop ${esc(p.name)}">${opt(p.wh_id)}</select></td></tr>`).join("")}
           </tbody></table></div>` : '<p class="muted" role="status">Đang tải danh sách shop…</p>'}</div>
-      <div class="card"><div class="cardhead"><div><h2>Tên kho trên POS</h2><p class="hint keep">Chỉ dùng cho kho <b>chưa chọn shop</b> ở bảng trên: đơn / phiếu POS ghi tên kho nào thì tính vào kho được gán tên đó.</p></div></div>
+      <div class="card"><div class="cardhead"><div><h2>Tên kho trên POS</h2><p class="hint keep">Chỉ dùng cho đơn / phiếu của shop <b>chưa gán kho</b> ở bảng trên: ghi tên kho nào thì tính vào kho được gán tên đó. Shop đã gán kho thì luôn tính vào đúng kho của shop, không theo tên.</p></div></div>
         ${POSWH.length ? `<div class="tw"><table><thead><tr><th class="l">Kho trên POS</th><th>Số đơn 60 ngày</th><th class="l">Trừ vào kho</th></tr></thead><tbody>
           ${POSWH.map((p) => `<tr><td class="l"><b>${esc(p.pos_name)}</b></td><td>${N(p.orders)}</td><td class="l"><select data-mappos="${esc(p.pos_name)}" aria-label="Gán ${esc(p.pos_name)} vào kho">${opt(p.wh_id)}</select></td></tr>`).join("")}
         </tbody></table></div>` : Shell.empty("plug", "Chưa thấy kho nào trong đơn POS", "Đồng bộ đơn từ POS rồi tải lại trang.", "")}</div>`;
