@@ -565,6 +565,8 @@
   function vRc(r) {
     const k = BC.L.key + "|" + BC.sel, R2 = RC && RC.key === k ? RC : null;
     const head = `<div class="formrow" style="align-items:center;gap:8px;margin:4px 0 10px"><button type="button" class="btn ghost sm" id="rcRun" ${R2 && (R2.run || R2.fixing) ? "disabled" : ""}>${Shell.icon("compare")} ${R2 && R2.rows ? "Đối chiếu lại" : "Đối chiếu ngày hoàn với POS"}</button>
+      <button type="button" class="btn ghost sm" id="rcXuat" ${XO ? "disabled" : ""}>${XO ? `<span class="spin" aria-hidden="true"></span> Đang lấy đơn… ${esc(XO)}` : "Tải đơn xuất kho (Excel)"}</button>
+      <span class="hint keep" style="margin:0">${tip("Tải đơn xuất kho: mọi đơn web tính vào cột Xuất kho của mã này trong kỳ (ngày gửi, mã đơn, mã vận đơn, trạng thái, số lượng), để dò từng đơn với danh sách đơn trên POS khi số xuất hai bên lệch nhau.")}</span>
       <span class="hint keep" style="margin:0">${tip("Web lấy từng đơn hoàn của mã này trong kỳ, hỏi lại POS thời điểm đơn chuyển sang “Đã hoàn” (theo lịch sử trạng thái trên POS) rồi so với ngày web đang ghi. Đơn lệch có thể sửa theo POS bằng một nút.")} So từng đơn hoàn của ${esc(r.code)} với thời điểm hoàn trên POS</span></div>`;
     if (!R2) return head;
     if (R2.err) return head + `<div class="msg neg" role="status">${esc(R2.err)}</div>`;
@@ -585,6 +587,27 @@
     const tech = `<details class="rznote" style="margin-top:8px"><summary>Chi tiết kỹ thuật (để gửi tớ khi cần)</summary><pre style="white-space:pre-wrap;font-size:11.5px;max-height:260px;overflow:auto">${esc(JSON.stringify([...diff, ...rows.filter((x) => !diff.includes(x))].slice(0, 4).map((x) => ({ id: x.id, web: x.web_returned_at, pos_status: x.pos_status, history_key: x.history_key, hist: x.hist, sample: x.sample, times: x.times })), null, 1))}</pre></details>`;
     return head + sum + nh + be + tb + dl + tech;
   }
+  // Tải danh sách đơn xuất kho của một mã trong kỳ (để dò với POS): lấy đơn từng ngày bằng stock_ledger_orders.
+  let XO = "";
+  const POS_ST = { 2: "Đã gửi hàng", 3: "Đã nhận", 4: "Đang hoàn", 5: "Đã hoàn", 15: "Hoàn 1 phần", 16: "Đã thu tiền" };
+  async function dlXuat() {
+    const r = (BC.rows || []).find((x) => x.wh + "|" + x.pk === BC.sel); if (!r || XO) return;
+    if (typeof XLSX === "undefined") { Shell.toast("Không tải được thư viện Excel. Tải lại trang rồi thử lại.", { err: 1 }); return; }
+    const [from, to] = bcRange(), last = to < today ? to : today, out = [];
+    try {
+      for (let d = from; d <= last; d = addDay(d, 1)) {
+        XO = fmtD(d); paint();
+        const { data, error } = await sb.rpc("stock_ledger_orders", { p_wh: r.wh, p_pk: r.pk, p_day: d, p_kind: "ban" }); if (error) throw error;
+        (data || []).forEach((o) => out.push({ "Ngày gửi (theo web)": fmtD(d), "Mã đơn": String(o.id), "Mã vận đơn": o.tracking || "", "Trạng thái": POS_ST[o.status] || String(o.status ?? ""), "Số lượng": +o.qty || 0 }));
+      }
+    } catch (e) { XO = ""; paint(); Shell.toast("Chưa lấy được danh sách đơn: " + (e.message || e), { err: 1 }); return; }
+    XO = ""; paint();
+    if (!out.length) { Shell.toast("Kỳ này mã không có đơn xuất kho nào."); return; }
+    out.push({ "Ngày gửi (theo web)": "Tổng", "Mã đơn": out.length + " đơn", "Mã vận đơn": "", "Trạng thái": "", "Số lượng": out.reduce((t, x) => t + x["Số lượng"], 0) });
+    const wb = XLSX.utils.book_new(); XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(out), "Don xuat kho");
+    XLSX.writeFile(wb, `don-xuat-kho-${slugF(r.code)}-${from}-den-${last}.xlsx`);
+  }
+  const slugF = (x) => String(x || "ma").normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/[^a-zA-Z0-9]+/g, "-").replace(/^-|-$/g, "").slice(0, 40) || "ma";
   async function runRc(fixIds) {
     const r = (BC.rows || []).find((x) => x.wh + "|" + x.pk === BC.sel); if (!r) return;
     const key = BC.L.key + "|" + BC.sel, [from, to] = bcRange(), last = to < today ? to : today;
@@ -1516,6 +1539,7 @@
     if (e.target.closest("#rfGo")) return runRf();
     if (e.target.closest("#rfOne")) { const v = ($("#rfCode") || {}).value; if (!v) return; RF.open = false; BC.mode = "ct"; BC.sel = v; BC.page = 0; paint(); return runRc(); }
     if (e.target.closest("#rcRun")) return runRc();
+    if (e.target.closest("#rcXuat")) return dlXuat();
     if (e.target.closest("#rcFix")) { const ids = ((RC && RC.rows) || []).filter((x) => x.posDay && x.posDay !== x.day).map((x) => x.id); return runRc(ids); }
     if (e.target.closest("#ledAll")) { BC.sel = ""; BC.page = 0; return paint(); }
     const lp = e.target.closest("[data-ledpg]"); if (lp) { BC.page += +lp.dataset.ledpg; paint(); const t = $("#tLed"); if (t) t.closest(".tw").scrollTop = 0; return; }
