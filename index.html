@@ -210,6 +210,8 @@ async function loadData(silent){
   const keep=r=>(!chs.length||chs.includes(r.ch||'__none'))&&(!mks.length||mks.includes(r.mkt));
   if(cur.error){loadErr=cur.error.message;ROWS=[]}else ROWS=cur.data.map(mapRow).filter(keep);
   PREV=prev.error?[]:(prev.data||[]).map(mapRow).filter(keep);
+  // Tự tải lại sau khi kéo đơn mới từ POS: tải lại cả danh sách đơn (trước đây danh sách tải lại mỗi khi số đếm về, thành tải 2 lần).
+  if(silent)O.key='';
   render();
 }
 let prodSeq=0;
@@ -757,7 +759,8 @@ async function fetchOrders(key){
   const q0=(useDay,cnt)=>{let q=sbc.from('orders').select('pos_order_id,status,status_name,inserted_at,cod,total_price,bill_full_name,bill_phone_number,tracking,marketer_name,seller_name,staff_id,team_id,channel_id,source_name,items,pos_shops(name)',cnt?{count:'exact'}:undefined)
     .or('status.is.null,status.neq.7');
   // Lọc theo ngày tạo tính bằng giờ của thị trường (cột local_day); chưa có cột thì lọc theo giờ như cũ.
-  q=useDay?q.gte('local_day',isoD(from)).lt('local_day',isoD(to)):q.gte('inserted_at',dayISO(from)).lt('inserted_at',dayISO(to));
+  // Kèm khoảng giờ tạo (nới thêm 1 ngày mỗi đầu cho mọi múi giờ): máy chủ nhảy thẳng tới đúng khoảng ngày thay vì lùi từ đơn mới nhất.
+  q=useDay?q.gte('local_day',isoD(from)).lt('local_day',isoD(to)).gte('inserted_at',dayISO(addD(from,-1))).lt('inserted_at',dayISO(addD(to,1))):q.gte('inserted_at',dayISO(from)).lt('inserted_at',dayISO(to));
   if(F.proj)q=q.eq('project_id',F.proj);
   const mks=fList('mkt'),chs=fList('ch'),ids=chs.filter(x=>x!=='__none');
   if(mks.length)q=q.in('market_id',mks);
@@ -800,7 +803,7 @@ function rcLine(o){
   return `<div class="sub2"><span class="pill p-good" title="J&T đã trả đúng tiền COD${when}">✓ J&amp;T đã trả</span></div>`;
 }
 V.donhang=()=>{
-  const pg=pgState('orders'),page0=pg.page,key=JSON.stringify([F,oSt,oQ,pg.page,pg.per,ROWS.length]);
+  const pg=pgState('orders'),page0=pg.page,key=JSON.stringify([F,oSt,oQ,pg.page,pg.per]);
   if(key!==O.key){O.key=key;O.loading=true;clearTimeout(O.timer);O.timer=setTimeout(()=>fetchOrders(key),oQ?300:0)}
   const items=o=>(o.items||[]).map(i=>`${esc(i.name||i.code||'?')}${i.quantity>1?' ×'+i.quantity:''}`).join('<br>')||'<span class="muted">–</span>';
   const phone=p=>!p?'<span class="muted">–</span>':maskPhone?esc(String(p).slice(0,3)+'•••'+String(p).slice(-3)):esc(p);
