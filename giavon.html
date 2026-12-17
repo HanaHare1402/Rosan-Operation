@@ -56,7 +56,15 @@
   const mEnd = (m) => { const [y, mo] = m.split("-").map(Number); return isoD(new Date(y, mo, 0)); };
   const mLabel = (m) => `Tháng ${+m.slice(5, 7)}/${m.slice(0, 4)}`;
   const pct = (v) => (Math.abs(v) * 100).toFixed(1).replace(".", ",") + "%";
-  async function fetchAll(mk) { let out = []; for (let i = 0; ; i += 1000) { const r = await mk().range(i, i + 999); if (r.error) return r; out = out.concat(r.data || []); if (!r.data || r.data.length < 1000) return { data: out }; } }
+  // Đọc đủ mọi trang 1.000 dòng: trang đầu một mình, sau đó 4 trang một lượt song song (trang quá cuối trả về rỗng).
+  async function fetchAll(mk) {
+    let out = [];
+    for (let i = 0; ; ) {
+      const n = i ? 4 : 1, rs = await Promise.all(Array.from({ length: n }, (_, j) => mk().range(i + j * 1000, i + j * 1000 + 999)));
+      for (const r of rs) { if (r.error) return r; out = out.concat(r.data || []); if (!r.data || r.data.length < 1000) return { data: out }; }
+      i += n * 1000;
+    }
+  }
 
   const METHOD = "Ưu tiên số trong file giá vốn kế toán tải lên (nút “Tải file giá vốn”). Tháng chưa có giá trong file thì lấy giá gần nhất về thời gian giữa: giá nhập gần nhất (đơn giá VNĐ của lần nhập gần nhất tính đến ngày cuối tháng) và giá vốn đang áp dụng gần nhất (tháng gần nhất trước đó trong file), lấy từ dữ liệu nhập hàng ở Cài đặt → Giá vốn. Chưa có lần nhập nào trước đó thì lấy lần nhập sớm nhất. Combo = tổng giá vốn từng món × số lượng món trong combo. Ô có ▲ / ▼: giá đổi so với tháng liền trước (tăng là xấu, giảm là tốt).";
 
