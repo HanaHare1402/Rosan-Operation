@@ -571,21 +571,20 @@
   window.addEventListener("resize", () => ssPos());
 
   // Thanh tiến trình tải số liệu (sự kiện "tv-net" từ js/auth.js): % ước theo thời gian từng phần thật sự mất ở các lần trước (xem js/auth.js).
-  // Chỉ hiện khi việc tải kéo dài hơn 0,3 giây; xong thì đầy thanh rồi ẩn.
+  // Chỉ là vạch mảnh trên đầu trang (đã bỏ ô chữ "Đang tải số liệu X%" theo yêu cầu). Chỉ hiện khi việc tải kéo dài hơn 0,3 giây; xong thì đầy thanh rồi ẩn.
   (() => {
     let el = null, st = null, showT = 0, hideT = 0, shown = 0;
     function ensure() {
       if (el) return el;
       el = document.createElement("div"); el.className = "netprog"; el.hidden = true;
-      el.innerHTML = '<div class="netbar"><i></i></div><div class="netpill" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-label="Tiến trình tải số liệu"><span class="spin" aria-hidden="true"></span><span class="t"></span></div>';
+      el.innerHTML = '<div class="netbar" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-label="Tiến trình tải số liệu"><i></i></div>';
       document.body.appendChild(el); return el;
     }
     function draw() {
       if (!st || !el) return;
       const done = st.fin, pct = done ? 100 : (shown = Math.min(95, Math.max(shown, Math.floor((st.pct || 0) * 100))));   // không lùi khi có thêm phần mới cần tải
       el.querySelector(".netbar i").style.width = Math.max(4, pct) + "%";
-      const p = el.querySelector(".netpill"); p.setAttribute("aria-valuenow", pct);
-      el.querySelector(".t").textContent = done ? "Đã tải xong số liệu" : `Đang tải số liệu ${pct}%` + (st.slow === 1 ? " · máy chủ đang xử lý, lâu hơn mọi lần" : st.slow === 2 ? " · máy chủ đang xử lý" : "");
+      el.querySelector(".netbar").setAttribute("aria-valuenow", pct);
       el.classList.toggle("done", !!done);
     }
     window.addEventListener("tv-net", (e) => {
