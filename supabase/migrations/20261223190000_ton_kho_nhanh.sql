@@ -10,14 +10,15 @@
 --   * Dùng chung cơ chế đánh dấu với số đơn (order_daily_dirty): đơn thêm / sửa / xoá / đổi trạng thái / đổi kho / đổi ngày gửi,
 --     ngày hoàn → ngày đó tính thẳng từ đơn ngay lập tức, rồi được tổng hợp lại sau mỗi lần đồng bộ POS.
 --   * Đổi múi giờ của thị trường → đánh dấu mọi ngày của thị trường đó để tổng hợp lại.
---   * Đơn chờ gửi: thêm chỉ mục chỉ chứa đơn chưa gửi (Postgres tự giữ đúng khi đơn đổi trạng thái).
---   * Thêm lại thiết lập tắt JIT cho bảng sản phẩm (bị mất ở 20261223170000).
--- Lúc chạy: tạm khoá ghi đơn (đọc vẫn được) trong vài chục giây để tổng hợp toàn bộ - lượt đồng bộ POS trùng lúc sẽ tự chạy lại lần sau.
--- Tự kiểm tra cuối file: so bảng tồn kho cách mới với cách cũ; lệch dù 1 dòng thì huỷ cả file (không thay đổi gì).
+--   * File này nhẹ (vài giây): chỉ đánh dấu mọi ngày là "chưa tổng hợp" (stock_ship_dirty); máy chủ tổng hợp dần sau mỗi lần
+--     đồng bộ POS. CHỪNG NÀO còn ngày chưa tổng hợp, Tồn kho vẫn tính theo cách cũ (đọc thẳng từ đơn) - số luôn đúng.
+--   * Đơn chờ gửi: chỉ mục riêng ở file 20261223191000_chi_muc_cho_gui.sql (chạy riêng, không khoá ghi đơn).
+--   * Thêm lại thiết lập tắt JIT cho bảng sản phẩm.
+-- Kiểm tra sau khi tổng hợp xong: chạy supabase/checks/kiem_tra_tong_hop.sql (chỉ đọc, so cách mới với cách cũ).
 -- Chạy sau 20261223180000_bo_ghi_don_trung.sql. Chạy lại nhiều lần không lỗi.
 
 begin;
-set local statement_timeout = '15min';
+set local statement_timeout = '2min';
 
 -- ---------- 0. Bảng sản phẩm: thêm lại thiết lập của bản cũ ----------
 alter function public.dash_products(timestamptz, timestamptz, text, text, text) set jit = off;
@@ -45,9 +46,17 @@ drop policy if exists stock_ship_daily_no_ktv on public.stock_ship_daily;
 create policy stock_ship_daily_no_ktv on public.stock_ship_daily as restrictive for all to authenticated
   using (not (select public.has_role('ke_toan_vien'))) with check (not (select public.has_role('ke_toan_vien')));
 
--- Đơn chờ gửi (chưa rời kho, không huỷ / xoá): chỉ mục nhỏ, Postgres tự thêm / bớt khi đơn đổi trạng thái.
-create index if not exists orders_pending_ins on public.orders (inserted_at)
-  where coalesce(status, 0) not in (2,3,4,5,15,16,6,7);
+-- (ngày, cửa hàng) chưa tổng hợp lần đầu vào stock_ship_daily.
+create table if not exists public.stock_ship_dirty (
+  day date not null,
+  shop_id text not null,
+  primary key (day, shop_id)
+);
+alter table public.stock_ship_dirty enable row level security;
+revoke all on public.stock_ship_dirty from public, anon, authenticated;
+drop policy if exists stock_ship_dirty_no_ktv on public.stock_ship_dirty;
+create policy stock_ship_dirty_no_ktv on public.stock_ship_dirty as restrictive for all to authenticated
+  using (not (select public.has_role('ke_toan_vien'))) with check (not (select public.has_role('ke_toan_vien')));
 
 -- ---------- 2. Cách tổng hợp (một cửa hàng, ngày tạo đơn [p_d1, p_d2)) - công thức giống hệt Tồn kho cũ ----------
 create or replace function public.stock_ship_agg(p_d1 date, p_d2 date, p_shop text)
@@ -137,7 +146,9 @@ drop trigger if exists markets_tz_mark on public.markets;
 create trigger markets_tz_mark after update on public.markets referencing old table as old_rows new table as new_rows
   for each statement execute function public.markets_tz_mark();
 
--- ---------- 4. Tổng hợp lại: thêm bảng tồn kho vào lượt 1 (giữ nguyên phần còn lại của 20261223170000) ----------
+-- ---------- 4. Tổng hợp lại: số đơn + sản phẩm + page + tồn kho ----------
+-- Lượt 1: các (ngày, cửa hàng) vừa đổi - làm cả bốn bảng. Lượt 2, 3: còn thời gian thì tổng hợp lần đầu các ngày cũ (mới nhất trước).
+-- Khoá dòng đánh dấu khi đang làm: đơn đổi trong lúc đó sẽ đánh dấu lại sau, không bị sót.
 create or replace function public.order_daily_refresh(p_ms int default 3000, p_since date default null)
 returns table (done int, remaining bigint)
 language plpgsql security definer set search_path = public as $$
@@ -161,6 +172,7 @@ begin
     delete from public.stock_ship_daily where day = r.day and shop_id = r.shop_id;
     insert into public.stock_ship_daily select * from public.stock_ship_agg(r.day, r.day + 1, r.shop_id);
     delete from public.product_daily_dirty where day = r.day and shop_id = r.shop_id;
+    delete from public.stock_ship_dirty where day = r.day and shop_id = r.shop_id;
     delete from public.order_daily_dirty where day = r.day and shop_id = r.shop_id and seq = r.seq;
     k := k + 1;
     exit when clock_timestamp() - t0 > lim;
@@ -181,118 +193,40 @@ begin
       exit when clock_timestamp() - t0 > lim;
     end loop;
   end if;
-  return query select k, (select count(*) from public.order_daily_dirty) + (select count(*) from public.product_daily_dirty);
+  if clock_timestamp() - t0 <= lim then
+    for r in
+      select d.day, d.shop_id from public.stock_ship_dirty d
+      where p_since is null or d.day >= p_since
+      order by d.day desc
+      for update skip locked
+    loop
+      delete from public.stock_ship_daily where day = r.day and shop_id = r.shop_id;
+      insert into public.stock_ship_daily select * from public.stock_ship_agg(r.day, r.day + 1, r.shop_id);
+      delete from public.stock_ship_dirty where day = r.day and shop_id = r.shop_id;
+      k := k + 1;
+      exit when clock_timestamp() - t0 > lim;
+    end loop;
+  end if;
+  return query select k, (select count(*) from public.order_daily_dirty) + (select count(*) from public.product_daily_dirty)
+                         + (select count(*) from public.stock_ship_dirty);
 end $$;
 revoke all on function public.order_daily_refresh(int, date) from public, anon;
 grant execute on function public.order_daily_refresh(int, date) to authenticated, service_role;
 
--- ---------- 5. Tổng hợp toàn bộ (tạm khoá ghi đơn để không đơn nào đổi giữa chừng; đọc vẫn được) ----------
-lock table public.orders in share mode;
-delete from public.stock_ship_daily where true;
-insert into public.stock_ship_daily
-select a.* from (select shop_id, min(local_day) d1, max(local_day) + 1 d2 from public.orders where local_day is not null group by shop_id) s
-cross join lateral public.stock_ship_agg(s.d1, s.d2, s.shop_id) a;
-analyze public.stock_ship_daily;
+-- ---------- 5. Đánh dấu mọi ngày có đơn đã gửi là "chưa tổng hợp" (nhẹ) ----------
+-- Chạy lại file: ngày đã tổng hợp giữ nguyên, chỉ thêm ngày còn thiếu.
+insert into public.stock_ship_dirty (day, shop_id)
+select p.day, p.shop_id from (select distinct local_day as day, shop_id from public.orders where local_day is not null) p
+where not exists (select 1 from public.stock_ship_daily x where x.day = p.day and x.shop_id = p.shop_id)
+on conflict (day, shop_id) do nothing;
 
--- ---------- 6. Bảng tồn kho đọc bảng tổng hợp ----------
--- Tách phần tính (stock_report_core) khỏi phần kiểm quyền để tự kiểm tra được; quyền xem giữ nguyên như cũ.
-create or replace function public.stock_report_core()
+-- ---------- 6. Bảng tồn kho ----------
+-- Cách cũ (đọc thẳng từ đơn) - giữ nguyên, dùng khi còn ngày chưa tổng hợp.
+create or replace function public.stock_report_old()
 returns table (wh_id text, product_key text, code text, name text, as_of date, base numeric, nhap numeric, chuyen numeric,
                dieu_chinh numeric, ban numeric, hoan numeric, on_hand numeric, sold_30d numeric, last_sale date, unit_cost numeric,
                cho_gui numeric)
 language sql stable security definer set search_path = public set jit = off set work_mem = '32MB' as $$
-  with w as (
-    select w.id, w.ret_from, (select max(c.as_of) from public.stock_counts c where c.wh_id = w.id) as as_of,
-           array(select lower(btrim(x)) from unnest(w.pos_names) x where btrim(x) <> '') as names
-    from public.warehouses w where w.active
-  ),
-  since as (select least(coalesce(min(as_of), current_date), current_date - 31) - 1 as d from w),
-  c as (
-    select c.wh_id, c.product_key, max(c.code) as code, max(c.name) as name, sum(c.qty) as qty
-    from public.stock_counts c join w on w.id = c.wh_id and c.as_of = w.as_of group by 1, 2
-  ),
-  m as (
-    select m.wh_id, m.product_key, max(m.code) as code, max(m.name) as name,
-           sum(m.qty) filter (where m.kind = 'nhap') as nhap,
-           sum(m.qty) filter (where m.kind in ('chuyen_di', 'chuyen_den')) as chuyen,
-           sum(m.qty) filter (where m.kind = 'dieu_chinh') as dc
-    from public.stock_moves m join w on w.id = m.wh_id and m.day >= w.as_of group by 1, 2
-  ),
-  -- Hàng đã rời kho / hoàn về từ mốc cần xem: đọc bảng tổng hợp sẵn (stock_ship_facts) thay vì đọc lại từng đơn.
-  -- q = số lượng, rq = số lượng hoàn (đã cộng sẵn theo đơn); nhân với số lượng thành phần của combo ở dưới, như cũ.
-  oi as materialized (
-    select w.id as wid, w.as_of, greatest(w.as_of, coalesce(w.ret_from, w.as_of)) as rfrom, f.status, f.code, f.name, f.q, f.rq,
-           f.sd, f.rd
-    from public.stock_ship_facts((select d from since)) f
-    join w on f.wh = any(w.names)
-  ),
-  pp as materialized (select k.c, p.code, p.qty from (select distinct oi.code as c from oi) k cross join lateral public.stock_parts(k.c) p),
-  li as (
-    select oi.wid, oi.as_of, oi.rfrom, lower(btrim(p.code)) as pk, p.code as code,
-           case when lower(btrim(p.code)) = lower(btrim(oi.code)) then oi.name end as name,
-           oi.q * p.qty as q,
-           oi.rq * p.qty as rq,
-           oi.sd, oi.rd
-    from oi join pp p on p.c = oi.code
-  ),
-  s as (
-    select wid as wh_id, pk as product_key, max(code) as code, max(name) as name,
-           sum(q) filter (where sd >= as_of) as ban,
-           sum(rq) filter (where rd >= rfrom) as hoan,
-           sum(q) filter (where sd >= current_date - 30) as sold_30d,
-           max(sd) as last_sale
-    from li group by 1, 2
-  ),
-  -- Chờ gửi: hàng của đơn đã lên nhưng chưa rời kho (mới, đã xác nhận, đóng gói, chờ lấy…), không tính đơn huỷ / xoá.
-  pi as materialized (
-    select w.id as wid, i
-    from public.orders o
-    join w on lower(btrim(o.warehouse)) = any(w.names)
-    cross join lateral jsonb_array_elements(coalesce(o.items, '[]'::jsonb)) i
-    where o.inserted_at >= now() - interval '60 days' and coalesce(o.status, 0) not in (2,3,4,5,15,16,6,7)
-      and coalesce(btrim(i->>'code'), '') <> ''
-  ),
-  ppe as (select k.c, p.code, p.qty from (select distinct pi.i->>'code' as c from pi) k cross join lateral public.stock_parts(k.c) p),
-  pe as (
-    select pi.wid as wh_id, lower(btrim(p.code)) as product_key, max(p.code) as code,
-           max(case when lower(btrim(p.code)) = lower(btrim(i->>'code')) then i->>'name' end) as name,
-           sum(coalesce((i->>'quantity')::numeric, 1) * p.qty) as q
-    from pi join ppe p on p.c = pi.i->>'code'
-    group by 1, 2
-  ),
-  k as (select wh_id, product_key from c union select wh_id, product_key from m union select wh_id, product_key from s
-        union select wh_id, product_key from pe)
-  select k.wh_id, k.product_key, coalesce(c.code, m.code, s.code, pe.code), coalesce(c.name, m.name, s.name, pe.name), w.as_of,
-         coalesce(c.qty, 0), coalesce(m.nhap, 0), coalesce(m.chuyen, 0), coalesce(m.dc, 0), coalesce(s.ban, 0), coalesce(s.hoan, 0),
-         case when w.as_of is not null then coalesce(c.qty, 0) + coalesce(m.nhap, 0) + coalesce(m.chuyen, 0) + coalesce(m.dc, 0) - coalesce(s.ban, 0) + coalesce(s.hoan, 0) end,
-         coalesce(s.sold_30d, 0), s.last_sale,
-         case when (select public.sees_cost()) then public.cost_at(coalesce(c.code, m.code, s.code, pe.code), coalesce(c.name, m.name, s.name, pe.name), current_date) end,
-         coalesce(pe.q, 0)
-  from k join w on w.id = k.wh_id
-  left join c on c.wh_id = k.wh_id and c.product_key = k.product_key
-  left join m on m.wh_id = k.wh_id and m.product_key = k.product_key
-  left join s on s.wh_id = k.wh_id and s.product_key = k.product_key
-  left join pe on pe.wh_id = k.wh_id and pe.product_key = k.product_key
-$$;
-revoke all on function public.stock_report_core() from public, anon, authenticated;
-
-create or replace function public.stock_report()
-returns table (wh_id text, product_key text, code text, name text, as_of date, base numeric, nhap numeric, chuyen numeric,
-               dieu_chinh numeric, ban numeric, hoan numeric, on_hand numeric, sold_30d numeric, last_sale date, unit_cost numeric,
-               cho_gui numeric)
-language sql stable security definer set search_path = public set jit = off as $$
-  select * from public.stock_report_core()
-  where (select public.has_role('admin','lanh_dao','quan_ly','ke_toan','kho','truong_team','marketing','truong_rd'))
-$$;
-revoke all on function public.stock_report() from public, anon;
-grant execute on function public.stock_report() to authenticated;
-
--- ---------- 7. Tự kiểm tra: cách cũ và cách mới phải ra cùng một bảng; lệch thì huỷ cả file ----------
-create or replace function pg_temp.stock_report_v1()
-returns table (wh_id text, product_key text, code text, name text, as_of date, base numeric, nhap numeric, chuyen numeric,
-               dieu_chinh numeric, ban numeric, hoan numeric, on_hand numeric, sold_30d numeric, last_sale date, unit_cost numeric,
-               cho_gui numeric)
-language sql stable set jit = off as $$
   with w as (
     select w.id, w.ret_from, (select max(c.as_of) from public.stock_counts c where c.wh_id = w.id) as as_of,
            array(select lower(btrim(x)) from unnest(w.pos_names) x where btrim(x) <> '') as names
@@ -370,20 +304,111 @@ language sql stable set jit = off as $$
   left join s on s.wh_id = k.wh_id and s.product_key = k.product_key
   left join pe on pe.wh_id = k.wh_id and pe.product_key = k.product_key
 $$;
+revoke all on function public.stock_report_old() from public, anon, authenticated;
 
-do $$
-declare bad bigint; n bigint;
-begin
-  select count(*) into n from public.stock_report_core();
-  select count(*) into bad from (
-    (select * from pg_temp.stock_report_v1() except all select * from public.stock_report_core())
-    union all
-    (select * from public.stock_report_core() except all select * from pg_temp.stock_report_v1())
-  ) x;
-  if bad > 0 then
-    raise exception 'Tự kiểm tra tồn kho: lệch % / % dòng so với cách tính cũ - đã huỷ, không thay đổi gì. Gửi thông báo này cho người hỗ trợ.', bad, n;
-  end if;
-  raise notice 'Tự kiểm tra tồn kho: khớp % dòng.', n;
-end $$;
+-- Cách mới: đọc bảng tổng hợp sẵn (ngày vừa đổi vẫn tính thẳng từ đơn).
+create or replace function public.stock_report_new()
+returns table (wh_id text, product_key text, code text, name text, as_of date, base numeric, nhap numeric, chuyen numeric,
+               dieu_chinh numeric, ban numeric, hoan numeric, on_hand numeric, sold_30d numeric, last_sale date, unit_cost numeric,
+               cho_gui numeric)
+language sql stable security definer set search_path = public set jit = off set work_mem = '32MB' as $$
+  with w as (
+    select w.id, w.ret_from, (select max(c.as_of) from public.stock_counts c where c.wh_id = w.id) as as_of,
+           array(select lower(btrim(x)) from unnest(w.pos_names) x where btrim(x) <> '') as names
+    from public.warehouses w where w.active
+  ),
+  since as (select least(coalesce(min(as_of), current_date), current_date - 31) - 1 as d from w),
+  c as (
+    select c.wh_id, c.product_key, max(c.code) as code, max(c.name) as name, sum(c.qty) as qty
+    from public.stock_counts c join w on w.id = c.wh_id and c.as_of = w.as_of group by 1, 2
+  ),
+  m as (
+    select m.wh_id, m.product_key, max(m.code) as code, max(m.name) as name,
+           sum(m.qty) filter (where m.kind = 'nhap') as nhap,
+           sum(m.qty) filter (where m.kind in ('chuyen_di', 'chuyen_den')) as chuyen,
+           sum(m.qty) filter (where m.kind = 'dieu_chinh') as dc
+    from public.stock_moves m join w on w.id = m.wh_id and m.day >= w.as_of group by 1, 2
+  ),
+  -- Hàng đã rời kho / hoàn về từ mốc cần xem: đọc bảng tổng hợp sẵn (stock_ship_facts) thay vì đọc lại từng đơn.
+  -- q = số lượng, rq = số lượng hoàn (đã cộng sẵn theo đơn); nhân với số lượng thành phần của combo ở dưới, như cũ.
+  oi as materialized (
+    select w.id as wid, w.as_of, greatest(w.as_of, coalesce(w.ret_from, w.as_of)) as rfrom, f.status, f.code, f.name, f.q, f.rq,
+           f.sd, f.rd
+    from public.stock_ship_facts((select d from since)) f
+    join w on f.wh = any(w.names)
+  ),
+  pp as materialized (select k.c, p.code, p.qty from (select distinct oi.code as c from oi) k cross join lateral public.stock_parts(k.c) p),
+  li as (
+    select oi.wid, oi.as_of, oi.rfrom, lower(btrim(p.code)) as pk, p.code as code,
+           case when lower(btrim(p.code)) = lower(btrim(oi.code)) then oi.name end as name,
+           oi.q * p.qty as q,
+           oi.rq * p.qty as rq,
+           oi.sd, oi.rd
+    from oi join pp p on p.c = oi.code
+  ),
+  s as (
+    select wid as wh_id, pk as product_key, max(code) as code, max(name) as name,
+           sum(q) filter (where sd >= as_of) as ban,
+           sum(rq) filter (where rd >= rfrom) as hoan,
+           sum(q) filter (where sd >= current_date - 30) as sold_30d,
+           max(sd) as last_sale
+    from li group by 1, 2
+  ),
+  -- Chờ gửi: hàng của đơn đã lên nhưng chưa rời kho (mới, đã xác nhận, đóng gói, chờ lấy…), không tính đơn huỷ / xoá.
+  pi as materialized (
+    select w.id as wid, i
+    from public.orders o
+    join w on lower(btrim(o.warehouse)) = any(w.names)
+    cross join lateral jsonb_array_elements(coalesce(o.items, '[]'::jsonb)) i
+    where o.inserted_at >= now() - interval '60 days' and coalesce(o.status, 0) not in (2,3,4,5,15,16,6,7)
+      and coalesce(btrim(i->>'code'), '') <> ''
+  ),
+  ppe as (select k.c, p.code, p.qty from (select distinct pi.i->>'code' as c from pi) k cross join lateral public.stock_parts(k.c) p),
+  pe as (
+    select pi.wid as wh_id, lower(btrim(p.code)) as product_key, max(p.code) as code,
+           max(case when lower(btrim(p.code)) = lower(btrim(i->>'code')) then i->>'name' end) as name,
+           sum(coalesce((i->>'quantity')::numeric, 1) * p.qty) as q
+    from pi join ppe p on p.c = pi.i->>'code'
+    group by 1, 2
+  ),
+  k as (select wh_id, product_key from c union select wh_id, product_key from m union select wh_id, product_key from s
+        union select wh_id, product_key from pe)
+  select k.wh_id, k.product_key, coalesce(c.code, m.code, s.code, pe.code), coalesce(c.name, m.name, s.name, pe.name), w.as_of,
+         coalesce(c.qty, 0), coalesce(m.nhap, 0), coalesce(m.chuyen, 0), coalesce(m.dc, 0), coalesce(s.ban, 0), coalesce(s.hoan, 0),
+         case when w.as_of is not null then coalesce(c.qty, 0) + coalesce(m.nhap, 0) + coalesce(m.chuyen, 0) + coalesce(m.dc, 0) - coalesce(s.ban, 0) + coalesce(s.hoan, 0) end,
+         coalesce(s.sold_30d, 0), s.last_sale,
+         case when (select public.sees_cost()) then public.cost_at(coalesce(c.code, m.code, s.code, pe.code), coalesce(c.name, m.name, s.name, pe.name), current_date) end,
+         coalesce(pe.q, 0)
+  from k join w on w.id = k.wh_id
+  left join c on c.wh_id = k.wh_id and c.product_key = k.product_key
+  left join m on m.wh_id = k.wh_id and m.product_key = k.product_key
+  left join s on s.wh_id = k.wh_id and s.product_key = k.product_key
+  left join pe on pe.wh_id = k.wh_id and pe.product_key = k.product_key
+$$;
+revoke all on function public.stock_report_new() from public, anon, authenticated;
+
+-- Còn ngày chưa tổng hợp lần đầu → cách cũ; tổng hợp xong hết → cách mới. Chỉ một trong hai được chạy.
+create or replace function public.stock_report_core()
+returns table (wh_id text, product_key text, code text, name text, as_of date, base numeric, nhap numeric, chuyen numeric,
+               dieu_chinh numeric, ban numeric, hoan numeric, on_hand numeric, sold_30d numeric, last_sale date, unit_cost numeric,
+               cho_gui numeric)
+language sql stable security definer set search_path = public set jit = off as $$
+  select * from public.stock_report_new() where not exists (select 1 from public.stock_ship_dirty)
+  union all
+  select * from public.stock_report_old() where exists (select 1 from public.stock_ship_dirty)
+$$;
+revoke all on function public.stock_report_core() from public, anon, authenticated;
+
+-- Quyền xem giữ nguyên như cũ.
+create or replace function public.stock_report()
+returns table (wh_id text, product_key text, code text, name text, as_of date, base numeric, nhap numeric, chuyen numeric,
+               dieu_chinh numeric, ban numeric, hoan numeric, on_hand numeric, sold_30d numeric, last_sale date, unit_cost numeric,
+               cho_gui numeric)
+language sql stable security definer set search_path = public set jit = off as $$
+  select * from public.stock_report_core()
+  where (select public.has_role('admin','lanh_dao','quan_ly','ke_toan','kho','truong_team','marketing','truong_rd'))
+$$;
+revoke all on function public.stock_report() from public, anon;
+grant execute on function public.stock_report() to authenticated;
 
 commit;

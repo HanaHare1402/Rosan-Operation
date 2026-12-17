@@ -13,14 +13,15 @@
 --   * Ngày chưa kịp tổng hợp lần đầu (product_daily_dirty) cũng tính thẳng từ đơn như trước - không bao giờ hiện số cũ.
 --   * Đơn đổi dòng hàng / ngày tạo / page (trước đây không đánh dấu) nay cũng đánh dấu để tổng hợp lại.
 --
--- File này tổng hợp ngay 70 ngày gần nhất; ngày cũ hơn được tổng hợp dần sau mỗi lần đồng bộ (vài phút / lần).
--- Tự kiểm tra cuối file: so cách tính mới với cách tính cũ trên 70 ngày gần nhất; lệch dù 1 dòng thì huỷ cả file (không thay đổi gì).
+-- File này nhẹ (vài giây): chỉ tạo bảng, hàm và đánh dấu mọi ngày là "chưa tổng hợp". Việc tổng hợp do máy chủ làm dần sau mỗi lần
+-- đồng bộ POS (ngày mới nhất trước); ngày chưa tổng hợp thì báo cáo tính thẳng từ đơn như trước, nên số luôn đúng.
+-- Kiểm tra sau khi tổng hợp xong: chạy supabase/checks/kiem_tra_tong_hop.sql (chỉ đọc, so cách mới với cách cũ).
 -- Chạy sau 20261223160000_doi_soat_cod.sql. Chạy lại nhiều lần không lỗi.
 -- LƯU Ý: đã chạy 20261223190000_ton_kho_nhanh.sql thì KHÔNG chạy lại file này (file sau đã cập nhật tiếp hai hàm tổng hợp);
 -- nếu lỡ chạy lại thì chạy lại luôn 20261223190000_ton_kho_nhanh.sql.
 
 begin;
-set local statement_timeout = '15min';
+set local statement_timeout = '2min';
 
 -- ---------- 1. Bảng tổng hợp ----------
 create table if not exists public.product_daily (
@@ -229,36 +230,6 @@ end $$;
 revoke all on function public.order_daily_refresh(int, date) from public, anon;
 grant execute on function public.order_daily_refresh(int, date) to authenticated, service_role;
 
--- ---------- 5. Giữ lại cách tính cũ (tạm, trong phiên này) để tự kiểm tra ----------
-create or replace function pg_temp.ad_spend_alloc_v1(p_d1 date, p_d2 date)
-returns table (day date, staff_id text, product_key text, product_name text, channel_id text, usd numeric)
-language sql stable as $$
-  with a as (
-    select x.day, x.staff_id, x.product_key, x.product_name, x.channel_id, x.usd
-    from public.ad_spend x where x.day >= p_d1 and x.day < p_d2
-  ),
-  sh as (select a.*, substr(a.product_key, 6) as shop from a where a.product_key like 'shop:%'),
-  o as (
-    select o.local_day as d, lower(btrim(o.page_name)) as shop,
-           lower(coalesce(o.main_name, '(không rõ sản phẩm)')) as pk, max(coalesce(o.main_name, '(không rõ sản phẩm)')) as pname,
-           sum(coalesce(o.cod, o.total_price, 0) + coalesce(o.platform_fee, 0)) as rev,
-           sum(sum(coalesce(o.cod, o.total_price, 0) + coalesce(o.platform_fee, 0)))
-             over (partition by o.local_day, lower(btrim(o.page_name))) as t
-    from public.orders o
-    where o.local_day >= p_d1 and o.local_day < p_d2 and coalesce(o.status, 0) not in (6, 7)
-      and lower(btrim(o.page_name)) in (select distinct sh.shop from sh)
-    group by 1, 2, 3
-  )
-  select a.day, a.staff_id, a.product_key, a.product_name, a.channel_id, a.usd from a where a.product_key not like 'shop:%'
-  union all
-  select sh.day, sh.staff_id, o.pk, o.pname, sh.channel_id, sh.usd * o.rev / o.t
-  from sh join o on o.d = sh.day and o.shop = sh.shop
-  where o.t > 0 and o.rev <> 0
-  union all
-  select sh.day, sh.staff_id, sh.product_key, sh.product_name, sh.channel_id, sh.usd
-  from sh where not exists (select 1 from o where o.d = sh.day and o.shop = sh.shop and o.t > 0)
-$$;
-
 -- ---------- 6. Báo cáo đọc bảng tổng hợp ----------
 -- Chia tiền quảng cáo chạy theo page (shop:...) cho từng sản phẩm theo doanh thu của page trong ngày - công thức giữ nguyên.
 create or replace function public.ad_spend_alloc(p_d1 date, p_d2 date)
@@ -290,7 +261,8 @@ revoke all on function public.ad_spend_alloc(date, date) from public, anon, auth
 -- Bảng sản phẩm: cùng cột, cùng quyền xem, cùng công thức; chỉ đổi nguồn đọc.
 create or replace function public.dash_products(p_from timestamptz, p_to timestamptz, p_project text default null, p_market text default null, p_channel text default null)
 returns table (code text, name text, team_id text, staff_id text, st_group text, orders bigint, qty numeric, revenue_vnd numeric, cogs_vnd numeric, unit_cost_vnd numeric)
-language plpgsql stable security definer set search_path = public set work_mem = '32MB' set plan_cache_mode = force_custom_plan as $$
+language plpgsql stable security definer set search_path = public set work_mem = '32MB' set plan_cache_mode = force_custom_plan
+  set enable_sort = off set jit = off as $$
 #variable_conflict use_column
 begin
   return query
@@ -319,78 +291,11 @@ end $$;
 revoke all on function public.dash_products(timestamptz, timestamptz, text, text, text) from public, anon;
 grant execute on function public.dash_products(timestamptz, timestamptz, text, text, text) to authenticated, service_role;
 
--- ---------- 7. Tổng hợp ngay 70 ngày gần nhất; ngày cũ hơn để chạy dần ----------
-create temp table _pd_pairs on commit drop as
-select distinct local_day as day, shop_id from public.orders where local_day is not null;
-
--- Ngày đã có trong hai bảng mới (chạy lại file): giữ nguyên, chỉ thêm ngày còn thiếu.
+-- ---------- 7. Đánh dấu mọi ngày đã có đơn là "chưa tổng hợp" (nhẹ: chỉ đọc chỉ mục ngày × cửa hàng) ----------
+-- Chạy lại file: ngày đã tổng hợp giữ nguyên, chỉ thêm ngày còn thiếu.
 insert into public.product_daily_dirty (day, shop_id)
-select p.day, p.shop_id from _pd_pairs p
+select p.day, p.shop_id from (select distinct local_day as day, shop_id from public.orders where local_day is not null) p
 where not exists (select 1 from public.product_daily x where x.day = p.day and x.shop_id = p.shop_id)
 on conflict (day, shop_id) do nothing;
-
-create temp table _pd_now on commit drop as
-select d.day, d.shop_id from public.product_daily_dirty d where d.day >= current_date - 70;
-
-delete from public.product_daily x using _pd_now n where x.day = n.day and x.shop_id = n.shop_id;
-delete from public.page_daily x using _pd_now n where x.day = n.day and x.shop_id = n.shop_id;
-insert into public.product_daily
-select a.* from (select shop_id, min(day) d1, max(day) + 1 d2 from _pd_now group by shop_id) s
-cross join lateral public.product_daily_agg(s.d1, s.d2, s.shop_id) a
-where exists (select 1 from _pd_now n where n.day = a.day and n.shop_id = a.shop_id);
-insert into public.page_daily
-select a.* from (select shop_id, min(day) d1, max(day) + 1 d2 from _pd_now group by shop_id) s
-cross join lateral public.page_daily_agg(s.d1, s.d2, s.shop_id) a
-where exists (select 1 from _pd_now n where n.day = a.day and n.shop_id = a.shop_id);
-delete from public.product_daily_dirty d using _pd_now n where d.day = n.day and d.shop_id = n.shop_id;
-
-analyze public.product_daily;
-analyze public.page_daily;
-analyze public.product_daily_dirty;
-
--- ---------- 8. Tự kiểm tra trên 70 ngày gần nhất: lệch dù 1 dòng thì huỷ cả file ----------
-do $$
-declare d1 date := current_date - 70; d2 date := current_date + 1; bad bigint;
-begin
-  -- Bảng sản phẩm: cách cũ (đọc thẳng đơn × dòng hàng) và cách mới, theo mã × team × nhân sự × trạng thái × dự án × kênh × thị trường.
-  select count(*) into bad from (
-    (select l.code, max(l.name) nm, o.team_id, o.staff_id, o.status, o.project_id, o.channel_id, o.market_id,
-            count(*) filter (where l.first_of_code) n, sum(l.qty) q, sum(l.rev) r, sum(l.qty * coalesce(l.ucost, 0)) c, max(l.ucost) u
-     from public.orders o join public.order_lines l on l.shop_id = o.shop_id and l.pos_order_id = o.pos_order_id
-     where o.local_day >= d1 and o.local_day < d2 and coalesce(o.status, 0) <> 7
-     group by 1, 3, 4, 5, 6, 7, 8
-     except
-     select f.code, max(f.name), f.team_id, f.staff_id, f.status, f.project_id, f.channel_id, f.market_id,
-            sum(f.n), sum(f.qty), sum(f.rev), sum(f.cost), max(f.ucost)
-     from public.product_facts(d1, d2) f group by 1, 3, 4, 5, 6, 7, 8)
-    union all
-    (select f.code, max(f.name), f.team_id, f.staff_id, f.status, f.project_id, f.channel_id, f.market_id,
-            sum(f.n), sum(f.qty), sum(f.rev), sum(f.cost), max(f.ucost)
-     from public.product_facts(d1, d2) f group by 1, 3, 4, 5, 6, 7, 8
-     except
-     select l.code, max(l.name), o.team_id, o.staff_id, o.status, o.project_id, o.channel_id, o.market_id,
-            count(*) filter (where l.first_of_code), sum(l.qty), sum(l.rev), sum(l.qty * coalesce(l.ucost, 0)), max(l.ucost)
-     from public.orders o join public.order_lines l on l.shop_id = o.shop_id and l.pos_order_id = o.pos_order_id
-     where o.local_day >= d1 and o.local_day < d2 and coalesce(o.status, 0) <> 7
-     group by 1, 3, 4, 5, 6, 7, 8)
-  ) x;
-  if bad > 0 then
-    raise exception 'Tự kiểm tra bảng sản phẩm: lệch % dòng so với cách tính cũ - đã huỷ, không thay đổi gì. Gửi thông báo này cho người hỗ trợ.', bad;
-  end if;
-
-  -- Chia tiền quảng cáo theo page: cách cũ và cách mới (làm tròn 6 chữ số sau dấu phẩy cho phép chia).
-  select count(*) into bad from (
-    (select day, staff_id, product_key, product_name, channel_id, round(sum(usd), 6) from pg_temp.ad_spend_alloc_v1(d1, d2) group by 1, 2, 3, 4, 5
-     except
-     select day, staff_id, product_key, product_name, channel_id, round(sum(usd), 6) from public.ad_spend_alloc(d1, d2) group by 1, 2, 3, 4, 5)
-    union all
-    (select day, staff_id, product_key, product_name, channel_id, round(sum(usd), 6) from public.ad_spend_alloc(d1, d2) group by 1, 2, 3, 4, 5
-     except
-     select day, staff_id, product_key, product_name, channel_id, round(sum(usd), 6) from pg_temp.ad_spend_alloc_v1(d1, d2) group by 1, 2, 3, 4, 5)
-  ) x;
-  if bad > 0 then
-    raise exception 'Tự kiểm tra chia tiền quảng cáo theo page: lệch % dòng so với cách tính cũ - đã huỷ, không thay đổi gì. Gửi thông báo này cho người hỗ trợ.', bad;
-  end if;
-end $$;
 
 commit;
