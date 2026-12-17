@@ -293,9 +293,9 @@
   const flIn = (x) => x.nhap + x.chuyen_den + x.hoan + x.dc_cong, flOut = (x) => x.ban + x.chuyen_di + x.dc_tru;
   async function loadBc() {
     const [from, to] = bcRange(), key = [from, to, BC.wh, loadedAt && +loadedAt].join("|");
-    if (key === BC.key) return; BC.key = key; BC.rows = null; BC.err = ""; BC.notes = []; BC.loading = true; BC.prog = "";
+    if (key === BC.key) return; BC.key = key; BC.rows = null; BC.err = ""; BC.notes = []; BC.warn = []; BC.loading = true; BC.prog = "";
     if (from > to) { BC.loading = false; BC.err = "Ngày bắt đầu phải trước ngày kết thúc."; return paint(); }
-    const whs = activeWH().filter((w) => BC.wh === "all" || w.id === BC.wh), end = addDay(to, 1), out = [], notes = [];
+    const whs = activeWH().filter((w) => BC.wh === "all" || w.id === BC.wh), end = addDay(to, 1), out = [], notes = [], warn = [];
     const cost = new Map(), endM = to.slice(0, 7); R.forEach((r) => { if (cost.has(r.pk)) return; const c = costFor(r, endM); if (c != null) cost.set(r.pk, c); });
     const call = async (wh, a, b) => { const { data, error } = await sb.rpc("stock_flow", { p_wh: wh, p_from: a, p_to: b }); if (error) throw error; return data || []; };
     try {
@@ -306,6 +306,8 @@
         const start = from < base ? base : from;
         if (end === base) notes.push(`${esc(w.name)}: vừa kiểm kho cuối ngày ${fmtD(to)}. Cuối kỳ là số kiểm kho; nhập, xuất trước mốc không còn tính nên để 0. Phát sinh mới hiện từ ${fmtD(base)}.`);
         else if (start !== from) notes.push(`${esc(w.name)}: đầu kỳ lấy từ mốc kiểm kho ${fmtD(base)} (phát sinh trước mốc không còn tính).`);
+        const rf = retFrom(w.id);
+        if (rf && rf > start) warn.push(`<b>${esc(w.name)}: hàng hoàn kho bấm “đã hoàn” trên POS trước ngày ${fmtD(rf)} không cộng vào cột Nhập hoàn</b>, vì lúc kiểm kho ${fmtD(base)} đã khai “còn kiện chưa bấm trên POS, đã đếm chung” tới hết ${fmtD(addDay(rf, -1))}. Nếu khai nhầm: vào Kho hàng → tab Kiểm kho, ở dòng mốc kiểm kho của kho này bấm “Hàng hoàn” rồi chọn “Bỏ mốc, cộng lại toàn bộ hàng hoàn”.`);
         // Gọi theo từng tháng để mỗi lệnh đủ nhẹ.
         const m = new Map(), add = (list, f) => list.forEach((x) => { let a = m.get(x.product_key); if (!a) { a = { pk: x.product_key, code: x.code, name: x.name, per: {}, aft: {} }; FL.forEach((k) => { a.per[k] = 0; a.aft[k] = 0; }); m.set(x.product_key, a); } FL.forEach((k) => { a[f][k] += +x[k] || 0; }); if (!a.name && x.name) a.name = x.name; });
         let a = start, i = 0; const chunks = [];
@@ -323,7 +325,7 @@
           out.push({ wh: w.id, pk: x.pk, code: (r && r.code) || x.code || x.pk, name: (r && r.name) || x.name || "", open, nin, nout, mua, hoan, xuat, cl, close, cost: c, per: x.per });
         });
       }
-      BC.rows = out.sort((a, b) => a.wh.localeCompare(b.wh) || String(a.code).localeCompare(String(b.code))); BC.notes = notes;
+      BC.rows = out.sort((a, b) => a.wh.localeCompare(b.wh) || String(a.code).localeCompare(String(b.code))); BC.notes = notes; BC.warn = warn;
     } catch (x) { BC.err = /stock_flow|schema cache|function/i.test(x.message || "") ? "Chưa có hàm tính báo cáo trên database: admin chạy file SQL 20261210020000_stock_flow.sql trên Supabase." : "Chưa tính được báo cáo: " + esc(x.message || String(x)) + ". Thử chọn kỳ ngắn hơn."; }
     BC.loading = false; BC.prog = ""; if (tab === "bc") paint();
   }
@@ -399,7 +401,7 @@
     const foot = `<tr><td class="l" colspan="2"><b>Tổng cộng</b> <span class="muted">${N(rows.length)} dòng</span></td>${grp.map(([k]) => tp(k)).join("")}</tr>`;
     // Lưu ý về số liệu gom vào một dòng, bấm mới mở: không chiếm chỗ của bảng.
     const nNote = BC.notes.length;
-    const noteBox = nNote ? `<details class="rznote"><summary>${N(nNote)} lưu ý về số liệu</summary>${notes}</details>` : "";
+    const noteBox = (BC.warn || []).map((n) => `<div class="msg warn" role="status">${n}</div>`).join("") + (nNote ? `<details class="rznote"><summary>${N(nNote)} lưu ý về số liệu</summary>${notes}</details>` : "");
     const ncBox = noCost || BC.nc ? `<div class="msg neg" role="status" style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-bottom:10px">${Shell.icon("alert", ' style="width:16px;height:16px;flex:none" aria-hidden="true"')}<span><b>Cảnh báo: ${N(noCost)} mã còn tồn nhưng chưa có giá vốn</b> nên giá trị tồn đang thiếu (cột giá trị để “–”): ${ncRows.slice(0, 5).map((r) => esc(r.code)).join(", ")}${noCost > 5 ? "…" : ""}</span><span class="grow"></span><button type="button" class="btn ghost sm" id="bcNc" aria-pressed="${!!BC.nc}">${BC.nc ? "Xem tất cả mã" : "Chỉ xem các mã này"}</button><a class="btn sm" href="giavon${noCost === 1 ? "?q=" + encodeURIComponent(ncRows[0].code) : ""}">Nhập giá vốn</a></div>` : "";
     return `${bar}<div class="card">${head}${ncBox}${noteBox}
       <div class="tw rzbox"><table class="rztab" id="tBc" style="min-width:${tw}px">${colgroup}<thead>${thead}</thead><tbody>${body || `<tr><td class="l muted" colspan="${2 + grp.length * (v ? 2 : 1)}">${bcMissHint()}</td></tr>`}</tbody><tfoot>${foot}</tfoot></table></div>
@@ -515,7 +517,7 @@
     const pager = pages > 1 ? `<div class="formrow" style="margin-top:10px;justify-content:flex-end;align-items:center"><span class="muted">Mã ${N(BC.page * PER + 1)}–${N(Math.min(gs.length, BC.page * PER + PER))} / ${N(gs.length)}</span><button type="button" class="btn ghost sm" data-ledpg="-1" ${BC.page ? "" : "disabled"}>Trang trước</button><button type="button" class="btn ghost sm" data-ledpg="1" ${BC.page < pages - 1 ? "" : "disabled"}>Trang sau</button></div>` : "";
     const empty = !gs.length && bcFiltered() && !BC.sel ? Shell.empty("filter", "Không có mã nào khớp bộ lọc cột", "Thử đổi hoặc bỏ điều kiện lọc.", '<button type="button" class="btn ghost sm" id="bcClear">Xoá lọc cột</button>') : !gs.length ? Shell.empty("inbox", "Không có phát sinh", BC.q ? "Không có mã nào khớp ô tìm có phát sinh trong kỳ. Thử bỏ ô tìm hoặc đổi kỳ." : "Kỳ này không có nhập, xuất nào ở kho đang chọn.", "") : "";
     const nNote = BC.notes.length;
-    return `${bar}${crumbs}<div class="card">${ttl}${nNote ? `<details class="rznote"><summary>${N(nNote)} lưu ý về số liệu</summary>${notes}</details>` : ""}${selR && CAN_POSFIX ? vRc(selR) : ""}
+    return `${bar}${crumbs}<div class="card">${ttl}${(BC.warn || []).map((n) => `<div class="msg warn" role="status">${n}</div>`).join("")}${nNote ? `<details class="rznote"><summary>${N(nNote)} lưu ý về số liệu</summary>${notes}</details>` : ""}${selR && CAN_POSFIX ? vRc(selR) : ""}
       ${empty || `<div class="tw rzbox"><table class="rztab ledtab" id="tLed" style="min-width:${tw}px">${cols}<thead>${thead}</thead><tbody>${body}</tbody><tfoot>${foot}</tfoot></table></div>${pager}`}
       ${nIdle > 0 ? `<p class="hint keep" style="margin-top:10px">${N(nIdle)} mã chỉ có tồn, không có phát sinh trong kỳ nên không hiện trong sổ (xem ở Tổng hợp).</p>` : ""}</div>`;
   }
