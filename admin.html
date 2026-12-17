@@ -532,6 +532,7 @@
   async function refreshUnmappedCount() {
     const { data } = await sb.rpc("admin_unmapped");
     unmapped = data || [];
+    try { localStorage.removeItem("tv_unm"); } catch (e) {}   // bảng điều hành tải lại số mới (không dùng bản lưu 10 phút)
     const n = unmapped.filter((u) => u.kind === "marketer" || u.kind === "utm" || u.kind === "source").length;
     Shell.badge("unmappedCnt", n);
   }
