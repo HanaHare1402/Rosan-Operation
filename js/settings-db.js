@@ -1,5 +1,5 @@
 // Cầu nối giữa màn Cài đặt (viết theo kiểu collection/doc) và 2 bảng Supabase: pos_shops, ffm_units.
-// Đổi tên cột camelCase ↔ snake_case; nghe realtime để nhiều người sửa cùng lúc đều thấy.
+// Đổi tên cột camelCase ↔ snake_case; tải lại khi quay lại tab để thấy thay đổi của người khác.
 (function () {
   const MAP = {
     shops: {
@@ -35,9 +35,12 @@
           onSnapshot(cb, err) {
             (listeners[name] = listeners[name] || []).push({ cb, err });
             load(name);
-            sb.channel("settings-" + m.table)
-              .on("postgres_changes", { event: "*", schema: "public", table: m.table }, () => load(name))
-              .subscribe();
+            // Không nghe realtime nữa: mỗi tab mở nghe thay đổi bắt máy chủ đọc liên tục nhật ký ghi của cả database
+            // (gồm cả việc ghi đơn POS), tốn ~1/4 sức máy chủ. Thay bằng tải lại khi quay lại tab (tối đa 1 lần / phút).
+            let last = Date.now();
+            document.addEventListener("visibilitychange", () => {
+              if (document.visibilityState === "visible" && Date.now() - last > 60000) { last = Date.now(); load(name); }
+            });
           },
           doc(id) {
             return {

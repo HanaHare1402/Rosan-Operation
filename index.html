@@ -35,7 +35,7 @@
 <script src="config.js?v=20261212c"></script>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.109.0/dist/umd/supabase.js"></script>
 <script src="js/auth.js?v=20261223i"></script>
-<script src="js/settings-db.js?v=20261212c"></script>
+<script src="js/settings-db.js?v=20261218a"></script>
 <script src="js/shell.js?v=20261223k"></script>
 <script>
 (async function(){
@@ -2135,7 +2135,10 @@ render();loadData();
 const later=f=>setTimeout(f,1800);
 later(loadStock);
 later(()=>sbc.from('pos_shops').select('id,name,active,last_sync_status,last_sync_error').then(({data})=>{SHOPS=data||[];render()}));
-if(ME.role==='admin'||ME.role==='quan_ly')later(()=>sbc.rpc('admin_unmapped').then(({data})=>{UNMAPPED=data||[];render()}));
+// Mục chưa khai báo (chỉ để nhắc trên menu / cảnh báo): tính khá nặng nên lưu trên máy 10 phút như tồn kho.
+if(ME.role==='admin'||ME.role==='quan_ly')later(()=>{
+  try{const c=JSON.parse(localStorage.getItem('tv_unm')||'null');if(c&&c.u===ME.id&&Date.now()-c.at<6e5){UNMAPPED=c.data;render();return}}catch(e){}
+  sbc.rpc('admin_unmapped').then(({data,error})=>{if(error)return;UNMAPPED=data||[];try{localStorage.setItem('tv_unm',JSON.stringify({u:ME.id,at:Date.now(),data:UNMAPPED}))}catch(e){}render()})});
 
 // Đơn vị FFM dùng chung (bảng ffm_units).
 (async()=>{
