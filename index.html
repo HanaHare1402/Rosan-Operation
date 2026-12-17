@@ -751,7 +751,10 @@ let O={rows:[],count:0,key:'',loading:false,err:'',timer:null},oQ='',oSt='all';
 let HAS_DAY=true; // database đã có cột local_day (chạy SQL 20261028030000_market_day.sql) chưa
 async function fetchOrders(key){
   const {page,per}=pgState('orders'),[from,to]=rangeDates(F.range);
-  const q0=useDay=>{let q=sbc.from('orders').select('pos_order_id,status,status_name,inserted_at,cod,total_price,bill_full_name,bill_phone_number,tracking,marketer_name,seller_name,staff_id,team_id,channel_id,source_name,items,pos_shops(name)',{count:'exact'})
+  // Không đếm lại tổng số đơn trên máy chủ (đếm hàng trăm nghìn đơn dễ quá 8 giây): tổng lấy từ dải trạng thái phía trên.
+  // Chỉ khi tìm theo từ khoá mới đếm (kết quả ít); đếm quá lâu thì bỏ đếm, chỉ cho sang trang kế khi còn đơn.
+  const term=oQ.trim().replace(/[%,()*]/g,' ').trim();
+  const q0=(useDay,cnt)=>{let q=sbc.from('orders').select('pos_order_id,status,status_name,inserted_at,cod,total_price,bill_full_name,bill_phone_number,tracking,marketer_name,seller_name,staff_id,team_id,channel_id,source_name,items,pos_shops(name)',cnt?{count:'exact'}:undefined)
     .or('status.is.null,status.neq.7');
   // Lọc theo ngày tạo tính bằng giờ của thị trường (cột local_day); chưa có cột thì lọc theo giờ như cũ.
   q=useDay?q.gte('local_day',isoD(from)).lt('local_day',isoD(to)):q.gte('inserted_at',dayISO(from)).lt('inserted_at',dayISO(to));
@@ -760,19 +763,22 @@ async function fetchOrders(key){
   if(mks.length)q=q.in('market_id',mks);
   if(chs.includes('__none'))q=q.or((ids.length?`channel_id.in.(${ids.map(x=>'"'+x+'"').join(',')}),`:'')+'channel_id.is.null');else if(ids.length)q=q.in('channel_id',ids);
   if(oSt!=='all')q=q.in('status',GROUPS[oSt]);
-  const term=oQ.trim().replace(/[%,()*]/g,' ').trim();
   if(term)q=q.or(['pos_order_id','bill_phone_number','tracking','bill_full_name','marketer_name'].map(c=>`${c}.ilike.*${term}*`).join(','));
-  return q.order('inserted_at',{ascending:false}).range(page*per,page*per+per-1)};
-  let res=await q0(HAS_DAY);
-  if(res.error&&/local_day/.test(res.error.message)){HAS_DAY=false;res=await q0(false)}
+  return q.order('inserted_at',{ascending:false}).range(page*per,page*per+per-(cnt?1:0))};
+  const slow=e=>e&&/statement timeout|canceling statement/i.test(e.message||'');
+  let cnt=!!term,res=await q0(HAS_DAY,cnt);
+  if(res.error&&/local_day/.test(res.error.message)){HAS_DAY=false;res=await q0(false,cnt)}
+  if(cnt&&slow(res.error)){cnt=false;res=await q0(HAS_DAY,false)}
   const {data,error,count}=res;
   if(key!==O.key)return;
   O.loading=false;
-  if(error){O.err=error.message;O.rows=[];O.count=0}else{O.err='';O.rows=data;O.count=count||0}
+  if(error){O.err=slow(error)?'máy chủ xử lý quá lâu (quá 8 giây). Thử chọn khoảng ngày ngắn hơn, hoặc bấm tải lại sau ít phút.':error.message;O.rows=[];O.count=0;O.more=false}
+  else if(cnt){O.err='';O.rows=data;O.count=count||0;O.more=false}
+  else{O.err='';O.more=data.length>per;O.rows=data.slice(0,per);O.count=term?page*per+O.rows.length+(O.more?per:0):null}
   if(view==='donhang')render();
 }
 V.donhang=()=>{
-  const pg=pgState('orders'),key=JSON.stringify([F,oSt,oQ,pg.page,pg.per,ROWS.length]);
+  const pg=pgState('orders'),page0=pg.page,key=JSON.stringify([F,oSt,oQ,pg.page,pg.per,ROWS.length]);
   if(key!==O.key){O.key=key;O.loading=true;clearTimeout(O.timer);O.timer=setTimeout(()=>fetchOrders(key),oQ?300:0)}
   const items=o=>(o.items||[]).map(i=>`${esc(i.name||i.code||'?')}${i.quantity>1?' ×'+i.quantity:''}`).join('<br>')||'<span class="muted">–</span>';
   const phone=p=>!p?'<span class="muted">–</span>':maskPhone?esc(String(p).slice(0,3)+'•••'+String(p).slice(-3)):esc(p);
@@ -795,7 +801,7 @@ V.donhang=()=>{
     <td><b>${o.cod!=null?N(o.cod):'–'}</b></td>
     <td class="l"><span class="pill ${GPILL[g]}">${esc(POS_ST[o.status]||o.status_name||g)}</span></td></tr>`}).join('')||`<tr><td colspan="7">${O.loading?'<div class="skel" style="height:12px"></div>':Shell.empty('inbox','Không có đơn khớp bộ lọc','Thử bỏ ô tìm, chọn trạng thái khác hoặc khoảng ngày dài hơn.')}</td></tr>`}
   </tbody></table></div>
-  ${pager('orders',O.count)}</div>`;
+  ${pager('orders',O.count==null?Math.max(cnt(oSt),page0*pg.per+O.rows.length+(O.more?1:0)):O.count)}</div>`;
 };
 
 // ---------- KQKD ----------
