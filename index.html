@@ -1240,16 +1240,20 @@ function ensureKP(){
   const main=flt?call({...base,p_market:F.mkt||null,p_channel:F.ch==='all'?null:F.ch}).then(r=>{KP.noFlt=!!(r.error&&/function|schema cache|p_channel/i.test(r.error.message));return KP.noFlt?call(base):r}):(KP.noFlt=false,call(base));
   // Kỳ trước (khi bật so sánh) tải cùng lúc với kỳ này, không chờ kỳ này xong.
   const prevP=F.cmp?(()=>{const [pf,pt]=prevDates(),a={p_from:dayISO(pf),p_to:dayISO(pt)};return call({...base,...a,...(flt?{p_market:F.mkt||null,p_channel:F.ch==='all'?null:F.ch}:{})}).then(r=>Object.assign(r,{pf:a.p_from,pt:a.p_to}))})():null;
+  // Cước vận chuyển thật (file của hãng) chỉ báo cáo KQKD cần: tải riêng, Tổng quan / Team / Nhân sự / Sản phẩm không phải chờ. KQKD chờ đủ mới hiện số (không hiện số ước tính rồi đổi).
+  KP.ship=null;KP.shipLoading=SEE_COST;
+  if(SEE_COST)rpcAll('ship_real_report',{p_from:dayISO(from),p_to:dayISO(to),p_project:F.proj||null,p_market:F.mkt||null,p_channel:F.ch==='all'?null:F.ch},['who','product_key']).catch(e=>({error:e})).then(sh=>{
+    if(key!==KP.key)return;
+    KP.ship=sh.error?null:(sh.data||[]).map(x=>({who:x.who||'~',pk:x.product_key,sOk:+x.ship_ok||0,sRet:+x.ship_ret||0,sProc:+x.ship_proc||0,nFee:+x.n_fee||0,mOk:+x.miss_ok||0,mRet:+x.miss_ret||0,mProc:+x.miss_proc||0}));
+    KP.shipLoading=false;if(view==='kqkd'&&!KP.loading)render();
+  });
   Promise.all([main,getKSet(m),
-    SEE_COST?sbc.from('pl_other').select('*').eq('month',m):Promise.resolve({data:[]}),
-    SEE_COST?rpcAll('ship_real_report',{p_from:dayISO(from),p_to:dayISO(to),p_project:F.proj||null,p_market:F.mkt||null,p_channel:F.ch==='all'?null:F.ch},['who','product_key']).catch(e=>({error:e})):Promise.resolve({error:1})]).then(([r,st,o,sh])=>{
+    SEE_COST?sbc.from('pl_other').select('*').eq('month',m):Promise.resolve({data:[]})]).then(([r,st,o])=>{
     if(key!==KP.key)return;
     KP.loading=false;KP.set=st;KP.month=m;
     // Chi phí ngoài đơn hàng: dòng không ghi kênh = cả công ty (chia theo doanh thu); dòng có kênh = của riêng kênh đó (tính trọn).
     KP.plRows=o.data||[];KP.other={};KP.own={};const chans=F.ch==='all'?null:F.ch.split(',');
     KP.plRows.forEach(x=>{const ch=x.channel||'',v=+x.amount_vnd||0;if(ch&&chans&&!chans.includes(ch))return;KP.other[x.item]=(KP.other[x.item]||0)+v;if(ch)KP.own[x.item]=(KP.own[x.item]||0)+v});
-    // Cước vận chuyển thật (file của hãng) cho báo cáo KQKD; chưa chạy SQL / chưa tải file thì báo cáo dùng mức ước tính.
-    KP.ship=sh.error?null:(sh.data||[]).map(x=>({who:x.who||'~',pk:x.product_key,sOk:+x.ship_ok||0,sRet:+x.ship_ret||0,sProc:+x.ship_proc||0,nFee:+x.n_fee||0,mOk:+x.miss_ok||0,mRet:+x.miss_ret||0,mProc:+x.miss_proc||0}));
     if(r.error){KP.err=r.error.message;KP.rows=[]}else{KP.err='';KP.rows=r.data.map(kRow);KP.old=r.data.length>0&&!('ok_n' in r.data[0])}
     // Kỳ trước (khi bật so sánh): để ô Lợi nhuận gộp ở Tổng quan / Team / Nhân sự có mũi tên so sánh.
     if(prevP)prevP.then(a=>KP.noFlt&&flt?call({...base,p_from:a.pf,p_to:a.pt}):a).then(a=>{if(key!==KP.key||a.error)return;KP.prev=a.data.map(kRow);if(['tongquan','team','nhansu'].includes(view))render()})
@@ -1306,7 +1310,8 @@ function topCard(rows,kp,title){
 V.kqkd=()=>{
   ensureKP();
   if(KP.err)return `<div class="card">${Shell.empty('alert','Không tải được số liệu',esc(KP.err)+'<br>Kiểm tra đã chạy file SQL 20261027000000_pl_detail.sql trên Supabase chưa.')}</div>`;
-  if(KP.loading&&!KP.rows.length)return skeleton();
+  // Chưa chạy SQL / chưa tải file cước thì báo cáo dùng mức ước tính; đang tải cước thật thì chờ.
+  if((KP.loading&&!KP.rows.length)||KP.shipLoading)return skeleton();
   if(!KP.rows.length)return empty();
   const projOf=k=>{const st=byId(CAT.staff,k);if(!st)return '';const t=byId(CAT.teams,st.team_id);return (t&&t.project_id)||st.project_id||''};
   const teamOf=k=>(byId(CAT.staff,k)||{}).team_id||'';
