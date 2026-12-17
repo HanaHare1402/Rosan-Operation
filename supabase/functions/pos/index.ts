@@ -73,6 +73,7 @@ async function syncPurchases(sb: any, deadline: number, since = 0) {
             by_name: pu.user?.name ?? null,
             items: (Array.isArray(pu.items) ? pu.items : []).map((it: any) => ({
               code: it?.variation?.product?.display_id || it?.variation?.display_id || it?.product_name || "",
+              vcode: it?.variation?.display_id != null ? String(it.variation.display_id) : "",   // mã mẫu mã: kho bật "lấy theo mã mẫu mã" dùng mã này
               name: it?.product_name || it?.variation?.product?.name || "",
               qty: Number(it?.quantity) || 0,
             })),
