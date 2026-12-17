@@ -1392,13 +1392,14 @@
       <div class="frow"><label class="grow">Ghi chú<input type="text" id="cNote" value="${esc(e.note || "")}"></label>
         ${e.id ? `<label class="chk"><input type="checkbox" id="cActive" ${e.active !== false ? "checked" : ""}> Đang dùng</label>` : ""}</div>
       <div class="frow"><label class="chk"><input type="checkbox" id="cVar" ${e.code_variant ? "checked" : ""}> Lấy mã hàng theo mã mẫu mã trên POS</label> ${tip("Dùng cho kho mà mã sản phẩm trên POS lộn xộn (VD kho sách). Bật lên thì đơn xuất, đơn hoàn và phiếu nhập của kho này tính theo mã mẫu mã của từng mẫu trên POS thay cho mã sản phẩm. Kiểm kho kho này cũng phải nhập theo mã mẫu mã.")}</div>
+      <div class="frow"><label class="chk"><input type="checkbox" id="cSkip" ${e.skip_pos_nhap ? "checked" : ""}> Không lấy phiếu nhập từ POS</label> ${tip("Dùng cho kho nhận hàng bằng chuyển kho (VD Kho Shopee nhận hàng từ kho Gia dụng, kho Sách). Bật lên thì phiếu nhập trên POS của kho này không tính vào web, các dòng nhập đã lấy từ POS trước đây bị gỡ. Hàng vào kho ghi bằng phiếu Chuyển kho ở tab Phiếu kho, để kho gửi đi cũng bị trừ tồn.")}</div>
       <div class="msg" role="status">${cfgMsg}</div>
       <div class="formrow"><button type="submit" class="btn">Lưu</button><button type="button" class="btn ghost" id="cCancel">Huỷ</button></div></form>` : "";
     const opt = (sel) => `<option value="">Chưa gán</option>` + WH.filter((w) => w.active).map((w) => `<option value="${esc(w.id)}" ${w.id === sel ? "selected" : ""}>${esc(w.name)}</option>`).join("");
     return `<div class="card c-orange"><div class="cardhead"><div><h2>Danh sách kho</h2><p class="hint keep">Thêm kho mới khi phát sinh. Kho ngừng dùng không bị xoá số cũ, chỉ ẩn khỏi bảng tồn.</p></div>${e ? "" : '<button type="button" class="btn sm" id="cAdd">+ Thêm kho</button>'}</div>
       ${formHtml}
       <div class="tw" style="margin-top:12px"><table><thead><tr><th class="l">Mã kho</th><th class="l">Tên kho</th><th class="l">Lấy hàng từ POS ${tip("Kho đã chọn shop: mọi đơn và phiếu nhập của shop đó tính vào kho này. Kho chưa chọn shop: gán theo tên kho ghi trên đơn / phiếu POS.")}</th><th>Đơn 60 ngày</th><th class="l">Kiểm kho gần nhất</th><th></th></tr></thead><tbody>
-        ${WH.map((w) => `<tr><td class="l">${w.code ? `<b class="mono">${esc(w.code)}</b>` : '<span class="muted">chưa có mã</span>'}</td><td class="l"><b>${esc(w.name)}</b>${w.active ? "" : ' <span class="pill p-mute">Ngừng dùng</span>'}${w.note ? `<div class="sub2">${esc(w.note)}</div>` : ""}</td><td class="l">${(w.pos_shop_ids || []).length ? `<span class="muted">Shop:</span> ${w.pos_shop_ids.map((x) => `<span class="chip">${esc(shopName(x))}</span>`).join(" ")}` : (w.pos_names || []).length ? `<span class="muted">Tên kho:</span> ${w.pos_names.map((x) => `<span class="chip">${esc(x)}</span>`).join(" ")}` : '<span class="pill p-warn">Chưa gán</span>'}${w.code_variant ? '<div class="sub2">Mã hàng theo mã mẫu mã</div>' : ""}</td>
+        ${WH.map((w) => `<tr><td class="l">${w.code ? `<b class="mono">${esc(w.code)}</b>` : '<span class="muted">chưa có mã</span>'}</td><td class="l"><b>${esc(w.name)}</b>${w.active ? "" : ' <span class="pill p-mute">Ngừng dùng</span>'}${w.note ? `<div class="sub2">${esc(w.note)}</div>` : ""}</td><td class="l">${(w.pos_shop_ids || []).length ? `<span class="muted">Shop:</span> ${w.pos_shop_ids.map((x) => `<span class="chip">${esc(shopName(x))}</span>`).join(" ")}` : (w.pos_names || []).length ? `<span class="muted">Tên kho:</span> ${w.pos_names.map((x) => `<span class="chip">${esc(x)}</span>`).join(" ")}` : '<span class="pill p-warn">Chưa gán</span>'}${w.code_variant ? '<div class="sub2">Mã hàng theo mã mẫu mã</div>' : ""}${w.skip_pos_nhap ? '<div class="sub2">Không lấy phiếu nhập từ POS (nhận hàng bằng chuyển kho)</div>' : ""}</td>
           <td>${N(used(w.id))}</td><td class="l">${asOf(w.id) ? "đầu ngày " + fmtD(asOf(w.id)) : '<span class="muted">chưa có</span>'}</td>
           <td class="actions"><button type="button" class="lnk" data-editwh="${esc(w.id)}">Sửa</button></td></tr>`).join("")}
       </tbody></table></div></div>
@@ -1427,14 +1428,19 @@
     if (code && WH.length && !("code" in WH[0])) return bad("Database chưa có cột Mã kho: admin chạy file SQL 20261223090000_ma_kho.sql trên Supabase, rồi tải lại trang.");
     const cv = !!($("#cVar") && $("#cVar").checked), hasCv = "code_variant" in (WH[0] || {});
     if (cv && WH.length && !hasCv) return bad("Database chưa có phần mã mẫu mã: admin chạy file SQL 20261223130000_ma_mau_ma.sql trên Supabase, rồi tải lại trang.");
-    const withCode = (o) => { if ("code" in (WH[0] || {}) || code) o.code = code || null; if (hasCv || cv) o.code_variant = cv; return o; };
+    const sk = !!($("#cSkip") && $("#cSkip").checked), hasSk = "skip_pos_nhap" in (WH[0] || {});
+    if (sk && WH.length && !hasSk) return bad("Database chưa có tuỳ chọn này: admin chạy file SQL 20261223150000_kho_khong_nhap_pos.sql trên Supabase, rồi tải lại trang.");
+    const skOn = sk && !(WH.find((w) => w.id === cfgEdit.id) || {}).skip_pos_nhap;
+    if (skOn && cfgEdit.id && arm !== "cfgskip") { arm = "cfgskip"; cfgMsg = '<span class="warn">Bật tuỳ chọn này sẽ <b>gỡ mọi dòng nhập đã lấy từ POS</b> của kho này (phiếu nhập, chuyển kho nhập tay trên web giữ nguyên). Bấm <b>Lưu</b> lần nữa để xác nhận.</span>'; document.querySelector("#cfgForm .msg").innerHTML = cfgMsg; return; }
+    arm = null;
+    const withCode = (o) => { if ("code" in (WH[0] || {}) || code) o.code = code || null; if (hasCv || cv) o.code_variant = cv; if (hasSk || sk) o.skip_pos_nhap = sk; return o; };
     const cvOn = cv && !(WH.find((w) => w.id === cfgEdit.id) || {}).code_variant;
     const clash = pos.find((x) => WH.some((w) => w.id !== cfgEdit.id && (w.pos_names || []).some((y) => y.toLowerCase() === x.toLowerCase())));
     if (clash) return bad(`“${esc(clash)}” đang gán cho kho khác. Bỏ ở kho kia trước, hoặc gán ở bảng Kho trên POS.`);
     let res;
     if (cfgEdit.id) res = await sb.from("warehouses").update(withCode({ name, pos_names: pos, note: note || null, active: $("#cActive").checked })).eq("id", cfgEdit.id).select("id");
     else { const base = slug(code || name); let id = base, i = 2; while (WH.some((w) => w.id === id)) id = base + "_" + i++; res = await sb.from("warehouses").insert(withCode({ id, name, pos_names: pos, note: note || null, sort: WH.length + 1 })).select("id"); }
-    if (res.error) return bad(/warehouses_code_uniq|duplicate/i.test(res.error.message) ? `Mã kho “${esc(code)}” đã có. Chọn mã khác.` : /code_variant/i.test(res.error.message) ? "Database chưa có phần mã mẫu mã: admin chạy file SQL 20261223130000_ma_mau_ma.sql trên Supabase." : /code/i.test(res.error.message) && /column/i.test(res.error.message) ? "Database chưa có cột Mã kho: admin chạy file SQL 20261223090000_ma_kho.sql trên Supabase." : "Chưa lưu được: " + esc(res.error.message));
+    if (res.error) return bad(/warehouses_code_uniq|duplicate/i.test(res.error.message) ? `Mã kho “${esc(code)}” đã có. Chọn mã khác.` : /skip_pos_nhap/i.test(res.error.message) ? "Database chưa có tuỳ chọn này: admin chạy file SQL 20261223150000_kho_khong_nhap_pos.sql trên Supabase." : /code_variant/i.test(res.error.message) ? "Database chưa có phần mã mẫu mã: admin chạy file SQL 20261223130000_ma_mau_ma.sql trên Supabase." : /code/i.test(res.error.message) && /column/i.test(res.error.message) ? "Database chưa có cột Mã kho: admin chạy file SQL 20261223090000_ma_kho.sql trên Supabase." : "Chưa lưu được: " + esc(res.error.message));
     if (!res.data || !res.data.length) return bad("Tài khoản này không có quyền sửa kho.");
     if (cvOn) {
       // Đơn cũ chưa có mã mẫu mã: điền dần từng đợt (mỗi đợt vài trăm đơn) để không quá thời gian chờ.
@@ -1621,9 +1627,9 @@
       kitEdit = null; Shell.toast(`“${code}” quay về cách tự tách.`); KITS = null; await loadKits(); return loadAll();
     }
     if (e.target.closest("#cAdd")) { cfgEdit = { name: "", pos_names: [], note: "" }; cfgMsg = ""; paint(); $("#cCode").focus(); return; }
-    const ew = e.target.closest("[data-editwh]"); if (ew) { cfgEdit = Object.assign({}, WH.find((x) => x.id === ew.dataset.editwh)); cfgMsg = ""; paint(); $("#cName").focus(); return; }
-    if (e.target.closest("#cCancel")) { cfgEdit = null; return paint(); }
-    if (arm && !e.target.closest("[data-delmove],[data-delcount],[data-deladj],#mgAll,#mgManForm,#revOk,#revWd")) { const n = $("#revNote"); if (n && rev) rev.note = n.value; arm = null; paint(); }
+    const ew = e.target.closest("[data-editwh]"); if (ew) { cfgEdit = Object.assign({}, WH.find((x) => x.id === ew.dataset.editwh)); cfgMsg = ""; arm = null; paint(); $("#cName").focus(); return; }
+    if (e.target.closest("#cCancel")) { cfgEdit = null; arm = null; return paint(); }
+    if (arm && !e.target.closest("[data-delmove],[data-delcount],[data-deladj],#mgAll,#mgManForm,#cfgForm,#revOk,#revWd")) { const n = $("#revNote"); if (n && rev) rev.note = n.value; arm = null; paint(); }
   });
   document.addEventListener("keydown", (e) => { if ((e.key === "Enter" || (e.key === " " && e.target.matches && e.target.matches(".whcard"))) && e.target.matches && e.target.matches("tr[data-pk], tr[data-bcrow], .whcard")) { e.preventDefault(); e.target.click(); } });
   document.addEventListener("input", (e) => {
