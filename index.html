@@ -36,7 +36,7 @@
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.109.0/dist/umd/supabase.js"></script>
 <script src="js/auth.js?v=20261223i"></script>
 <script src="js/settings-db.js?v=20261212c"></script>
-<script src="js/shell.js?v=20261223j"></script>
+<script src="js/shell.js?v=20261223k"></script>
 <script>
 (async function(){
 // ---------- đăng nhập và quyền ----------
@@ -776,6 +776,28 @@ async function fetchOrders(key){
   else if(cnt){O.err='';O.rows=data;O.count=count||0;O.more=false}
   else{O.err='';O.more=data.length>per;O.rows=data.slice(0,per);O.count=term?page*per+O.rows.length+(O.more?per:0):null}
   if(view==='donhang')render();
+  if(!error)loadRc(O.rows,key);
+}
+// Đối soát COD ngay trên danh sách đơn: tra tiền J&T đã trả theo mã vận đơn của các đơn đang hiện (chỉ vai trò được xem đối soát).
+const CAN_COD=(Auth.VIEWS[ME.role]||[]).includes('doisoat');
+const rcKey=t=>String(t||'').trim().toUpperCase();
+async function loadRc(rows,key){
+  O.rc=null;if(!CAN_COD)return;
+  const ts=[...new Set(rows.map(o=>rcKey(o.tracking)).filter(Boolean))];if(!ts.length){O.rc=new Map();return}
+  const {data,error}=await sbc.from('cod_receipts').select('tracking,cod,paid_on').in('tracking',ts);
+  if(key!==O.key)return;
+  if(error)return;   // chưa chạy SQL đối soát: không hiện gì thêm
+  O.rc=new Map((data||[]).map(r=>[r.tracking,r]));if(view==='donhang')render();
+}
+// Dòng đối soát dưới số COD: khớp / lệch / J&T vẫn trả đơn hoàn-huỷ / đã giao chưa nhận tiền.
+function rcLine(o){
+  if(!O.rc||!o.tracking)return '';
+  const r=O.rc.get(rcKey(o.tracking)),dd=s=>{const [y,m,d]=String(s).slice(0,10).split('-');return d+'/'+m+'/'+y};
+  if(!r)return [3,16].includes(o.status)&&+o.cod>0?'<div class="sub2"><span class="pill p-warn" title="Đơn đã giao nhưng chưa có trong file J&T nào đã tải">Chưa nhận tiền</span></div>':'';
+  const d=+r.cod-(+o.cod||0),when=r.paid_on?' · '+dd(r.paid_on):'';
+  if([4,5,6].includes(o.status))return `<div class="sub2"><span class="pill p-warn" title="Đơn hoàn / huỷ mà J&T vẫn trả tiền">J&amp;T vẫn trả ${N(r.cod)}</span></div>`;
+  if(Math.abs(d)>=1)return `<div class="sub2"><span class="pill p-bad" title="J&T trả ${N(r.cod)}${when}">${d<0?'▼ J&amp;T trả thiếu ':'▲ J&amp;T trả thừa '}${N(Math.abs(d))}</span></div>`;
+  return `<div class="sub2"><span class="pill p-good" title="J&T đã trả đúng tiền COD${when}">✓ J&amp;T đã trả</span></div>`;
 }
 V.donhang=()=>{
   const pg=pgState('orders'),page0=pg.page,key=JSON.stringify([F,oSt,oQ,pg.page,pg.per,ROWS.length]);
@@ -789,16 +811,16 @@ V.donhang=()=>{
   const dt=d=>{if(!d)return '–';const x=new Date(d);return `${p2(x.getDate())}/${p2(x.getMonth()+1)}/${x.getFullYear()} <span class="muted">${p2(x.getHours())}:${p2(x.getMinutes())}</span>`};
   return `${tiles}
   <div class="card c-blue"><div class="cardhead"><div><h2>Đơn hàng từ POS ${tipT('Theo bộ lọc dự án, thị trường, kênh, khoảng ngày ở trên. Bấm ô trạng thái phía trên để lọc, gõ ô tìm để tìm theo mã đơn, SĐT, mã vận đơn, khách, marketer.')}</h2></div>
-    <div class="osearch"><input type="search" id="oq" placeholder="Tìm mã đơn, SĐT, vận đơn, khách, marketer" value="${esc(oQ)}" aria-label="Tìm đơn hàng">${O.loading?'<span class="spin" aria-label="Đang tải"></span>':''}</div></div>
+    ${CAN_COD?'<a class="btn ghost sm" href="doisoat">Đối soát COD với J&amp;T</a>':''}<div class="osearch"><input type="search" id="oq" placeholder="Tìm mã đơn, SĐT, vận đơn, khách, marketer" value="${esc(oQ)}" aria-label="Tìm đơn hàng">${O.loading?'<span class="spin" aria-label="Đang tải"></span>':''}</div></div>
   ${O.err?`<div class="msg neg">Không tải được đơn: ${esc(O.err)}</div>`:''}
-  <div class="tw"><table class="otab"><thead><tr><th class="l">Mã đơn</th><th class="l">Khách hàng</th><th class="l">Sản phẩm</th><th class="l">Marketer · team</th><th class="l">Kênh · shop</th><th>COD</th><th class="l">Trạng thái</th></tr></thead><tbody>
+  <div class="tw"><table class="otab"><thead><tr><th class="l">Mã đơn</th><th class="l">Khách hàng</th><th class="l">Sản phẩm</th><th class="l">Marketer · team</th><th class="l">Kênh · shop</th><th>COD${CAN_COD?' '+tipT('Dưới số COD là kết quả đối soát với file J&T đã tải ở trang Đối soát COD: ✓ J&T đã trả, J&T trả thiếu / thừa, Chưa nhận tiền (đơn đã giao chưa có trong file J&T nào), J&T vẫn trả (đơn hoàn / huỷ).'):''}</th><th class="l">Trạng thái</th></tr></thead><tbody>
   ${O.rows.map(o=>{const g=groupOf(o.status);return `<tr>
     <td class="l"><div class="mono strong">${esc(o.pos_order_id)}</div><div class="sub2">${dt(o.inserted_at)}</div>${o.tracking?`<div class="sub2 mono" title="Mã vận đơn">VĐ ${esc(o.tracking)}</div>`:''}</td>
     <td class="l"><div class="strong">${esc(o.bill_full_name||'–')}</div><div class="sub2 mono">${phone(o.bill_phone_number)}</div></td>
     <td class="l oitems">${items(o)}</td>
     <td class="l"><div>${o.staff_id?esc(staffName(o.staff_id)):`<span class="muted">${esc(o.marketer_name||o.seller_name||'–')}</span>`}</div><div class="sub2">${o.team_id?esc(teamName(o.team_id)):'Chưa gán team'}</div></td>
     <td class="l">${chTag(o.channel_id)}<div class="sub2">${esc(o.pos_shops?o.pos_shops.name:'')}</div></td>
-    <td><b>${o.cod!=null?N(o.cod):'–'}</b></td>
+    <td><b>${o.cod!=null?N(o.cod):'–'}</b>${rcLine(o)}</td>
     <td class="l"><span class="pill ${GPILL[g]}">${esc(POS_ST[o.status]||o.status_name||g)}</span></td></tr>`}).join('')||`<tr><td colspan="7">${O.loading?'<div class="skel" style="height:12px"></div>':Shell.empty('inbox','Không có đơn khớp bộ lọc','Thử bỏ ô tìm, chọn trạng thái khác hoặc khoảng ngày dài hơn.')}</td></tr>`}
   </tbody></table></div>
   ${pager('orders',O.count==null?Math.max(cnt(oSt),page0*pg.per+O.rows.length+(O.more?1:0)):O.count)}</div>`;

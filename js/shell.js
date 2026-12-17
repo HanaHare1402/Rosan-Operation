@@ -52,9 +52,9 @@
   // Khoá đặc biệt: "tonkho" (trang Kho hàng), "bc" (Báo cáo nhập xuất tồn, nằm trong trang kho).
   const NAV = [
     ["", [["tongquan", "Tổng quan", "home"]]],
-    ["Vận hành", [["team", "Team", "users"], ["nhansu", "Nhân viên", "user"], ["sanpham", "Sản phẩm", "box"], ["donhang", "Đơn hàng", "receipt"], ["chiphi", "Chi phí ads", "pen"],
+    ["Vận hành", [["team", "Team", "users"], ["nhansu", "Nhân viên", "user"], ["sanpham", "Sản phẩm", "box"], ["donhang", "Đơn hàng", "receipt"], ["doisoat", "Đối soát COD", "check"], ["chiphi", "Chi phí ads", "pen"],
       ["kpi", "KPI", "target"], ["canhbao", "Cảnh báo", "bell", "alertCnt"], ["tonkho", "Kho hàng", "warehouse"]]],
-    ["Báo cáo", [["kqkd", "Kết quả kinh doanh", "chart"], ["bc", "Nhập xuất tồn", "list"], ["dongtien", "Dòng tiền", "coins"], ["doisoat", "Đối soát COD", "check"], ["tygia", "Tỷ giá", "fx"], ["giavon", "Giá vốn", "tag"]]],
+    ["Báo cáo", [["kqkd", "Kết quả kinh doanh", "chart"], ["bc", "Nhập xuất tồn", "list"], ["dongtien", "Dòng tiền", "coins"], ["tygia", "Tỷ giá", "fx"], ["giavon", "Giá vốn", "tag"]]],
     ["Công việc", [["congviec", "Kế hoạch công việc", "task"]]],
   ];
   const BC_ROLES = ["admin", "lanh_dao", "quan_ly", "ke_toan", "ke_toan_vien"], WHCFG_ROLES = ["admin", "quan_ly"];
