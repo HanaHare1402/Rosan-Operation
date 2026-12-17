@@ -1501,11 +1501,13 @@
         const other = Object.entries(r.by_status || {}).filter(([k]) => k !== "1").reduce((t, [, v]) => t + v, 0);
         const parts = [`Đã lấy <b>${N(r.purchases || 0)}</b> phiếu nhập từ POS (${N(r.lines || 0)} dòng hàng).`];
         if (other) parts.push(`${N(other)} phiếu chưa hoàn tất hoặc đã huỷ trên POS nên không tính.`);
+        if (r.removed) parts.push(`Đã gỡ <b>${N(r.removed)}</b> phiếu nhập đã xoá trên POS.`);
+        if (r.prune_error) parts.push(/stock_purchases_prune|schema cache|function/i.test(r.prune_error) ? "Chưa gỡ được phiếu đã xoá trên POS: admin chạy file SQL 20261223120000_go_phieu_nhap_da_xoa.sql trên Supabase rồi bấm lại." : "Chưa gỡ được phiếu đã xoá trên POS: " + esc(r.prune_error));
         if ((r.no_wh || []).length) parts.push(`Chưa lấy được phiếu của kho POS ${r.no_wh.map((x) => "“" + esc(x) + "”").join(", ")} vì chưa gán vào kho nào ${CAN_CFG ? "(gán ở tab Cấu hình kho rồi bấm lấy lại)" : "(báo quản lý gán kho)"}.`);
         if (r.catalog && r.catalog.aliases) parts.push(`Web đang gộp <b>${N(r.catalog.aliases)}</b> mã cũ về mã hiện tại trên POS${r.catalog.counts_left ? ` (${N(r.catalog.counts_left)} mã cũ còn nằm trong lần kiểm kho trước, sẽ hết khi kiểm kho lại)` : ""}.`);
         if (r.partial) parts.push("Chưa lấy hết vì nhiều phiếu, bấm lấy lần nữa.");
         if ((r.errors || []).length) parts.push("Lỗi: " + esc(r.errors.join("; ")));
-        posPull = { busy: false, msg: parts.join(" "), cls: (r.errors || []).length ? "neg" : (r.no_wh || []).length || r.partial ? "warn" : "pos" };
+        posPull = { busy: false, msg: parts.join(" "), cls: (r.errors || []).length ? "neg" : (r.no_wh || []).length || r.partial || r.prune_error ? "warn" : "pos" };
       } catch (err) { posPull = { busy: false, msg: "Chưa lấy được phiếu nhập từ POS: " + esc(err.message), cls: "neg" }; }
       posPull.bc = fromBc;
       if (fromBc && posPull.cls !== "neg") posPull.msg += " Báo cáo đã tính lại theo phiếu nhập mới.";

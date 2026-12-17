@@ -43,16 +43,17 @@ async function posGet(path: string, key: string, params: Record<string, string |
 async function syncPurchases(sb: any, deadline: number, since = 0) {
   const { data: shops, error } = await sb.from("pos_shops").select("*").eq("active", true).not("api_key_secret_id", "is", null);
   if (error) throw error;
-  const out = { purchases: 0, lines: 0, read: 0, by_status: {} as Record<string, number>, no_wh: [] as string[], errors: [] as string[], partial: false };
-  const seen = new Set<string>();
+  const out = { purchases: 0, lines: 0, read: 0, removed: 0, by_status: {} as Record<string, number>, no_wh: [] as string[], errors: [] as string[], partial: false, prune_error: "" };
+  const seen = new Set<string>(), readShops: string[] = [];
   for (const shop of (shops || []) as Shop[]) {
     if (!shop.pos_shop_id) continue;
     try {
       const { data: key } = await sb.rpc("internal_get_pos_key", { p_shop: shop.id });
       if (!key) continue;
+      let full = true;
       for (let page = 1, pages = 1; page <= pages && page <= 200; page++) {
-        if (Date.now() > deadline) { out.partial = true; break; }
-        const body = await posGet(`/shops/${encodeURIComponent(shop.pos_shop_id)}/purchases`, key, { page_number: page, page_size: PAGE_SIZE });
+        if (Date.now() > deadline) { out.partial = true; full = false; break; }
+        const body = await posGet(`/shops/${encodeURIComponent(shop.pos_shop_id)}/purchases`, key, { page_number: page, page_size: PAGE_SIZE, include_removed: 1 });
         const list: any[] = Array.isArray(body.data) ? body.data : [];
         pages = Number(body.total_pages) || pages;
         const rows = [];
@@ -84,8 +85,19 @@ async function syncPurchases(sb: any, deadline: number, since = 0) {
           for (const n of data?.no_wh || []) if (!out.no_wh.includes(n)) out.no_wh.push(n);
         }
         if (!list.length) break;
+        if (page === 200 && pages > 200) { out.partial = true; full = false; }   // quá nhiều trang: chưa đọc hết
       }
+      if (full) readShops.push(shop.id);
     } catch (e) { out.errors.push(`${shop.name}: ${String((e as Error).message || e).slice(0, 200)}`); }
+  }
+  // Lấy lại toàn bộ (bấm tay) và đọc hết mọi shop không lỗi: phiếu nhập POS đã ghi trên web mà POS không còn trả về
+  // (đã xoá hẳn trên POS) thì gỡ khỏi web. Chỉ làm khi đọc được ít nhất một phiếu, để lỗi mạng không xoá nhầm cả sổ.
+  if (!since && !out.partial && !out.errors.length && seen.size > 0 && readShops.length) {
+    // Dòng nhập lấy trước đây chưa ghi shop: chỉ gỡ khi đã đọc hết mọi shop POS (shop tắt / chưa có khoá thì không biết phiếu của nó).
+    const { data: allShops } = await sb.from("pos_shops").select("id").not("pos_shop_id", "is", null);
+    const all = (allShops || []).every((x: any) => readShops.includes(x.id));
+    const { data, error: pe } = await sb.rpc("stock_purchases_prune", { p_ids: [...seen], p_shops: readShops, p_all: all });
+    if (pe) out.prune_error = String(pe.message || pe).slice(0, 200); else out.removed = Number(data) || 0;
   }
   await sb.from("app_settings").upsert({ key: "pos_purchases", value: { at: new Date().toISOString(), ...out }, updated_at: new Date().toISOString() });
   return out;
