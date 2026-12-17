@@ -3,7 +3,10 @@
 -- Vì sao chậm: với mỗi kho, mỗi tháng trong kỳ, stock_flow đọc lại TỪNG ĐƠN đã gửi / hoàn trong tháng đó.
 -- Cách làm: đọc bảng tổng hợp sẵn; (ngày, cửa hàng) có đơn vừa đổi vẫn tính thẳng từ đơn (như Tồn kho), nên số luôn đúng ngay.
 -- Chừng nào bảng tổng hợp còn ngày chưa làm xong, báo cáo vẫn dùng nguyên cách cũ (stock_flow_old).
--- Tự kiểm tra: so cách mới với cách cũ cho mọi kho, tháng trước; lệch dù 1 dòng thì huỷ cả file.
+-- Tự kiểm tra: so cách mới với cách cũ cho mọi kho, tháng trước: từng mã, từng cột số (nhập, chuyển, điều chỉnh, xuất bán, nhập hoàn);
+-- lệch dù 1 số thì huỷ cả file.
+-- Không so: dòng toàn số 0 và chữ mã / tên. Cách cũ đọc rộng thêm 1 ngày hai đầu kỳ nên trả thêm dòng toàn 0 cho mã chỉ bán sát kỳ
+-- (trang đã bỏ qua các dòng này, mã / tên trên trang lấy theo danh mục kho) — không ảnh hưởng số báo cáo.
 -- Kiểm tra kỹ hơn (3 tháng + phần sau kỳ, chỉ đọc): supabase/checks/kiem_tra_nhap_xuat_ton.sql
 -- Chạy sau 20261223190000_ton_kho_nhanh.sql. Chạy lại nhiều lần không lỗi.
 
@@ -138,8 +141,8 @@ begin
   perform set_config('request.jwt.claims', json_build_object('sub', uid, 'role', 'authenticated')::text, true);
   perform set_config('t.uid', uid::text, true);
   for w in select id from public.warehouses where active loop
-    with o as materialized (select e from jsonb_array_elements(public.stock_flow_old(w.id, a, b)) e),
-         n as materialized (select e from jsonb_array_elements(public.stock_flow_new(w.id, a, b)) e)
+    with o as materialized (select e - 'code' - 'name' as e from jsonb_array_elements(public.stock_flow_old(w.id, a, b)) e where exists (select 1 from jsonb_each(e) k where k.key not in ('product_key', 'code', 'name') and (k.value)::numeric <> 0)),
+         n as materialized (select e - 'code' - 'name' as e from jsonb_array_elements(public.stock_flow_new(w.id, a, b)) e where exists (select 1 from jsonb_each(e) k where k.key not in ('product_key', 'code', 'name') and (k.value)::numeric <> 0))
     select (select count(*) from (select e from o except all select e from n) x) + (select count(*) from (select e from n except all select e from o) y),
            (select count(*) from n)
       into bad, tot;
