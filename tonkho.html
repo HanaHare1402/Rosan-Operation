@@ -1353,7 +1353,11 @@
   function vKho() {
     if (POSSHOP === null && CAN_CFG) { POSSHOP = []; loadShops(); }
     const shopName = (id) => ((POSSHOP || []).find((x) => x.id === id) || { name: id }).name;
-    const used = (id) => POSWH.filter((p) => p.wh_id === id).reduce((t, p) => t + +p.orders, 0);
+    // Đơn 60 ngày của kho: kho đã chọn shop thì cộng đơn của các shop đó; kho chưa chọn shop thì cộng theo tên kho trên POS.
+    const used = (id) => { const w = WH.find((x) => x.id === id) || {};
+      return (w.pos_shop_ids || []).length ? (POSSHOP || []).filter((p) => w.pos_shop_ids.includes(p.id)).reduce((t, p) => t + +p.orders, 0)
+        : POSWH.filter((p) => p.wh_id === id).reduce((t, p) => t + +p.orders, 0); };
+    const allShopsMapped = !SHOP_ERR && (POSSHOP || []).length > 0 && POSSHOP.every((p) => p.active === false || p.wh_id);
     const e = cfgEdit;
     const formHtml = e ? `<form id="cfgForm" class="editor stkform" novalidate><h3 style="margin:0 0 8px">${e.id ? "Sửa kho" : "Thêm kho"}</h3>
       <div class="frow"><label>Mã kho<input type="text" id="cCode" value="${esc(e.code || "")}" placeholder="VD: K PHI_ VUONG_SHOPEE" autocomplete="off"></label>
@@ -1382,7 +1386,8 @@
       <div class="card"><div class="cardhead"><div><h2>Tên kho trên POS</h2><p class="hint keep">Chỉ dùng cho đơn / phiếu của shop <b>chưa gán kho</b> ở bảng trên: ghi tên kho nào thì tính vào kho được gán tên đó. Shop đã gán kho thì luôn tính vào đúng kho của shop, không theo tên.</p></div></div>
         ${POSWH.length ? `<div class="tw"><table><thead><tr><th class="l">Kho trên POS</th><th>Số đơn 60 ngày</th><th class="l">Trừ vào kho</th></tr></thead><tbody>
           ${POSWH.map((p) => `<tr><td class="l"><b>${esc(p.pos_name)}</b></td><td>${N(p.orders)}</td><td class="l"><select data-mappos="${esc(p.pos_name)}" aria-label="Gán ${esc(p.pos_name)} vào kho">${opt(p.wh_id)}</select></td></tr>`).join("")}
-        </tbody></table></div>` : Shell.empty("plug", "Chưa thấy kho nào trong đơn POS", "Đồng bộ đơn từ POS rồi tải lại trang.", "")}</div>`;
+        </tbody></table></div>` : allShopsMapped ? Shell.empty("check", "Không cần gán theo tên kho", "Mọi shop trên POS đã được chọn kho ở bảng trên, nên đơn và phiếu nhập đều tính theo shop.", "")
+        : Shell.empty("plug", "Chưa thấy kho nào trong đơn POS", "Đồng bộ đơn từ POS rồi tải lại trang.", "")}</div>`;
   }
   const slug = (s) => s.normalize("NFD").replace(/[̀-ͯ]/g, "").replace(/đ/gi, "d").toLowerCase().replace(/^kho\s+/, "").replace(/[^a-z0-9]+/g, "_").replace(/^_|_$/g, "") || "kho";
   async function saveCfg() {
