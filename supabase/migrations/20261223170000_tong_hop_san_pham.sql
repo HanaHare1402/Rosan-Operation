@@ -16,6 +16,8 @@
 -- File này tổng hợp ngay 70 ngày gần nhất; ngày cũ hơn được tổng hợp dần sau mỗi lần đồng bộ (vài phút / lần).
 -- Tự kiểm tra cuối file: so cách tính mới với cách tính cũ trên 70 ngày gần nhất; lệch dù 1 dòng thì huỷ cả file (không thay đổi gì).
 -- Chạy sau 20261223160000_doi_soat_cod.sql. Chạy lại nhiều lần không lỗi.
+-- LƯU Ý: đã chạy 20261223190000_ton_kho_nhanh.sql thì KHÔNG chạy lại file này (file sau đã cập nhật tiếp hai hàm tổng hợp);
+-- nếu lỡ chạy lại thì chạy lại luôn 20261223190000_ton_kho_nhanh.sql.
 
 begin;
 set local statement_timeout = '15min';
