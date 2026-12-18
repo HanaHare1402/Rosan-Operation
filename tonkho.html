@@ -94,10 +94,12 @@
   //     (lần nhập rơi vào sau tháng file đó thì giá nhập mới hơn);
   //  3) không có cả hai → giá nhập sớm nhất, rồi giá database trả về.
   function costFor(r, m) {
-    const l = CM.get(String(r.pk || "").toLowerCase()) || [];
+    // Kho bật mã mẫu mã: mã mẫu mã chưa có giá riêng thì dùng giá của mã sản phẩm tương ứng (như database).
+    const ak = r.wh && cvWh(r.wh) ? ALIAS.get(String(r.pk || "").toLowerCase()) : null;
+    const l = CM.get(String(r.pk || "").toLowerCase()) || (ak && CM.get(String(ak).toLowerCase())) || [];
     let pf = null; for (const [mm, c] of l) { if (mm === m) return c; if (mm < m) pf = [mm, c]; else break; }
     let pp = null, first = null;
-    if (PUR) { const h = purHist(r.code, r.name), e = mEndOf(m); first = h.length ? h[0].v : null; for (const x of h) { if (x.d <= e) pp = x; else break; } }
+    if (PUR) { let h = purHist(r.code, r.name); if (!h.length && ak) h = purHist(ak, r.name); const e = mEndOf(m); first = h.length ? h[0].v : null; for (const x of h) { if (x.d <= e) pp = x; else break; } }
     if (pf && pp) return pp.d > mEndOf(pf[0]) ? pp.v : pf[1];
     if (pf) return pf[1];
     if (pp) return pp.v;
@@ -105,6 +107,26 @@
   }
   let MERGED = [], mergeMsg = "", mgRun = null; const mgMan = { open: false, from: "", to: "", err: "" }; const mgOff = new Set(), mgKeep = new Map(); // các mã người dùng đã gộp tay
   let ALIAS = new Map(); // mã cũ (viết thường) → mã hiện tại trên POS
+  // Kho bật "Lấy mã hàng theo mã mẫu mã" (VD Kho sách): quy mã như hàm stock_vkey trên database — mã mẫu mã giữ nguyên;
+  // mã sản phẩm (hoặc mã cũ) có đúng 1 mã mẫu mã trên POS → mã mẫu mã đó; mã đã gộp tay theo lựa chọn gộp tay.
+  let PV = null; // { vs: các mã mẫu mã (viết thường), one: mã sản phẩm (viết thường) → mã mẫu mã duy nhất }
+  const cvWh = (id) => !!(WH.find((w) => w.id === id) || {}).code_variant;
+  async function loadPV() {
+    if (PV) return PV;
+    const r = await fetchAll(() => sb.from("pos_products").select("variation_id,code,vcode").not("vcode", "is", null).order("variation_id"));
+    if (r.error) return null;
+    const vs = new Set(), by = new Map();
+    (r.data || []).forEach((x) => { const v = String(x.vcode || "").trim(); if (!v) return; vs.add(v.toLowerCase());
+      const k = String(x.code || "").trim().toLowerCase(); if (!by.has(k)) by.set(k, new Map()); by.get(k).set(v.toLowerCase(), v); });
+    const one = new Map(); by.forEach((m, k) => { if (m.size === 1) one.set(k, [...m.values()].sort()[0]); });
+    PV = { vs, one }; return PV;
+  }
+  function vkey(code) {
+    const c = String(code || "").trim(), man = MERGED.find((x) => x.alias_key === c.toLowerCase()), c1 = man ? man.code : c;
+    if (!PV || PV.vs.has(c1.toLowerCase())) return c1;
+    const pc = ALIAS.get(c1.toLowerCase()) || c1;
+    return PV.one.get(pc.toLowerCase()) || pc;
+  }
   let IMG = {}; // ảnh sản phẩm từ POS: { mã hoặc tên viết thường: đường dẫn }
   let imgPull = { busy: false, msg: "", cls: "" }; // trạng thái nút "Lấy ảnh từ POS"
   let posPull = { busy: false, msg: "", cls: "" }; // trạng thái nút "Lấy phiếu nhập từ POS"
@@ -1190,8 +1212,10 @@
     readKiem();
     if (typeof XLSX === "undefined") { kiem.msg = "Không tải được thư viện đọc Excel. Thử lưu file thành .csv rồi tải lại."; paint(); return; }
     const rd = new FileReader();
-    rd.onload = (e) => {
+    rd.onload = async (e) => {
       try {
+        // Kho bật mã mẫu mã: mã trong file quy về mã mẫu mã như bảng tồn (cần danh mục mẫu mã của POS).
+        const cvKiem = cvWh(kiem.wh) && !!(await loadPV());
         const isCsv = /\.csv$/i.test(file.name);
         const wb = isCsv ? XLSX.read(new TextDecoder("utf-8").decode(e.target.result).replace(/^﻿/, ""), { type: "string" }) : XLSX.read(new Uint8Array(e.target.result), { type: "array" });
         const data = XLSX.utils.sheet_to_json(wb.Sheets[wb.SheetNames[0]], { defval: "" });
@@ -1203,7 +1227,7 @@
         if (!kc || !kq) { kiem.rows = null; kiem.msg = kiem.av ? `File cần có cột <b>Mã sản phẩm</b> và cột <b>Có thể bán</b> (hoặc Số lượng). Cột đang có: ${keys.map(esc).join(", ") || "không có"}.${keys.some((x) => /đếm|thực tế/i.test(x)) ? " Đây là file mẫu kiểm kho theo số đếm: chọn lại “Số đếm thực tế”, hoặc bấm “Tải file mẫu có thể bán”." : " Bấm “Tải file mẫu có thể bán” để có đúng mẫu."}` : `File cần có cột <b>Mã sản phẩm</b> và cột <b>Số đếm thực tế</b> (hoặc Số lượng). Cột đang có: ${keys.map(esc).join(", ") || "không có"}. Dùng “Tải file mẫu” cho đúng mẫu.`; paint(); return; }
         const m = new Map(), skipped = []; let blank = 0, merged = 0, renamed = 0, badQ = [];
         data.forEach((r, i) => {
-          let code = String(r[kc]).trim(); if (ALIAS.has(pk(code))) { code = ALIAS.get(pk(code)); renamed++; } if (!code) { if (String(r[kq]).trim()) skipped.push(i + 2); return; }
+          let code = String(r[kc]).trim(); if (cvKiem && code) { const v = vkey(code); if (v !== code) { code = v; renamed++; } } else if (ALIAS.has(pk(code))) { code = ALIAS.get(pk(code)); renamed++; } if (!code) { if (String(r[kq]).trim()) skipped.push(i + 2); return; }
           const raw = String(r[kq]).trim().replace(/\s/g, "");
           if (raw === "") { blank++; return; }
           const qn = +raw.replace(/\.(?=\d{3}(\D|$))/g, "").replace(",", ".");

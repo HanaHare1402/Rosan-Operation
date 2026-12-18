@@ -81,13 +81,13 @@
   async function load() {
     loading = true; err = ""; paint();
     const [w, r, k, p, a, cm, ppn, aco] = await Promise.all([
-      sb.from("warehouses").select("id,name,active,sort").order("sort"),
+      sb.from("warehouses").select("*").order("sort"),
       sb.rpc("stock_report_all"),
       sb.rpc("stock_kit_list_all"),
       fetchAll(() => sb.from("purchases").select("id,code,name_en,purchase_date,unit_cost_vnd").order("id")),
       sb.from("product_alias").select("pos_key,cost_code"),
       fetchAll(() => sb.from("cost_monthly").select("sku_key,month,sku,name,kind,grp,cost_vnd").order("sku_key").order("month")),
-      fetchAll(() => sb.from("pos_products").select("variation_id,code,name").order("variation_id")),
+      fetchAll(() => sb.from("pos_products").select("variation_id,code,vcode,name").order("variation_id")),
       sb.rpc("admin_cost_overview"),
     ]);
     CM_ERR = cm.error ? (/cost_monthly|relation|schema cache|does not exist/i.test(cm.error.message || "") ? "sql" : cm.error.message) : "";
@@ -103,6 +103,11 @@
     const AL = new Map(alias.map((x) => [low(x.pos_key), x.cost_code]));
     const PN = new Map(); posNames.forEach((x) => { const c = low(x.code), n = low(x.name); if (!c || !n) return; if (!PN.has(c)) PN.set(c, []); if (!PN.get(c).includes(n)) PN.get(c).push(n); });
     const AUTO = new Map(autoRows.filter((x) => x.code && x.cost_code).map((x) => [low(x.code), x.cost_code]));
+    // Kho bật "Lấy mã hàng theo mã mẫu mã" (VD Kho sách): mã mẫu mã chưa có giá riêng thì dùng giá của mã sản phẩm tương ứng.
+    const CV = new Set(whs.filter((x) => x.code_variant).map((x) => x.id)), V2P = new Map();
+    if (CV.size) { const by = new Map(); posNames.forEach((x) => { const v = low(x.vcode), c = String(x.code || "").trim(); if (!v || !c) return; if (!by.has(v)) by.set(v, new Set()); by.get(v).add(c); });
+      by.forEach((cs, v) => { if (cs.size === 1) V2P.set(v, [...cs][0]); }); }
+    const pcOf = (o) => o.kind === "don" && o.whs && o.whs.size && [...o.whs].every((id) => CV.has(id)) ? V2P.get(low(o.code)) : null;
     const byCode = new Map(), byName = new Map();
     const put = (m, key, x) => { if (!key) return; if (!m.has(key)) m.set(key, []); m.get(key).push(x); };
     purch.forEach((x) => { const v = { id: x.id, d: x.purchase_date, v: +x.unit_cost_vnd }; put(byCode, low(x.code), v); put(byName, low(x.name_en), v); if (x.purchase_date && x.purchase_date.slice(0, 7) < minMonth) minMonth = x.purchase_date.slice(0, 7); });
@@ -117,8 +122,8 @@
     const whName2 = (id) => { const n = whName.get(id) || id; return n.charAt(0).toUpperCase() + n.slice(1); };
     // Đơn lẻ: mỗi mã trong kho một dòng; mã nằm ở nhiều kho thì ghi các nhóm cách nhau dấu phẩy.
     const P = new Map();
-    stock.forEach((x) => { const key = low(x.product_key || x.code); let o = P.get(key); if (!o) { o = { key, kind: "don", code: x.code, name: x.name || "", grp: new Set() }; P.set(key, o); } if (!o.name && x.name) o.name = x.name; o.grp.add(whName2(x.wh_id)); });
-    P.forEach((o) => { o.h = hist(o.code, o.name); o.n = o.h.length; });
+    stock.forEach((x) => { const key = low(x.product_key || x.code); let o = P.get(key); if (!o) { o = { key, kind: "don", code: x.code, name: x.name || "", grp: new Set(), whs: new Set() }; P.set(key, o); } o.whs.add(x.wh_id); if (!o.name && x.name) o.name = x.name; o.grp.add(whName2(x.wh_id)); });
+    P.forEach((o) => { o.h = hist(o.code, o.name); const pc = o.h.length ? null : pcOf(o); if (pc) o.h = hist(pc, o.name); o.n = o.h.length; });
     const single = (code) => P.get(low(code));
     // Combo: mã bán trên POS gồm nhiều món (khai báo ở Kho hàng → Combo, hoặc tự tách theo tên "A + B", "A x2").
     const C = [];
@@ -139,8 +144,12 @@
     HAS_FILE = F.size > 0;
     const isCombo = (t) => /combo|bộ|set/i.test(String(t || ""));
     const all = [...P.values(), ...C];
-    all.forEach((o) => { const f = F.get(low(o.code)); if (!f) return; o.file = f; F.delete(low(o.code));
-      if (f.grp) o.grp = new Set([f.grp]); if (f.name && !o.name) o.name = f.name; if (f.kind) o.kind = isCombo(f.kind) ? "combo" : "don"; });
+    const useF = (o, f) => { o.file = f; if (f.grp) o.grp = new Set([f.grp]); if (f.name && !o.name) o.name = f.name; if (f.kind) o.kind = isCombo(f.kind) ? "combo" : "don"; };
+    const usedF = new Set();
+    all.forEach((o) => { const f = usedF.has(low(o.code)) ? null : F.get(low(o.code)); if (!f) return; usedF.add(low(o.code)); useF(o, f); });
+    // Mã mẫu mã (kho bật mã mẫu mã) chưa có dòng riêng trong file: dùng dòng của mã sản phẩm tương ứng.
+    all.forEach((o) => { if (o.file) return; const pc = pcOf(o), f = pc && !usedF.has(low(pc)) ? F.get(low(pc)) : null; if (!f) return; usedF.add(low(pc)); useF(o, f); });
+    usedF.forEach((k) => F.delete(k));
     F.forEach((f, k) => all.push({ key: "f:" + k, kind: isCombo(f.kind) ? "combo" : "don", code: f.sku, name: f.name || "", grp: new Set([f.grp || "Chưa rõ nhóm"]), file: f, h: [] }));
     const ord = (o) => o.kind === "combo" ? 1 : 0;
     ROWS = all.sort((a, b) => ord(a) - ord(b) || cmp(a, b)).map((o) => Object.assign(o, { grpTxt: [...o.grp].join(", ") || "Chưa rõ kho" }));
