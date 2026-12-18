@@ -1,0 +1,76 @@
+<!doctype html>
+<html lang="vi" class="auth-pending">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'unsafe-inline' https://cdnjs.cloudflare.com https://cdn.jsdelivr.net https://challenges.cloudflare.com; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; img-src 'self' data: blob: https://*.supabase.co; connect-src 'self' https://*.supabase.co wss://*.supabase.co; frame-src https://challenges.cloudflare.com">
+<meta name="referrer" content="strict-origin-when-cross-origin">
+<title>Công nợ - Rosan</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Be+Vietnam+Pro:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap">
+<script src="js/i18n.js?v=20261224a"></script>
+<link rel="icon" type="image/png" href="img/favicon.png">
+<link rel="stylesheet" href="css/app.css?v=20261223f">
+</head>
+<body>
+<div class="app">
+  <aside></aside>
+  <main>
+    <div class="stickhead"><header class="page-h"><div><h1 id="title">Công nợ</h1><p class="sub" id="subtitle">Công nợ mua hàng (phải trả nhà cung cấp) và công nợ bán hàng (phải thu)</p></div></header></div>
+    <div class="tabs" id="tabs" role="tablist" aria-label="Phần của trang Công nợ"></div>
+    <div id="view"><div class="card"><div class="skel" style="height:14px"></div><div class="skel" style="height:220px;margin-top:12px"></div></div></div>
+  </main>
+</div>
+<script src="config.js?v=20261212c"></script>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.109.0/dist/umd/supabase.js"></script>
+<script src="js/auth.js?v=20261224a"></script>
+<script src="js/shell.js?v=20261224a"></script>
+<script>
+(async function () {
+  const ME = await Auth.requireAuth();
+  if (!ME.role) { location.replace("login"); return; }
+  document.documentElement.classList.remove("auth-pending");
+  Shell.render(ME, "congno");
+  const $ = (s) => document.querySelector(s);
+  if (!(Auth.VIEWS[ME.role] || []).includes("congno")) {
+    $("#view").innerHTML = `<div class="card">${Shell.empty("lock", "Không có quyền", "Màn Công nợ dành cho kế toán, kế toán viên và ban lãnh đạo.", '<a class="btn ghost sm" href="./">Về bảng điều hành</a>')}</div>`;
+    return;
+  }
+  const store = { get(k, d) { try { const v = localStorage.getItem("tv_" + k); return v == null ? d : v; } catch (e) { return d; } }, set(k, v) { try { localStorage.setItem("tv_" + k, v); } catch (e) {} } };
+
+  // Hai phần của trang. Số liệu sẽ nối sau, khi đã chốt cách lấy số (nhà cung cấp, chứng từ, thanh toán…).
+  const TABS = [
+    ["mua", "Công nợ mua hàng", "Số tiền công ty còn phải trả nhà cung cấp: tiền hàng đã nhập chưa thanh toán, theo từng nhà cung cấp và từng chứng từ.",
+      ["Tổng còn phải trả và số đã quá hạn, so với tháng trước", "Danh sách nhà cung cấp: đầu kỳ, phát sinh mua, đã trả, cuối kỳ", "Bấm vào nhà cung cấp để xem từng phiếu nhập và lần thanh toán"]],
+    ["ban", "Công nợ bán hàng", "Số tiền công ty còn phải thu: tiền hàng đã bán, đã giao nhưng chưa thu về, theo từng khách hàng / đối tác và từng chứng từ.",
+      ["Tổng còn phải thu và số đã quá hạn, so với tháng trước", "Danh sách khách hàng / đối tác: đầu kỳ, phát sinh bán, đã thu, cuối kỳ", "Bấm vào từng dòng để xem chứng từ bán và lần thu tiền"]],
+  ];
+  const hashTab = () => { const h = location.hash.slice(1); return TABS.some((t) => t[0] === h) ? h : null; };
+  let tab = hashTab() || store.get("congno_tab", "mua");
+  if (!TABS.some((t) => t[0] === tab)) tab = "mua";
+
+  function paint() {
+    $("#tabs").innerHTML = TABS.map(([k, l]) => `<button type="button" role="tab" id="tab-${k}" aria-controls="view" data-tab="${k}" class="${tab === k ? "on" : ""}" aria-selected="${tab === k}" tabindex="${tab === k ? 0 : -1}">${l}</button>`).join("");
+    const [, label, what, plan] = TABS.find((t) => t[0] === tab);
+    $("#view").setAttribute("role", "tabpanel"); $("#view").setAttribute("aria-labelledby", "tab-" + tab);
+    $("#view").innerHTML = `<div class="card">
+      ${Shell.empty("book", "Chưa có số liệu " + label.toLowerCase(), what + " Phần này đang chờ cài đặt cách lấy số liệu; khi có số, trang sẽ tự hiện ở đây.", "")}
+      <div style="max-width:560px;margin:4px auto 8px"><p class="hint keep" style="margin-bottom:6px"><b>Dự kiến hiển thị</b></p>
+        <ul class="hint keep" style="margin:0;padding-left:20px;line-height:1.7">${plan.map((x) => `<li>${x}</li>`).join("")}</ul></div>
+    </div>`;
+  }
+  $("#tabs").addEventListener("click", (e) => { const b = e.target.closest("[data-tab]"); if (!b) return; setTab(b.dataset.tab); });
+  // Bàn phím: mũi tên trái / phải chuyển thẻ.
+  $("#tabs").addEventListener("keydown", (e) => {
+    if (e.key !== "ArrowLeft" && e.key !== "ArrowRight") return;
+    const i = TABS.findIndex((t) => t[0] === tab), j = (i + (e.key === "ArrowRight" ? 1 : TABS.length - 1)) % TABS.length;
+    setTab(TABS[j][0]); const b = $("#tab-" + TABS[j][0]); if (b) b.focus(); e.preventDefault();
+  });
+  function setTab(k) { if (k === tab) return; tab = k; store.set("congno_tab", k); history.replaceState(null, "", "#" + k); paint(); }
+  window.addEventListener("hashchange", () => { const h = hashTab(); if (h && h !== tab) { tab = h; store.set("congno_tab", h); paint(); } });
+  paint();
+})();
+</script>
+</body>
+</html>
