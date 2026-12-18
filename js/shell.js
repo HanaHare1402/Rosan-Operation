@@ -19,6 +19,7 @@
     settings: '<circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.6 1.6 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.6 1.6 0 0 0-1.8-.3 1.6 1.6 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.6 1.6 0 0 0-1-1.5 1.6 1.6 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.6 1.6 0 0 0 .3-1.8 1.6 1.6 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.6 1.6 0 0 0 1.5-1 1.6 1.6 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.6 1.6 0 0 0 1.8.3H9a1.6 1.6 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.6 1.6 0 0 0 1 1.5 1.6 1.6 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.6 1.6 0 0 0-.3 1.8V9a1.6 1.6 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.6 1.6 0 0 0-1.5 1z"/>',
     folder: '<path d="M3 6.5A1.5 1.5 0 0 1 4.5 5H9l2 2.5h8.5A1.5 1.5 0 0 1 21 9v9.5a1.5 1.5 0 0 1-1.5 1.5h-15A1.5 1.5 0 0 1 3 18.5z"/>',
     alert: '<circle cx="12" cy="12" r="9"/><path d="M12 7.5v5.5M12 16.5v.01"/>',
+    book: '<path d="M5 4.5A1.5 1.5 0 0 1 6.5 3H19v15H6.5A1.5 1.5 0 0 0 5 19.5z"/><path d="M5 19.5A1.5 1.5 0 0 0 6.5 21H19v-3"/><path d="M9 7.5h6M9 11h4"/>',
     coins: '<ellipse cx="9" cy="7" rx="6" ry="3"/><path d="M3 7v5c0 1.7 2.7 3 6 3s6-1.3 6-3V7"/><path d="M15 10.5c3.3 0 6 1.3 6 3s-2.7 3-6 3c-1.2 0-2.3-.2-3.2-.5"/><path d="M21 13.5v4c0 1.7-2.7 3-6 3s-6-1.3-6-3v-1"/>',
     plug: '<path d="M9 3v5M15 3v5"/><path d="M6 8h12v3a6 6 0 0 1-12 0z"/><path d="M12 17v4"/>',
     shield: '<path d="M12 3 4.5 6v5.5c0 4.6 3.2 8.2 7.5 9.5 4.3-1.3 7.5-4.9 7.5-9.5V6z"/><path d="m9 12 2.2 2.2L15.5 10"/>',
@@ -54,7 +55,7 @@
     ["", [["tongquan", "Tổng quan", "home"]]],
     ["Vận hành", [["team", "Team", "users"], ["nhansu", "Nhân viên", "user"], ["sanpham", "Sản phẩm", "box"], ["donhang", "Đơn hàng", "receipt"], ["doisoat", "Đối soát COD", "check"], ["chiphi", "Chi phí ads", "pen"],
       ["kpi", "KPI", "target"], ["canhbao", "Cảnh báo", "bell", "alertCnt"], ["tonkho", "Kho hàng", "warehouse"]]],
-    ["Báo cáo", [["kqkd", "Kết quả kinh doanh", "chart"], ["bc", "Nhập xuất tồn", "list"], ["dongtien", "Dòng tiền", "coins"], ["tygia", "Tỷ giá", "fx"], ["giavon", "Giá vốn", "tag"]]],
+    ["Báo cáo", [["kqkd", "Kết quả kinh doanh", "chart"], ["bc", "Nhập xuất tồn", "list"], ["dongtien", "Dòng tiền", "coins"], ["congno", "Công nợ", "book"], ["tygia", "Tỷ giá", "fx"], ["giavon", "Giá vốn", "tag"]]],
     ["Công việc", [["congviec", "Kế hoạch công việc", "task"]]],
   ];
   const BC_ROLES = ["admin", "lanh_dao", "quan_ly", "ke_toan", "ke_toan_vien"], WHCFG_ROLES = ["admin", "quan_ly"];
@@ -83,9 +84,9 @@
     const sets = settings(me).flatMap((g) => g.items), on = ' class="on" aria-current="page"';
     const link = (k, label, ic, cnt) => {
       // Kho hàng và Báo cáo nhập xuất tồn nằm ở trang riêng (tonkho.html).
-      // Dòng tiền là trang riêng (dongtien.html).
+      // Dòng tiền, Công nợ là trang riêng (dongtien.html, congno.html).
       // Kế hoạch công việc & KPI nhân sự cũng là trang riêng (congviec.html).
-      if (k === "dongtien" || k === "doisoat" || k === "congviec" || k === "tygia" || k === "giavon") return `<a href="${k}" data-nav="${k}" title="${esc(label)}"${page === k ? on : ""}>${icon(ic)}<span class="lbl">${esc(label)}</span></a>`;
+      if (k === "dongtien" || k === "congno" || k === "doisoat" || k === "congviec" || k === "tygia" || k === "giavon") return `<a href="${k}" data-nav="${k}" title="${esc(label)}"${page === k ? on : ""}>${icon(ic)}<span class="lbl">${esc(label)}</span></a>`;
       if (k === "tonkho" || k === "bc") return `<a href="${page === "tonkho" ? "" : "tonkho"}#${k === "bc" ? "bc" : "ton"}" data-nav="${k}" title="${esc(label)}">${icon(ic)}<span class="lbl">${esc(label)}</span></a>`;
       const here = page === "index";
       return `<a href="${here ? "" : "./"}#${k}"${here ? ` data-v="${k}"` : ""} title="${esc(label)}">${icon(ic)}<span class="lbl">${esc(label)}</span>${cnt ? `<span class="cnt" id="${cnt}"></span>` : ""}</a>`;
