@@ -179,7 +179,8 @@
     const up = d > 0, good = lowerBetter ? !up : up;
     return `<span class="delta ${good ? "good" : "bad"}"><span>${up ? "▲" : "▼"} ${P(Math.abs(d))}</span> <span class="muted">so với tháng trước</span></span>`;
   }
-  const tile = (l, v, sub, h) => `<div class="kpi"><div class="l">${l} ${tip(h)}</div><div class="v">${v}</div><div class="n">${sub || ""}</div></div>`;
+  // Số tiền dài kèm chữ Nợ / Có: cho xuống dòng trên màn hẹp, không tràn ô.
+  const tile = (l, v, sub, h) => `<div class="kpi"><div class="l">${l} ${tip(h)}</div><div class="v" style="white-space:normal;overflow-wrap:anywhere">${v}</div><div class="n">${sub || ""}</div></div>`;
 
   // ---------- vẽ ----------
   function paint() {
@@ -216,14 +217,14 @@
     const rows = BAN.map((p) => { const x = at(p.id, MON);
       const tag = x.has ? srcPill(x.e) : x.noStart ? ' <span class="pill p-warn">Chưa nhập số dư đầu kỳ</span>' : ' <span class="pill p-mute">Chưa có số liệu</span>';
       return `<tr><td class="l"><button type="button" class="lnk" data-sub="${p.id}" style="font-weight:600">${esc(p.name)}</button>${tag}</td>
-        <td>${balCell(x, "dau")}</td><td>${psCell(x.e, "no")}</td><td>${psCell(x.e, "co")}</td><td><b>${balCell(x, "cuoi")}</b></td></tr>`; }).join("");
+        <td>${balCell(x, "dau")}</td><td>${psCell(x.e, "no")}</td><td>${psCell(x.e, "co")}</td><td><b>${balCell(x, "cuoi")}</b></td>${CAN_EDIT ? `<td><button type="button" class="btn ghost sm" data-quick="${p.id}" aria-label="Nhập số công nợ ${esc(p.name)}">Nhập số</button></td>` : ""}</tr>`; }).join("");
     const none = !BAN.some((p) => { const x = at(p.id, MON); return x.has || x.e.src; });
     return `${tiles}<div class="card"><div class="cardhead"><div><h2>Tổng hợp công nợ phải thu khách hàng · Tháng ${mLabel(MON)}</h2>
-        <p class="hint">Tài khoản 131. Bấm tên đối tác để xem từng tháng${CAN_EDIT ? " và nhập số" : ""}.</p></div></div>
+        <p class="hint">Tài khoản 131. Bấm tên đối tác để xem từng tháng${CAN_EDIT ? "; bấm “Nhập số” để nhập số dư đầu kỳ / phát sinh của tháng đang chọn" : ""}.</p></div></div>
       ${none ? `<div class="msg info" role="status">Tháng ${mLabel(MON)} chưa đối tác nào có số. ${CAN_EDIT ? "Bấm tên đối tác rồi chọn “Nhập số” để nhập số dư đầu kỳ và phát sinh trong tháng." : "Kế toán chưa nhập số công nợ."}</div>` : ""}
-      <div class="tw"><table><thead><tr><th class="l">Đối tác</th><th>Đầu kỳ ${tip(DEF.dau)}</th><th>Phải thu trong kỳ ${tip(DEF.no)}</th><th>Đã trả trong kỳ ${tip(DEF.co)}</th><th>Còn phải thu cuối kỳ ${tip(DEF.cuoi)}</th></tr></thead>
+      <div class="tw"><table><thead><tr><th class="l">Đối tác</th><th>Đầu kỳ ${tip(DEF.dau)}</th><th>Phải thu trong kỳ ${tip(DEF.no)}</th><th>Đã trả trong kỳ ${tip(DEF.co)}</th><th>Còn phải thu cuối kỳ ${tip(DEF.cuoi)}</th>${CAN_EDIT ? '<th><span class="sr-only">Thao tác</span></th>' : ""}</tr></thead>
         <tbody>${rows}</tbody>
-        <tfoot><tr><td class="l"><b>Tổng cộng</b></td><td><b>${T.has ? bal(T.dau) : "–"}</b></td><td><b>${T.has ? M(T.no) : "–"}</b></td><td><b>${T.has ? M(T.co) : "–"}</b></td><td><b>${T.has ? bal(T.cuoi) : "–"}</b></td></tr></tfoot>
+        <tfoot><tr><td class="l"><b>Tổng cộng</b></td><td><b>${T.has ? bal(T.dau) : "–"}</b></td><td><b>${T.has ? M(T.no) : "–"}</b></td><td><b>${T.has ? M(T.co) : "–"}</b></td><td><b>${T.has ? bal(T.cuoi) : "–"}</b></td>${CAN_EDIT ? "<td></td>" : ""}</tr></tfoot>
       </table></div>${T.out.length ? `<p class="hint keep" style="margin-top:8px">Tổng cộng chưa gồm: ${T.out.map(esc).join(", ")} (chưa nhập số dư đầu kỳ${SEE_AUTO ? "" : " hoặc tháng chưa chốt"}).</p>` : ""}</div>`;
   }
   // Ô số: số dư (đầu / cuối kỳ) và phát sinh, kèm lý do khi chưa có số.
@@ -427,6 +428,8 @@ Số của tháng này sẽ tự tính lại theo đơn hàng và sổ thu chi h
     if (t.closest("#reload") || t.closest("#reload2")) return load();
     if (t.closest("#cnXls")) return exportXls();
     const sb_ = t.closest("#view [data-sub]"); if (sb_) return go(sb_.dataset.sub);
+    // Nút "Nhập số" ở bảng tổng hợp: mở trang đối tác và mở luôn form nhập của tháng đang xem.
+    const qk = t.closest("[data-quick]"); if (qk) { go(qk.dataset.quick); return openForm(qk.dataset.quick, MON); }
     if (t.closest("#cnAdd") || t.closest("#cnAdd2")) return openForm(sub, MON);
     const ed = t.closest("[data-edit]"); if (ed) return openForm(sub, ed.dataset.edit);
     const lk = t.closest("[data-lock]"); if (lk) return setLock(sub, lk.dataset.lock, lk.dataset.on === "1");
