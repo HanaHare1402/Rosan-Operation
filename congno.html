@@ -39,27 +39,63 @@
   }
   const store = { get(k, d) { try { const v = localStorage.getItem("tv_" + k); return v == null ? d : v; } catch (e) { return d; } }, set(k, v) { try { localStorage.setItem("tv_" + k, v); } catch (e) {} } };
 
+  const esc = (x) => String(x == null ? "" : x).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
+
   // Hai phần của trang. Số liệu sẽ nối sau, khi đã chốt cách lấy số (nhà cung cấp, chứng từ, thanh toán…).
   const TABS = [
     ["mua", "Công nợ mua hàng", "Số tiền công ty còn phải trả nhà cung cấp: tiền hàng đã nhập chưa thanh toán, theo từng nhà cung cấp và từng chứng từ.",
       ["Tổng còn phải trả và số đã quá hạn, so với tháng trước", "Danh sách nhà cung cấp: đầu kỳ, phát sinh mua, đã trả, cuối kỳ", "Bấm vào nhà cung cấp để xem từng phiếu nhập và lần thanh toán"]],
-    ["ban", "Công nợ bán hàng", "Số tiền công ty còn phải thu: tiền hàng đã bán, đã giao nhưng chưa thu về, theo từng khách hàng / đối tác và từng chứng từ.",
-      ["Tổng còn phải thu và số đã quá hạn, so với tháng trước", "Danh sách khách hàng / đối tác: đầu kỳ, phát sinh bán, đã thu, cuối kỳ", "Bấm vào từng dòng để xem chứng từ bán và lần thu tiền"]],
+    ["ban", "Công nợ bán hàng", "", []],
   ];
-  const hashTab = () => { const h = location.hash.slice(1); return TABS.some((t) => t[0] === h) ? h : null; };
-  let tab = hashTab() || store.get("congno_tab", "mua");
+  // Công nợ bán hàng: từng đối tác còn phải trả tiền cho công ty. Thêm đối tác: thêm một dòng ở đây.
+  const BAN = [
+    { id: "jt-phi", name: "J&T - Phi", kind: "Đơn vị vận chuyển (thu hộ COD)",
+      what: "Tiền COD mà J&T Express Philippines đã thu hộ từ đơn giao thành công nhưng chưa chuyển về công ty.",
+      plan: ["Đầu kỳ, tiền COD phát sinh (đơn giao thành công), đã chuyển về, còn phải thu", "Theo từng lần đối soát / chuyển tiền của J&T", "Đơn đã giao nhưng chưa có trong lần chuyển tiền nào"] },
+    { id: "thuan-phong", name: "Thuận Phong", kind: "Đối tác",
+      what: "Số tiền Thuận Phong còn phải trả cho công ty.",
+      plan: ["Đầu kỳ, phát sinh trong kỳ, đã thanh toán, còn phải thu", "Theo từng chứng từ / lần thanh toán"] },
+    { id: "shopee", name: "Shopee", kind: "Sàn thương mại điện tử",
+      what: "Tiền bán hàng trên Shopee đã ghi nhận nhưng Shopee chưa thanh toán về cho công ty.",
+      plan: ["Đầu kỳ, doanh thu phát sinh, phí sàn bị trừ, đã thanh toán về, còn phải thu", "Theo từng đợt thanh toán của Shopee", "Đơn đã hoàn thành nhưng chưa được thanh toán"] },
+    { id: "tiktok", name: "TikTok", kind: "Sàn thương mại điện tử",
+      what: "Tiền bán hàng trên TikTok Shop đã ghi nhận nhưng TikTok chưa thanh toán về cho công ty.",
+      plan: ["Đầu kỳ, doanh thu phát sinh, phí sàn bị trừ, đã thanh toán về, còn phải thu", "Theo từng đợt thanh toán của TikTok", "Đơn đã hoàn thành nhưng chưa được thanh toán"] },
+  ];
+  // Địa chỉ: #mua, #ban (bảng các đối tác), #ban/<đối tác> (chi tiết một đối tác).
+  const parseHash = () => { const [t, d] = location.hash.slice(1).split("/"); return TABS.some((x) => x[0] === t) ? { t, d: t === "ban" && BAN.some((x) => x.id === d) ? d : null } : null; };
+  const h0 = parseHash();
+  let tab = h0 ? h0.t : store.get("congno_tab", "mua"), sub = h0 ? h0.d : null;
   if (!TABS.some((t) => t[0] === tab)) tab = "mua";
+
+  const plannedList = (plan) => `<div style="max-width:560px;margin:4px auto 8px"><p class="hint keep" style="margin-bottom:6px"><b>Dự kiến hiển thị</b></p>
+        <ul class="hint keep" style="margin:0;padding-left:20px;line-height:1.7">${plan.map((x) => `<li>${esc(x)}</li>`).join("")}</ul></div>`;
+  const noData = '<span class="pill p-mute">Chưa có số liệu</span>';
+
+  function vBan() {
+    const p = sub && BAN.find((x) => x.id === sub);
+    if (p) return `<nav class="crumbs" aria-label="Đường dẫn"><button type="button" class="lnk" data-sub="">Công nợ bán hàng</button><span aria-hidden="true">›</span><span>${esc(p.name)}</span></nav>
+      <div class="card"><div class="cardhead"><div><h2>${esc(p.name)}</h2><p class="hint">${esc(p.kind)}</p></div></div>
+        ${Shell.empty("book", "Chưa có số liệu công nợ " + esc(p.name), esc(p.what) + " Phần này đang chờ cài đặt cách lấy số liệu; khi có số, trang sẽ tự hiện ở đây.", "")}
+        ${plannedList(p.plan)}
+      </div>`;
+    return `<div class="card"><div class="cardhead"><div><h2>Công nợ bán hàng theo đối tác</h2>
+        <p class="hint">Số tiền các đối tác còn phải trả cho công ty. Bấm tên đối tác để xem chi tiết. Số liệu sẽ hiện khi đã cài đặt cách lấy số.</p></div></div>
+      <div class="tw"><table><thead><tr><th class="l">Đối tác</th><th class="l">Loại</th><th>Còn phải thu</th></tr></thead><tbody>
+        ${BAN.map((x) => `<tr><td class="l"><button type="button" class="lnk" data-sub="${x.id}" style="font-weight:600">${esc(x.name)}</button></td><td class="l">${esc(x.kind)}</td><td>${noData}</td></tr>`).join("")}
+      </tbody></table></div></div>`;
+  }
 
   function paint() {
     $("#tabs").innerHTML = TABS.map(([k, l]) => `<button type="button" role="tab" id="tab-${k}" aria-controls="view" data-tab="${k}" class="${tab === k ? "on" : ""}" aria-selected="${tab === k}" tabindex="${tab === k ? 0 : -1}">${l}</button>`).join("");
     const [, label, what, plan] = TABS.find((t) => t[0] === tab);
     $("#view").setAttribute("role", "tabpanel"); $("#view").setAttribute("aria-labelledby", "tab-" + tab);
-    $("#view").innerHTML = `<div class="card">
+    $("#view").innerHTML = tab === "ban" ? vBan() : `<div class="card">
       ${Shell.empty("book", "Chưa có số liệu " + label.toLowerCase(), what + " Phần này đang chờ cài đặt cách lấy số liệu; khi có số, trang sẽ tự hiện ở đây.", "")}
-      <div style="max-width:560px;margin:4px auto 8px"><p class="hint keep" style="margin-bottom:6px"><b>Dự kiến hiển thị</b></p>
-        <ul class="hint keep" style="margin:0;padding-left:20px;line-height:1.7">${plan.map((x) => `<li>${x}</li>`).join("")}</ul></div>
+      ${plannedList(plan)}
     </div>`;
   }
+  const hashOf = () => "#" + tab + (tab === "ban" && sub ? "/" + sub : "");
   $("#tabs").addEventListener("click", (e) => { const b = e.target.closest("[data-tab]"); if (!b) return; setTab(b.dataset.tab); });
   // Bàn phím: mũi tên trái / phải chuyển thẻ.
   $("#tabs").addEventListener("keydown", (e) => {
@@ -67,8 +103,15 @@
     const i = TABS.findIndex((t) => t[0] === tab), j = (i + (e.key === "ArrowRight" ? 1 : TABS.length - 1)) % TABS.length;
     setTab(TABS[j][0]); const b = $("#tab-" + TABS[j][0]); if (b) b.focus(); e.preventDefault();
   });
-  function setTab(k) { if (k === tab) return; tab = k; store.set("congno_tab", k); history.replaceState(null, "", "#" + k); paint(); }
-  window.addEventListener("hashchange", () => { const h = hashTab(); if (h && h !== tab) { tab = h; store.set("congno_tab", h); paint(); } });
+  // Bấm đối tác / đường dẫn: đi sâu hoặc quay lại (nút Quay lại của trình duyệt cũng dùng được).
+  $("#view").addEventListener("click", (e) => {
+    const b = e.target.closest("[data-sub]"); if (!b) return;
+    sub = b.dataset.sub || null; history.pushState(null, "", hashOf()); paint();
+    const f = sub ? $("#view h2") : $(`#view [data-sub="${b.dataset.sub || ""}"]`) || $("#view [data-sub]"); if (f) { if (!f.matches("button")) f.setAttribute("tabindex", "-1"); f.focus(); }
+  });
+  function setTab(k) { if (k === tab) return; tab = k; sub = null; store.set("congno_tab", k); history.replaceState(null, "", hashOf()); paint(); }
+  window.addEventListener("hashchange", () => { const h = parseHash(); if (!h) return; tab = h.t; sub = h.d; store.set("congno_tab", tab); paint(); });
+  window.addEventListener("popstate", () => { const h = parseHash() || { t: "mua", d: null }; tab = h.t; sub = h.d; paint(); });
   paint();
 })();
 </script>
