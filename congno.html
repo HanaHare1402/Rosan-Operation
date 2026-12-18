@@ -17,11 +17,14 @@
 <div class="app">
   <aside></aside>
   <main>
-    <div class="stickhead"><header class="page-h"><div><h1 id="title">Công nợ</h1><p class="sub" id="subtitle">Công nợ mua hàng (phải trả nhà cung cấp) và công nợ bán hàng (phải thu)</p></div></header></div>
+    <div class="stickhead"><header class="page-h"><div><h1 id="title">Công nợ</h1><p class="sub" id="subtitle">Công nợ mua hàng (phải trả nhà cung cấp) và công nợ bán hàng (phải thu)</p></div>
+      <div class="page-actions"><div class="fresh" id="fresh" role="status"></div></div></header></div>
     <div class="tabs" id="tabs" role="tablist" aria-label="Phần của trang Công nợ"></div>
+    <div id="bar"></div>
     <div id="view"><div class="card"><div class="skel" style="height:14px"></div><div class="skel" style="height:220px;margin-top:12px"></div></div></div>
   </main>
 </div>
+<script defer src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
 <script src="config.js?v=20261212c"></script>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.109.0/dist/umd/supabase.js"></script>
 <script src="js/auth.js?v=20261224a"></script>
@@ -30,6 +33,7 @@
 (async function () {
   const ME = await Auth.requireAuth();
   if (!ME.role) { location.replace("login"); return; }
+  const sb = Auth.sb;
   document.documentElement.classList.remove("auth-pending");
   Shell.render(ME, "congno");
   const $ = (s) => document.querySelector(s);
@@ -37,82 +41,321 @@
     $("#view").innerHTML = `<div class="card">${Shell.empty("lock", "Không có quyền", "Màn Công nợ dành cho kế toán, kế toán viên và ban lãnh đạo.", '<a class="btn ghost sm" href="./">Về bảng điều hành</a>')}</div>`;
     return;
   }
-  const store = { get(k, d) { try { const v = localStorage.getItem("tv_" + k); return v == null ? d : v; } catch (e) { return d; } }, set(k, v) { try { localStorage.setItem("tv_" + k, v); } catch (e) {} } };
+  // Nhập / sửa: admin, kế toán, kế toán viên. Xoá: chỉ admin và kế toán. Database chặn y như vậy (file SQL 20261224000000_cong_no.sql).
+  const CAN_EDIT = ["admin", "ke_toan", "ke_toan_vien"].includes(ME.role);
+  const CAN_DEL = ["admin", "ke_toan"].includes(ME.role);
 
+  // ---------- tiện ích ----------
   const esc = (x) => String(x == null ? "" : x).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
+  const nf = new Intl.NumberFormat("vi-VN", { maximumFractionDigits: 2 }), pf = new Intl.NumberFormat("vi-VN", { minimumFractionDigits: 1, maximumFractionDigits: 1 });
+  const nf2 = new Intl.NumberFormat("vi-VN", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+  const M = (v) => { const x = Math.round((+v || 0) * 100) / 100; return Number.isInteger(x) ? nf.format(x) : nf2.format(x); };   // tiền: đủ số đồng; có số lẻ thì 2 số như MISA (…652,10)
+  const P = (v) => pf.format(v * 100) + "%";
+  const pad = (n) => String(n).padStart(2, "0");
+  const isoD = (d) => d.getFullYear() + "-" + pad(d.getMonth() + 1) + "-" + pad(d.getDate());
+  const tip = (t) => `<span class="tip" tabindex="0" role="note" aria-label="${esc(t)}" data-tip="${esc(t)}">?</span>`;
+  const store = { get(k, d) { try { const v = localStorage.getItem("tv_" + k); return v == null ? d : v; } catch (e) { return d; } }, set(k, v) { try { localStorage.setItem("tv_" + k, v); } catch (e) {} } };
+  const today = isoD(new Date()), curMonth = today.slice(0, 7) + "-01";
+  const mAdd = (m, k) => { const [y, mo] = m.split("-").map(Number); return isoD(new Date(y, mo - 1 + k, 1)); };
+  const mLabel = (m) => m ? `${m.slice(5, 7)}/${m.slice(0, 4)}` : "";
+  const fmtDT = (s) => { if (!s) return ""; const d = new Date(s); return `${pad(d.getDate())}/${pad(d.getMonth() + 1)}/${d.getFullYear()} ${pad(d.getHours())}:${pad(d.getMinutes())}`; };
+  // Đọc số tiền: "4.251.667.652,10", "2085684", "2 085 684", "1,5". Dấu phẩy là phần thập phân (như MISA).
+  function numIn(raw) {
+    let x = String(raw == null ? "" : raw).replace(/[\s₫]/g, "").replace(/(vnđ|vnd|đ)$/i, "");
+    if (!x) return null;
+    if (x.includes(".") && x.includes(",")) x = x.lastIndexOf(",") > x.lastIndexOf(".") ? x.replace(/\./g, "").replace(",", ".") : x.replace(/,/g, "");
+    else if (x.includes(",")) x = /^\d{1,3}(,\d{3}){2,}$/.test(x) ? x.replace(/,/g, "") : x.replace(",", ".");
+    else if (/^\d{1,3}(\.\d{3})+$/.test(x)) x = x.replace(/\./g, "");
+    return /^\d+(\.\d{1,2})?$/.test(x) ? +x : NaN;
+  }
+  // Số dư theo tài khoản 131: dương = dư Nợ (đối tác còn phải trả công ty), âm = dư Có.
+  const bal = (v) => { v = Math.round((+v || 0) * 100) / 100; return !v ? "0" : `${M(Math.abs(v))} <span class="muted">${v > 0 ? "Nợ" : "Có"}</span>`; };
+  const DEF = {
+    dau: "Số dư đầu tháng. Tháng đầu tiên theo dõi do kế toán nhập (như số dư đầu kỳ trên MISA); các tháng sau tự lấy bằng cuối kỳ tháng trước. Dư Nợ: đối tác còn phải trả công ty; dư Có: công ty đang giữ / nợ lại đối tác.",
+    no: "Phát sinh Nợ trong tháng: số tiền đối tác phải trả công ty phát sinh thêm trong kỳ (kế toán nhập).",
+    co: "Phát sinh Có trong tháng: số tiền đối tác đã trả / đã đối trừ trong kỳ (kế toán nhập).",
+    cuoi: "Cuối kỳ = Đầu kỳ + Phải thu trong kỳ − Đã trả trong kỳ. Dư Nợ: đối tác còn phải trả công ty.",
+  };
 
-  // Hai phần của trang. Số liệu sẽ nối sau, khi đã chốt cách lấy số (nhà cung cấp, chứng từ, thanh toán…).
+  // ---------- đối tác ----------
   const TABS = [
     ["mua", "Công nợ mua hàng", "Số tiền công ty còn phải trả nhà cung cấp: tiền hàng đã nhập chưa thanh toán, theo từng nhà cung cấp và từng chứng từ.",
       ["Tổng còn phải trả và số đã quá hạn, so với tháng trước", "Danh sách nhà cung cấp: đầu kỳ, phát sinh mua, đã trả, cuối kỳ", "Bấm vào nhà cung cấp để xem từng phiếu nhập và lần thanh toán"]],
     ["ban", "Công nợ bán hàng", "", []],
   ];
-  // Công nợ bán hàng: từng đối tác còn phải trả tiền cho công ty. Thêm đối tác: thêm một dòng ở đây.
+  // Công nợ bán hàng (tài khoản 131). Thêm đối tác: thêm một dòng ở đây (mã chỉ gồm chữ thường, số, gạch ngang).
   const BAN = [
-    { id: "jt-phi", name: "J&T - Phi", kind: "Đơn vị vận chuyển (thu hộ COD)",
-      what: "Tiền COD mà J&T Express Philippines đã thu hộ từ đơn giao thành công nhưng chưa chuyển về công ty.",
-      plan: ["Đầu kỳ, tiền COD phát sinh (đơn giao thành công), đã chuyển về, còn phải thu", "Theo từng lần đối soát / chuyển tiền của J&T", "Đơn đã giao nhưng chưa có trong lần chuyển tiền nào"] },
-    { id: "thuan-phong", name: "Thuận Phong", kind: "Đối tác",
-      what: "Số tiền Thuận Phong còn phải trả cho công ty.",
-      plan: ["Đầu kỳ, phát sinh trong kỳ, đã thanh toán, còn phải thu", "Theo từng chứng từ / lần thanh toán"] },
-    { id: "shopee", name: "Shopee", kind: "Sàn thương mại điện tử",
-      what: "Tiền bán hàng trên Shopee đã ghi nhận nhưng Shopee chưa thanh toán về cho công ty.",
-      plan: ["Đầu kỳ, doanh thu phát sinh, phí sàn bị trừ, đã thanh toán về, còn phải thu", "Theo từng đợt thanh toán của Shopee", "Đơn đã hoàn thành nhưng chưa được thanh toán"] },
-    { id: "tiktok", name: "TikTok", kind: "Sàn thương mại điện tử",
-      what: "Tiền bán hàng trên TikTok Shop đã ghi nhận nhưng TikTok chưa thanh toán về cho công ty.",
-      plan: ["Đầu kỳ, doanh thu phát sinh, phí sàn bị trừ, đã thanh toán về, còn phải thu", "Theo từng đợt thanh toán của TikTok", "Đơn đã hoàn thành nhưng chưa được thanh toán"] },
+    { id: "jt-phi", name: "J&T - Phi", kind: "Đơn vị vận chuyển (thu hộ COD)", tk: "131" },
+    { id: "thuan-phong", name: "Thuận Phong", kind: "Đối tác", tk: "131" },
+    { id: "shopee", name: "Shopee", kind: "Sàn thương mại điện tử", tk: "131" },
+    { id: "tiktok", name: "TikTok", kind: "Sàn thương mại điện tử", tk: "131" },
   ];
-  // Địa chỉ: #mua, #ban (bảng các đối tác), #ban/<đối tác> (chi tiết một đối tác).
+
+  // ---------- trạng thái ----------
+  let ROWS = [], dbErr = "", loading = true, loadedAt = null;
+  let MON = store.get("congno_mon", curMonth);
+  let form = null, formMsg = "", saving = false;   // form nhập số: { partner, month, mode: "auto" | "set", dau, side, no, co, note }
+  const LOG = new Map();                            // lịch sử sửa theo đối tác (tải khi mở)
+
   const parseHash = () => { const [t, d] = location.hash.slice(1).split("/"); return TABS.some((x) => x[0] === t) ? { t, d: t === "ban" && BAN.some((x) => x.id === d) ? d : null } : null; };
   const h0 = parseHash();
-  let tab = h0 ? h0.t : store.get("congno_tab", "mua"), sub = h0 ? h0.d : null;
-  if (!TABS.some((t) => t[0] === tab)) tab = "mua";
+  let tab = h0 ? h0.t : store.get("congno_tab", "ban"), sub = h0 ? h0.d : null;
+  if (!TABS.some((t) => t[0] === tab)) tab = "ban";
 
-  const plannedList = (plan) => `<div style="max-width:560px;margin:4px auto 8px"><p class="hint keep" style="margin-bottom:6px"><b>Dự kiến hiển thị</b></p>
-        <ul class="hint keep" style="margin:0;padding-left:20px;line-height:1.7">${plan.map((x) => `<li>${esc(x)}</li>`).join("")}</ul></div>`;
-  const noData = '<span class="pill p-mute">Chưa có số liệu</span>';
-
-  function vBan() {
-    const p = sub && BAN.find((x) => x.id === sub);
-    if (p) return `<nav class="crumbs" aria-label="Đường dẫn"><button type="button" class="lnk" data-sub="">Công nợ bán hàng</button><span aria-hidden="true">›</span><span>${esc(p.name)}</span></nav>
-      <div class="card"><div class="cardhead"><div><h2>${esc(p.name)}</h2><p class="hint">${esc(p.kind)}</p></div></div>
-        ${Shell.empty("book", "Chưa có số liệu công nợ " + esc(p.name), esc(p.what) + " Phần này đang chờ cài đặt cách lấy số liệu; khi có số, trang sẽ tự hiện ở đây.", "")}
-        ${plannedList(p.plan)}
-      </div>`;
-    return `<div class="card"><div class="cardhead"><div><h2>Công nợ bán hàng theo đối tác</h2>
-        <p class="hint">Số tiền các đối tác còn phải trả cho công ty. Bấm tên đối tác để xem chi tiết. Số liệu sẽ hiện khi đã cài đặt cách lấy số.</p></div></div>
-      <div class="tw"><table><thead><tr><th class="l">Đối tác</th><th class="l">Loại</th><th>Còn phải thu</th></tr></thead><tbody>
-        ${BAN.map((x) => `<tr><td class="l"><button type="button" class="lnk" data-sub="${x.id}" style="font-weight:600">${esc(x.name)}</button></td><td class="l">${esc(x.kind)}</td><td>${noData}</td></tr>`).join("")}
-      </tbody></table></div></div>`;
+  async function load() {
+    loading = true; paint();
+    const r = await sb.from("cong_no").select("*").eq("kind", "ban").order("partner").order("month");
+    loading = false;
+    if (r.error) { dbErr = /cong_no|relation|schema cache|does not exist/i.test(r.error.message || "") ? "sql" : r.error.message; ROWS = []; }
+    else { dbErr = ""; ROWS = r.data || []; loadedAt = new Date(); }
+    paint();
   }
 
+  // Số của một đối tác tại tháng m: { has, dau, no, co, cuoi, row }. has = false khi chưa có số nào từ tháng m trở về trước.
+  function at(pid, m) {
+    let end = 0, has = false, row = null;
+    for (const r of ROWS) {
+      if (r.partner !== pid || r.month > m) continue;
+      const open = r.dau_ky != null ? +r.dau_ky : end;
+      if (r.month === m) { row = r; return { has: true, dau: open, no: +r.ps_no || 0, co: +r.ps_co || 0, cuoi: open + (+r.ps_no || 0) - (+r.ps_co || 0), row }; }
+      end = open + (+r.ps_no || 0) - (+r.ps_co || 0); has = true;
+    }
+    return { has, dau: end, no: 0, co: 0, cuoi: end, row: null };
+  }
+  const total = (m) => BAN.reduce((t, p) => { const x = at(p.id, m); if (x.has) { t.has = true; t.dau += x.dau; t.no += x.no; t.co += x.co; t.cuoi += x.cuoi; } return t; }, { has: false, dau: 0, no: 0, co: 0, cuoi: 0 });
+  function months() {
+    const first = ROWS.reduce((a, r) => !a || r.month < a ? r.month : a, null);
+    let m = first && first < mAdd(curMonth, -11) ? first : mAdd(curMonth, -11); const out = [];
+    const last = ROWS.reduce((a, r) => r.month > a ? r.month : a, curMonth);
+    for (; m <= last; m = mAdd(m, 1)) out.push(m);
+    return out;
+  }
+  function delta(cur, prev, lowerBetter) {
+    if (prev == null) return "";
+    if (!prev) return cur ? '<span class="delta flat">tháng trước bằng 0</span>' : '<span class="delta flat">= tháng trước</span>';
+    const d = (cur - prev) / Math.abs(prev); if (Math.abs(d) < .0005) return '<span class="delta flat">= tháng trước</span>';
+    const up = d > 0, good = lowerBetter ? !up : up;
+    return `<span class="delta ${good ? "good" : "bad"}"><span>${up ? "▲" : "▼"} ${P(Math.abs(d))}</span> <span class="muted">so với tháng trước</span></span>`;
+  }
+  const tile = (l, v, sub, h) => `<div class="kpi"><div class="l">${l} ${tip(h)}</div><div class="v">${v}</div><div class="n">${sub || ""}</div></div>`;
+
+  // ---------- vẽ ----------
   function paint() {
     $("#tabs").innerHTML = TABS.map(([k, l]) => `<button type="button" role="tab" id="tab-${k}" aria-controls="view" data-tab="${k}" class="${tab === k ? "on" : ""}" aria-selected="${tab === k}" tabindex="${tab === k ? 0 : -1}">${l}</button>`).join("");
-    const [, label, what, plan] = TABS.find((t) => t[0] === tab);
     $("#view").setAttribute("role", "tabpanel"); $("#view").setAttribute("aria-labelledby", "tab-" + tab);
-    $("#view").innerHTML = tab === "ban" ? vBan() : `<div class="card">
-      ${Shell.empty("book", "Chưa có số liệu " + label.toLowerCase(), what + " Phần này đang chờ cài đặt cách lấy số liệu; khi có số, trang sẽ tự hiện ở đây.", "")}
-      ${plannedList(plan)}
+    const ms = months(); if (!ms.includes(MON)) MON = curMonth;
+    $("#bar").innerHTML = tab !== "ban" || dbErr || (loading && !loadedAt) ? "" : `<div class="stkbar"><label class="sr-only" for="cnMon">Tháng</label>
+      <select id="cnMon">${ms.slice().reverse().map((m) => `<option value="${m}" ${m === MON ? "selected" : ""}>Tháng ${mLabel(m)}${m === curMonth ? " (tháng này)" : ""}</option>`).join("")}</select>
+      ${sub ? "" : '<button type="button" class="btn ghost sm" id="cnXls">Xuất Excel</button>'}</div>`;
+    $("#fresh").innerHTML = tab !== "ban" ? "" : loading ? '<span class="muted">Đang tải…</span>' : loadedAt ? `<span class="muted">Cập nhật ${pad(loadedAt.getHours())}:${pad(loadedAt.getMinutes())}</span><button type="button" class="ibtn sm" id="reload" aria-label="Tải lại" title="Tải lại">${Shell.icon ? Shell.icon("refresh") : "↻"}</button>` : "";
+    const keep = document.activeElement && document.activeElement.id;
+    $("#view").innerHTML = tab === "ban" ? vBan() : vMua();
+    if (keep && keep.startsWith("cf") && $("#" + keep)) $("#" + keep).focus();
+  }
+  function vMua() {
+    const [, label, what, plan] = TABS[0];
+    return `<div class="card">${Shell.empty("book", "Chưa có số liệu " + label.toLowerCase(), what + " Phần này đang chờ cài đặt cách lấy số liệu; khi có số, trang sẽ tự hiện ở đây.", "")}
+      <div style="max-width:560px;margin:4px auto 8px"><p class="hint keep" style="margin-bottom:6px"><b>Dự kiến hiển thị</b></p>
+        <ul class="hint keep" style="margin:0;padding-left:20px;line-height:1.7">${plan.map((x) => `<li>${esc(x)}</li>`).join("")}</ul></div></div>`;
+  }
+  function vBan() {
+    if (loading && !loadedAt) return `<div class="kpis kpis4">${'<div class="kpi"><div class="skel" style="height:12px;width:55%"></div><div class="skel" style="height:26px;width:70%;margin-top:10px"></div></div>'.repeat(3)}</div><div class="card"><p class="muted" role="status">Đang tải công nợ…</p><div class="skel" style="height:160px;margin-top:10px"></div></div>`;
+    if (dbErr === "sql") return `<div class="card">${Shell.empty("alert", "Chưa bật phần Công nợ trên database", "Admin chạy file SQL <b>20261224000000_cong_no.sql</b> trong Supabase → SQL Editor, rồi tải lại trang.", '<button type="button" class="btn ghost sm" id="reload2">Tải lại</button>')}</div>`;
+    if (dbErr) return `<div class="card">${Shell.empty("alert", "Không tải được công nợ", esc(dbErr) + ". Thử tải lại trang; nếu vẫn lỗi, gửi thông báo này cho người hỗ trợ.", '<button type="button" class="btn ghost sm" id="reload2">Tải lại</button>')}</div>`;
+    return sub ? vPartner(BAN.find((x) => x.id === sub)) : vOverview();
+  }
+  function vOverview() {
+    const T = total(MON), Pv = total(mAdd(MON, -1)), prev = Pv.has ? Pv : null;
+    const tiles = `<div class="kpis kpis4">
+      ${tile("Còn phải thu cuối kỳ", T.has ? bal(T.cuoi) : "–", T.has && prev ? delta(T.cuoi, prev.cuoi, true) : "", DEF.cuoi + " Tổng của các đối tác đã có số.")}
+      ${tile("Phải thu trong kỳ", T.has ? M(T.no) : "–", T.has && prev ? delta(T.no, prev.no) : "", DEF.no)}
+      ${tile("Đã trả trong kỳ", T.has ? M(T.co) : "–", T.has && prev ? delta(T.co, prev.co) : "", DEF.co)}
+    </div>`;
+    const cell = (x, k) => x.has ? (k === "dau" || k === "cuoi" ? bal(x[k]) : M(x[k])) : '<span class="muted">–</span>';
+    const rows = BAN.map((p) => { const x = at(p.id, MON);
+      return `<tr><td class="l"><button type="button" class="lnk" data-sub="${p.id}" style="font-weight:600">${esc(p.name)}</button>${x.has ? "" : ' <span class="pill p-mute">Chưa có số liệu</span>'}</td>
+        <td>${cell(x, "dau")}</td><td>${cell(x, "no")}</td><td>${cell(x, "co")}</td><td><b>${cell(x, "cuoi")}</b></td></tr>`; }).join("");
+    const none = !BAN.some((p) => at(p.id, MON).has);
+    return `${tiles}<div class="card"><div class="cardhead"><div><h2>Tổng hợp công nợ phải thu khách hàng · Tháng ${mLabel(MON)}</h2>
+        <p class="hint">Tài khoản 131. Bấm tên đối tác để xem từng tháng${CAN_EDIT ? " và nhập số" : ""}.</p></div></div>
+      ${none ? `<div class="msg info" role="status">Tháng ${mLabel(MON)} chưa đối tác nào có số. ${CAN_EDIT ? "Bấm tên đối tác rồi chọn “Nhập số” để nhập số dư đầu kỳ và phát sinh trong tháng." : "Kế toán chưa nhập số công nợ."}</div>` : ""}
+      <div class="tw"><table><thead><tr><th class="l">Đối tác</th><th>Đầu kỳ ${tip(DEF.dau)}</th><th>Phải thu trong kỳ ${tip(DEF.no)}</th><th>Đã trả trong kỳ ${tip(DEF.co)}</th><th>Còn phải thu cuối kỳ ${tip(DEF.cuoi)}</th></tr></thead>
+        <tbody>${rows}</tbody>
+        <tfoot><tr><td class="l"><b>Tổng cộng</b></td><td><b>${T.has ? bal(T.dau) : "–"}</b></td><td><b>${T.has ? M(T.no) : "–"}</b></td><td><b>${T.has ? M(T.co) : "–"}</b></td><td><b>${T.has ? bal(T.cuoi) : "–"}</b></td></tr></tfoot>
+      </table></div></div>`;
+  }
+  function vPartner(p) {
+    const x = at(p.id, MON), pv = at(p.id, mAdd(MON, -1)), prev = pv.has ? pv : null;
+    const crumbs = `<nav class="crumbs" aria-label="Đường dẫn"><button type="button" class="lnk" data-sub="">Công nợ bán hàng</button><span aria-hidden="true">›</span><span>${esc(p.name)}</span></nav>`;
+    const btn = CAN_EDIT && !form ? `<button type="button" class="btn sm" id="cnAdd">Nhập số tháng ${mLabel(MON)}</button>` : "";
+    const head = `<div class="cardhead"><div><h2>${esc(p.name)}</h2><p class="hint">${esc(p.kind)} · Tài khoản công nợ ${esc(p.tk)}</p></div><div class="ctl">${btn}</div></div>`;
+    const mine = ROWS.filter((r) => r.partner === p.id);
+    if (!mine.length) return `${crumbs}${form ? vForm(p) : ""}<div class="card">${head}${Shell.empty("book", "Chưa có số công nợ " + esc(p.name),
+      CAN_EDIT ? "Bắt đầu bằng tháng đầu tiên cần theo dõi: nhập số dư đầu kỳ (lấy từ MISA), phải thu và đã trả trong tháng. Các tháng sau web tự lấy đầu kỳ bằng cuối kỳ tháng trước." : "Kế toán chưa nhập số công nợ của đối tác này.",
+      CAN_EDIT && !form ? `<button type="button" class="btn sm" id="cnAdd2">Nhập số tháng ${mLabel(MON)}</button>` : "")}</div>`;
+    const tiles = `<div class="kpis kpis4">
+      ${tile("Đầu kỳ", x.has ? bal(x.dau) : "–", "", DEF.dau)}
+      ${tile("Phải thu trong kỳ", x.has ? M(x.no) : "–", x.has && prev ? delta(x.no, prev.no) : "", DEF.no)}
+      ${tile("Đã trả trong kỳ", x.has ? M(x.co) : "–", x.has && prev ? delta(x.co, prev.co) : "", DEF.co)}
+      ${tile("Còn phải thu cuối kỳ", x.has ? bal(x.cuoi) : "–", x.has && prev ? delta(x.cuoi, prev.cuoi, true) : "", DEF.cuoi)}
+    </div>`;
+    // Từng tháng: từ tháng đầu có số tới tháng đang chọn (mới nhất ở trên).
+    const first = mine[0].month, list = [];
+    for (let m = MON; m >= first && list.length < 36; m = mAdd(m, -1)) list.push(m);
+    const rows = list.map((m) => { const y = at(p.id, m), r = y.row;
+      const who = r ? (r.updated_by_name ? `Sửa lần cuối: ${r.updated_by_name}, ${fmtDT(r.updated_at)}` : "") : "Tháng này chưa nhập số: đầu kỳ = cuối kỳ tháng trước, chưa có phát sinh.";
+      return `<tr${m === MON ? ' class="sel"' : ""}><td class="l"><b>${mLabel(m)}</b>${r && r.dau_ky != null ? ' <span class="pill p-info">Nhập số dư</span>' : ""}${r && r.note ? `<div class="sub2">${esc(r.note)}</div>` : ""}${who ? `<div class="sub2 muted">${esc(who)}</div>` : ""}</td>
+        <td>${bal(y.dau)}</td><td>${r ? M(y.no) : '<span class="muted">–</span>'}</td><td>${r ? M(y.co) : '<span class="muted">–</span>'}</td><td><b>${bal(y.cuoi)}</b></td>
+        ${CAN_EDIT ? `<td><button type="button" class="btn ghost sm" data-edit="${m}" aria-label="${r ? "Sửa" : "Nhập"} số tháng ${mLabel(m)}">${r ? "Sửa" : "Nhập"}</button></td>` : ""}</tr>`; }).join("");
+    const lg = LOG.get(p.id);
+    return `${crumbs}${tiles}${form ? vForm(p) : ""}<div class="card">${head}
+      <div class="tw"><table><thead><tr><th class="l">Tháng</th><th>Đầu kỳ</th><th>Phải thu trong kỳ</th><th>Đã trả trong kỳ</th><th>Cuối kỳ</th>${CAN_EDIT ? '<th><span class="sr-only">Thao tác</span></th>' : ""}</tr></thead><tbody>${rows}</tbody></table></div>
+      <details class="mgdone" id="cnLog" ${lg && lg.open ? "open" : ""}><summary>Lịch sử sửa số</summary>${!lg || lg.loading ? '<p class="muted" role="status">Đang tải…</p>' : lg.err ? `<p class="neg">${esc(lg.err)}</p>` : !lg.rows.length ? '<p class="muted">Chưa có lần sửa nào.</p>'
+        : `<div class="tw"><table><thead><tr><th class="l">Lúc</th><th class="l">Người</th><th class="l">Tháng</th><th class="l">Thay đổi</th></tr></thead><tbody>${lg.rows.map((l) => `<tr><td class="l">${fmtDT(l.at)}</td><td class="l">${esc(l.by_name || "")}</td><td class="l">${mLabel(l.month)}</td><td class="l">${logTxt(l)}</td></tr>`).join("")}</tbody></table></div>`}</details>
     </div>`;
   }
+  const FN = { dau_ky: "Số dư đầu kỳ", ps_no: "Phải thu", ps_co: "Đã trả", note: "Ghi chú" };
+  const fv = (k, v) => v == null ? "trống" : k === "note" ? `“${esc(v)}”` : k === "dau_ky" ? bal(v) : M(v);
+  function logTxt(l) {
+    if (l.op === "xoa") return `<span class="neg">Xoá số tháng</span> (trước đó: ${Object.keys(l.old || {}).map((k) => `${FN[k] || k} ${fv(k, l.old[k])}`).join("; ")})`;
+    const ks = Object.keys(Object.assign({}, l.old, l.new));
+    return (l.op === "them" ? "Nhập mới: " : "") + ks.map((k) => l.op === "them" ? `${FN[k] || k} ${fv(k, (l.new || {})[k])}` : `${FN[k] || k}: ${fv(k, (l.old || {})[k])} → ${fv(k, (l.new || {})[k])}`).join("; ");
+  }
+  async function loadLog(pid) {
+    const o = { open: true, loading: true, rows: [] }; LOG.set(pid, o); paint();
+    const r = await sb.from("cong_no_log").select("at,by_name,op,month,old,new").eq("kind", "ban").eq("partner", pid).order("at", { ascending: false }).limit(50);
+    o.loading = false; if (r.error) o.err = "Không tải được lịch sử: " + r.error.message; else o.rows = r.data || [];
+    if (sub === pid) paint();
+  }
+
+  // ---------- form nhập / sửa ----------
+  function openForm(pid, m) {
+    const r = ROWS.find((x) => x.partner === pid && x.month === m), earlier = ROWS.some((x) => x.partner === pid && x.month < m);
+    const d = r && r.dau_ky != null ? +r.dau_ky : null;
+    form = { partner: pid, month: m, mode: d != null || !earlier ? "set" : "auto", dau: d != null ? String(Math.abs(d)).replace(".", ",") : "", side: d != null && d < 0 ? "co" : "no",
+      no: r ? String(+r.ps_no).replace(".", ",") : "", co: r ? String(+r.ps_co).replace(".", ",") : "", note: r ? r.note || "" : "", exists: !!r };
+    formMsg = ""; paint(); const f = $("#cfMonth"); if (f) f.focus();
+  }
+  function readForm() {
+    if (!form || !$("#cfMonth")) return;
+    form.month = $("#cfMonth").value; form.mode = $("#cfMode").value;
+    form.dau = $("#cfDau") ? $("#cfDau").value : form.dau; form.side = $("#cfSide") ? $("#cfSide").value : form.side;
+    form.no = $("#cfNo").value; form.co = $("#cfCo").value; form.note = $("#cfNote").value;
+  }
+  // Dòng xem trước cuối kỳ (cập nhật khi gõ, không vẽ lại cả form để không mất vị trí con trỏ).
+  function sumTxt() {
+    const f = form, prevEnd = at(f.partner, mAdd(f.month, -1)), n = (v) => { const x = numIn(v); return x == null ? 0 : x; };
+    const ok = [f.mode === "set" ? f.dau || "0" : "0", f.no || "0", f.co || "0"].every((v) => { const x = numIn(v); return x != null && !isNaN(x); });
+    if (!ok) return '<span class="neg">Số tiền chưa đúng dạng: chỉ nhập chữ số, dấu chấm ngăn hàng nghìn, dấu phẩy cho phần lẻ (tối đa 2 số).</span>';
+    const open = f.mode === "set" ? (f.side === "co" ? -1 : 1) * n(f.dau) : prevEnd.cuoi, end = open + n(f.no) - n(f.co);
+    return `Cuối kỳ tháng ${mLabel(f.month)} sẽ là: <b>${bal(end)}</b> = đầu kỳ ${bal(open)} + phải thu ${M(n(f.no))} − đã trả ${M(n(f.co))}.`;
+  }
+  function vForm(p) {
+    const f = form, ms = months(), earlier = ROWS.some((x) => x.partner === p.id && x.month < f.month), prevEnd = at(p.id, mAdd(f.month, -1));
+    return `<form class="card" id="cnForm" novalidate><div class="cardhead"><div><h2>${f.exists ? "Sửa" : "Nhập"} số công nợ · ${esc(p.name)}</h2><p class="hint">Nhập theo sổ kế toán (VD báo cáo Tổng hợp công nợ phải thu trên MISA). Dùng dấu phẩy cho phần lẻ: 4.251.667.652,10.</p></div></div>
+      <div class="form">
+        <label for="cfMonth">Tháng<select id="cfMonth">${ms.slice().reverse().map((m) => `<option value="${m}" ${m === f.month ? "selected" : ""}>Tháng ${mLabel(m)}</option>`).join("")}</select></label>
+        <label for="cfMode">Số dư đầu kỳ<select id="cfMode">${earlier ? `<option value="auto" ${f.mode === "auto" ? "selected" : ""}>Lấy cuối kỳ tháng trước: ${M(Math.abs(prevEnd.cuoi))}${prevEnd.cuoi ? (prevEnd.cuoi > 0 ? " Nợ" : " Có") : ""}</option>` : ""}<option value="set" ${f.mode === "set" ? "selected" : ""}>Nhập số dư đầu kỳ${earlier ? " (chốt lại)" : ""}</option></select></label>
+        ${f.mode === "set" ? `<label for="cfDau">Số dư đầu kỳ (đồng)<input id="cfDau" type="text" inputmode="decimal" autocomplete="off" value="${esc(f.dau)}" placeholder="VD 10.144.955.622"></label>
+        <label for="cfSide">Dư bên<select id="cfSide"><option value="no" ${f.side === "no" ? "selected" : ""}>Nợ (đối tác còn nợ công ty)</option><option value="co" ${f.side === "co" ? "selected" : ""}>Có (công ty nợ đối tác)</option></select></label>` : ""}
+        <label for="cfNo">Phải thu trong kỳ — phát sinh Nợ (đồng)<input id="cfNo" type="text" inputmode="decimal" autocomplete="off" value="${esc(f.no)}" placeholder="0"></label>
+        <label for="cfCo">Đã trả trong kỳ — phát sinh Có (đồng)<input id="cfCo" type="text" inputmode="decimal" autocomplete="off" value="${esc(f.co)}" placeholder="0"></label>
+        <label for="cfNote" style="grid-column:1/-1">Ghi chú<input id="cfNote" type="text" maxlength="500" autocomplete="off" value="${esc(f.note)}" placeholder="VD số theo MISA ngày 05/01"></label>
+      </div>
+      <p class="hint" style="margin-top:10px" id="cfSum" role="status" aria-live="polite">${sumTxt()}</p>
+      <div class="fmsg" id="cfMsg" role="alert">${formMsg}</div>
+      <div class="frow" style="margin-top:10px;gap:8px;display:flex;flex-wrap:wrap">
+        <button type="submit" class="btn sm" ${saving ? "disabled" : ""}>${saving ? "Đang lưu…" : "Lưu"}</button>
+        <button type="button" class="btn ghost sm" id="cfCancel">Huỷ</button>
+        ${f.exists && CAN_DEL ? '<button type="button" class="btn ghost sm" id="cfDel" style="margin-left:auto">Xoá số tháng này</button>' : ""}
+      </div></form>`;
+  }
+  async function saveForm() {
+    readForm();
+    const f = form, bad = (t) => { formMsg = `<span class="neg">${t}</span>`; paint(); };
+    const dau = f.mode === "set" ? numIn(f.dau) : null, no = numIn(f.no || "0"), co = numIn(f.co || "0");
+    if (f.mode === "set" && (dau == null || isNaN(dau))) return bad("Nhập số dư đầu kỳ (chữ số, dấu chấm ngăn nghìn, dấu phẩy phần lẻ). Nếu đầu kỳ bằng 0 thì nhập 0.");
+    if (no == null || isNaN(no)) return bad("“Phải thu trong kỳ” chưa đúng dạng số. Để trống nếu bằng 0.");
+    if (co == null || isNaN(co)) return bad("“Đã trả trong kỳ” chưa đúng dạng số. Để trống nếu bằng 0.");
+    saving = true; formMsg = ""; paint();
+    const rec = { kind: "ban", partner: f.partner, month: f.month, dau_ky: f.mode === "set" ? (f.side === "co" ? -dau : dau) : null, ps_no: no, ps_co: co, note: f.note.trim() || null };
+    const r = await sb.from("cong_no").upsert(rec, { onConflict: "kind,partner,month" });
+    saving = false;
+    if (r.error) return bad(/row-level|permission/i.test(r.error.message) ? "Tài khoản của cậu không có quyền nhập công nợ. Nhờ admin cấp quyền kế toán." : /cong_no|relation|schema cache/i.test(r.error.message) ? "Database chưa có phần Công nợ: admin chạy file SQL 20261224000000_cong_no.sql." : "Chưa lưu được: " + esc(r.error.message));
+    const p = BAN.find((x) => x.id === f.partner); form = null; MON = f.month; store.set("congno_mon", MON); LOG.delete(f.partner);
+    await load();
+    Shell.toast(`Đã lưu công nợ ${p ? p.name : ""} tháng ${mLabel(rec.month)}.`);
+  }
+  async function delForm() {
+    const f = form, p = BAN.find((x) => x.id === f.partner);
+    if (!confirm(`Xoá số công nợ ${p.name} tháng ${mLabel(f.month)}?\n\nĐầu kỳ, phải thu, đã trả của tháng này bị xoá; cuối kỳ của tháng này và các tháng sau sẽ tính lại. Lịch sử vẫn giữ lại số cũ.`)) return;
+    saving = true; paint();
+    const r = await sb.from("cong_no").delete().eq("kind", "ban").eq("partner", f.partner).eq("month", f.month).select("month");
+    saving = false;
+    if (r.error || !(r.data || []).length) { formMsg = `<span class="neg">${r.error ? "Chưa xoá được: " + esc(r.error.message) : "Không xoá được: tài khoản này không có quyền xoá (chỉ admin và kế toán)."}</span>`; return paint(); }
+    form = null; LOG.delete(f.partner); await load(); Shell.toast(`Đã xoá số công nợ ${p.name} tháng ${mLabel(f.month)}.`);
+  }
+
+  // ---------- Excel theo mẫu MISA ----------
+  function exportXls() {
+    if (typeof XLSX === "undefined") return Shell.toast("Chưa tải xong thư viện Excel, thử lại sau vài giây.");
+    const sp = (v) => { v = Math.round((+v || 0) * 100) / 100; return [v > 0 ? v : "", v < 0 ? -v : ""]; };
+    const rows = [["TỔNG HỢP CÔNG NỢ PHẢI THU KHÁCH HÀNG"], [`Tài khoản: 131, Tháng ${mLabel(MON)}`], [],
+      ["Mã khách hàng", "Tên khách hàng", "TK công nợ", "Số dư đầu kỳ", "", "Phát sinh", "", "Số dư cuối kỳ", ""],
+      ["", "", "", "Nợ", "Có", "Nợ", "Có", "Nợ", "Có"]];
+    const T = { dau: 0, no: 0, co: 0, cuoi: 0 };
+    BAN.forEach((p) => { const x = at(p.id, MON); if (!x.has) return; ["dau", "no", "co", "cuoi"].forEach((k) => T[k] += x[k]);
+      rows.push([p.name, p.name, p.tk, ...sp(x.dau), x.no || "", x.co || "", ...sp(x.cuoi)]); });
+    rows.push(["Tổng cộng", "", "", ...sp(T.dau), T.no || "", T.co || "", ...sp(T.cuoi)]);
+    const ws = XLSX.utils.aoa_to_sheet(rows);
+    ws["!cols"] = [16, 22, 10, 18, 18, 18, 18, 18, 18].map((w) => ({ wch: w }));
+    ws["!merges"] = [{ s: { r: 0, c: 0 }, e: { r: 0, c: 8 } }, { s: { r: 1, c: 0 }, e: { r: 1, c: 8 } }, { s: { r: 3, c: 3 }, e: { r: 3, c: 4 } }, { s: { r: 3, c: 5 }, e: { r: 3, c: 6 } }, { s: { r: 3, c: 7 }, e: { r: 3, c: 8 } },
+      { s: { r: 3, c: 0 }, e: { r: 4, c: 0 } }, { s: { r: 3, c: 1 }, e: { r: 4, c: 1 } }, { s: { r: 3, c: 2 }, e: { r: 4, c: 2 } }];
+    for (let r = 5; r < rows.length; r++) for (let c = 3; c <= 8; c++) { const a = XLSX.utils.encode_cell({ r, c }); if (ws[a] && typeof ws[a].v === "number") ws[a].z = "#,##0.##"; }
+    const wb = XLSX.utils.book_new(); XLSX.utils.book_append_sheet(wb, ws, "Cong no phai thu");
+    XLSX.writeFile(wb, `cong-no-phai-thu-${MON.slice(0, 7)}.xlsx`);
+  }
+
+  // ---------- sự kiện ----------
   const hashOf = () => "#" + tab + (tab === "ban" && sub ? "/" + sub : "");
   $("#tabs").addEventListener("click", (e) => { const b = e.target.closest("[data-tab]"); if (!b) return; setTab(b.dataset.tab); });
-  // Bàn phím: mũi tên trái / phải chuyển thẻ.
   $("#tabs").addEventListener("keydown", (e) => {
     if (e.key !== "ArrowLeft" && e.key !== "ArrowRight") return;
     const i = TABS.findIndex((t) => t[0] === tab), j = (i + (e.key === "ArrowRight" ? 1 : TABS.length - 1)) % TABS.length;
     setTab(TABS[j][0]); const b = $("#tab-" + TABS[j][0]); if (b) b.focus(); e.preventDefault();
   });
-  // Bấm đối tác / đường dẫn: đi sâu hoặc quay lại (nút Quay lại của trình duyệt cũng dùng được).
-  $("#view").addEventListener("click", (e) => {
-    const b = e.target.closest("[data-sub]"); if (!b) return;
-    sub = b.dataset.sub || null; history.pushState(null, "", hashOf()); paint();
-    const f = sub ? $("#view h2") : $(`#view [data-sub="${b.dataset.sub || ""}"]`) || $("#view [data-sub]"); if (f) { if (!f.matches("button")) f.setAttribute("tabindex", "-1"); f.focus(); }
+  function setTab(k) { if (k === tab) return; tab = k; sub = null; form = null; store.set("congno_tab", k); history.replaceState(null, "", hashOf()); paint(); }
+  function go(s) {
+    sub = s || null; form = null; history.pushState(null, "", hashOf()); paint();
+    const f = sub ? $("#view h2") : $(`#view [data-sub="${s || ""}"]`) || $("#view [data-sub]"); if (f) { if (!f.matches("button")) f.setAttribute("tabindex", "-1"); f.focus(); }
+  }
+  document.addEventListener("click", (e) => {
+    const t = e.target;
+    if (t.closest("#reload") || t.closest("#reload2")) return load();
+    if (t.closest("#cnXls")) return exportXls();
+    const sb_ = t.closest("#view [data-sub]"); if (sb_) return go(sb_.dataset.sub);
+    if (t.closest("#cnAdd") || t.closest("#cnAdd2")) return openForm(sub, MON);
+    const ed = t.closest("[data-edit]"); if (ed) return openForm(sub, ed.dataset.edit);
+    if (t.closest("#cfCancel")) { form = null; formMsg = ""; return paint(); }
+    if (t.closest("#cfDel")) return delForm();
+    if (t.closest("#cnLog > summary")) { e.preventDefault(); const lg = LOG.get(sub); if (lg && lg.open) { lg.open = false; return paint(); } if (lg) { lg.open = true; return paint(); } return loadLog(sub); }
   });
-  function setTab(k) { if (k === tab) return; tab = k; sub = null; store.set("congno_tab", k); history.replaceState(null, "", hashOf()); paint(); }
-  window.addEventListener("hashchange", () => { const h = parseHash(); if (!h) return; tab = h.t; sub = h.d; store.set("congno_tab", tab); paint(); });
-  window.addEventListener("popstate", () => { const h = parseHash() || { t: "mua", d: null }; tab = h.t; sub = h.d; paint(); });
+  document.addEventListener("change", (e) => {
+    if (e.target.id === "cnMon") { MON = e.target.value; store.set("congno_mon", MON); return paint(); }
+    if (e.target.closest && e.target.closest("#cnForm")) {
+      readForm();
+      if (/^cf(Dau|No|Co|Note)$/.test(e.target.id)) { const st = $("#cfSum"); if (st) st.innerHTML = sumTxt(); return; }
+      if (e.target.id === "cfMonth") { const r = ROWS.find((x) => x.partner === form.partner && x.month === form.month); if (r || !form.no && !form.co && !form.dau) return openForm(form.partner, form.month); }
+      paint();
+    }
+  });
+  document.addEventListener("input", (e) => { if (e.target.closest && e.target.closest("#cnForm") && /^cf(Dau|No|Co)$/.test(e.target.id)) { readForm(); const st = $("#cfSum"); if (st) st.innerHTML = sumTxt(); } });
+  document.addEventListener("submit", (e) => { if (e.target.id === "cnForm") { e.preventDefault(); saveForm(); } });
+  window.addEventListener("hashchange", () => { const h = parseHash(); if (!h) return; tab = h.t; sub = h.d; form = null; store.set("congno_tab", tab); paint(); });
+  window.addEventListener("popstate", () => { const h = parseHash() || { t: "ban", d: null }; tab = h.t; sub = h.d; form = null; paint(); });
+
   paint();
+  await load();
 })();
 </script>
 </body>
