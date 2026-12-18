@@ -52,8 +52,7 @@
   // ---------- tiện ích ----------
   const esc = (x) => String(x == null ? "" : x).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
   const nf = new Intl.NumberFormat("vi-VN", { maximumFractionDigits: 2 }), pf = new Intl.NumberFormat("vi-VN", { minimumFractionDigits: 1, maximumFractionDigits: 1 });
-  const nf2 = new Intl.NumberFormat("vi-VN", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
-  const M = (v) => { const x = Math.round((+v || 0) * 100) / 100; return Number.isInteger(x) ? nf.format(x) : nf2.format(x); };   // tiền: đủ số đồng; có số lẻ thì 2 số như MISA (…652,10)
+  const M = (v) => nf.format(Math.round(+v || 0));   // tiền VNĐ: đủ số đồng, làm tròn tới đồng (không hiện số lẻ sau dấu phẩy)
   const P = (v) => pf.format(v * 100) + "%";
   const pad = (n) => String(n).padStart(2, "0");
   const isoD = (d) => d.getFullYear() + "-" + pad(d.getMonth() + 1) + "-" + pad(d.getDate());
@@ -73,7 +72,7 @@
     return /^\d+(\.\d{1,2})?$/.test(x) ? +x : NaN;
   }
   // Số dư theo tài khoản 131: dương = dư Nợ (đối tác còn phải trả công ty), âm = dư Có.
-  const bal = (v) => { v = Math.round((+v || 0) * 100) / 100; return !v ? "0" : `${M(Math.abs(v))} <span class="muted">${v > 0 ? "Nợ" : "Có"}</span>`; };
+  const bal = (v) => { v = Math.round(+v || 0); return !v ? "0" : `${M(Math.abs(v))} <span class="muted">${v > 0 ? "Nợ" : "Có"}</span>`; };
   const DEF = {
     dau: "Số dư đầu tháng. Tháng đầu tiên theo dõi do kế toán nhập (như số dư đầu kỳ trên MISA); các tháng sau tự lấy bằng cuối kỳ tháng trước. Dư Nợ: đối tác còn phải trả công ty; dư Có: công ty đang giữ / nợ lại đối tác.",
     no: "Phát sinh Nợ trong tháng: số tiền đối tác phải trả công ty phát sinh thêm trong kỳ (kế toán nhập).",
@@ -329,7 +328,7 @@
   }
   function vForm(p) {
     const f = form, ms = months(), st = startOf(p), earlier = !!st && st < f.month, prevEnd = at(p.id, mAdd(f.month, -1));
-    return `<form class="card" id="cnForm" novalidate><div class="cardhead"><div><h2>${f.exists ? "Sửa" : "Nhập"} số công nợ · ${esc(p.name)}</h2><p class="hint">${f.auto ? "Phải thu và đã trả của đối tác này web tự tính; ở đây chỉ nhập số dư đầu kỳ (theo MISA) cho tháng bắt đầu theo dõi hoặc khi cần chốt lại, và ghi chú." : "Nhập theo sổ kế toán (VD báo cáo Tổng hợp công nợ phải thu trên MISA)."} Dùng dấu phẩy cho phần lẻ: 4.251.667.652,10.</p></div></div>
+    return `<form class="card" id="cnForm" novalidate><div class="cardhead"><div><h2>${f.exists ? "Sửa" : "Nhập"} số công nợ · ${esc(p.name)}</h2><p class="hint">${f.auto ? "Phải thu và đã trả của đối tác này web tự tính; ở đây chỉ nhập số dư đầu kỳ (theo MISA) cho tháng bắt đầu theo dõi hoặc khi cần chốt lại, và ghi chú." : "Nhập theo sổ kế toán (VD báo cáo Tổng hợp công nợ phải thu trên MISA)."} Số tiền tính bằng đồng, dấu chấm ngăn hàng nghìn (VD 6.525.954.717).</p></div></div>
       <div class="form">
         <label for="cfMonth">Tháng<select id="cfMonth">${ms.slice().reverse().map((m) => `<option value="${m}" ${m === f.month ? "selected" : ""}>Tháng ${mLabel(m)}</option>`).join("")}</select></label>
         <label for="cfMode">Số dư đầu kỳ<select id="cfMode">${earlier ? `<option value="auto" ${f.mode === "auto" ? "selected" : ""}>Lấy cuối kỳ tháng trước${prevEnd.unknown ? "" : `: ${M(Math.abs(prevEnd.cuoi))}${prevEnd.cuoi ? (prevEnd.cuoi > 0 ? " Nợ" : " Có") : ""}`}</option>` : ""}<option value="set" ${f.mode === "set" ? "selected" : ""}>Nhập số dư đầu kỳ${earlier ? " (chốt lại)" : ""}</option></select></label>
@@ -393,19 +392,20 @@ Số của tháng này sẽ tự tính lại theo đơn hàng và sổ thu chi h
   // ---------- Excel theo mẫu MISA ----------
   function exportXls() {
     if (typeof XLSX === "undefined") return Shell.toast("Chưa tải xong thư viện Excel, thử lại sau vài giây.");
-    const sp = (v) => { v = Math.round((+v || 0) * 100) / 100; return [v > 0 ? v : "", v < 0 ? -v : ""]; };
+    const sp = (v) => { v = Math.round(+v || 0); return [v > 0 ? v : "", v < 0 ? -v : ""]; };
+    const rd = (v) => Math.round(+v || 0) || "";
     const rows = [["TỔNG HỢP CÔNG NỢ PHẢI THU KHÁCH HÀNG"], [`Tài khoản: 131, Tháng ${mLabel(MON)}`], [],
       ["Mã khách hàng", "Tên khách hàng", "TK công nợ", "Số dư đầu kỳ", "", "Phát sinh", "", "Số dư cuối kỳ", ""],
       ["", "", "", "Nợ", "Có", "Nợ", "Có", "Nợ", "Có"]];
     const T = { dau: 0, no: 0, co: 0, cuoi: 0 };
     BAN.forEach((p) => { const x = at(p.id, MON); if (!x.has || x.unknown) return; ["dau", "no", "co", "cuoi"].forEach((k) => T[k] += x[k]);
-      rows.push([p.name, p.name, p.tk, ...sp(x.dau), x.no || "", x.co || "", ...sp(x.cuoi)]); });
-    rows.push(["Tổng cộng", "", "", ...sp(T.dau), T.no || "", T.co || "", ...sp(T.cuoi)]);
+      rows.push([p.name, p.name, p.tk, ...sp(x.dau), rd(x.no), rd(x.co), ...sp(x.cuoi)]); });
+    rows.push(["Tổng cộng", "", "", ...sp(T.dau), rd(T.no), rd(T.co), ...sp(T.cuoi)]);
     const ws = XLSX.utils.aoa_to_sheet(rows);
     ws["!cols"] = [16, 22, 10, 18, 18, 18, 18, 18, 18].map((w) => ({ wch: w }));
     ws["!merges"] = [{ s: { r: 0, c: 0 }, e: { r: 0, c: 8 } }, { s: { r: 1, c: 0 }, e: { r: 1, c: 8 } }, { s: { r: 3, c: 3 }, e: { r: 3, c: 4 } }, { s: { r: 3, c: 5 }, e: { r: 3, c: 6 } }, { s: { r: 3, c: 7 }, e: { r: 3, c: 8 } },
       { s: { r: 3, c: 0 }, e: { r: 4, c: 0 } }, { s: { r: 3, c: 1 }, e: { r: 4, c: 1 } }, { s: { r: 3, c: 2 }, e: { r: 4, c: 2 } }];
-    for (let r = 5; r < rows.length; r++) for (let c = 3; c <= 8; c++) { const a = XLSX.utils.encode_cell({ r, c }); if (ws[a] && typeof ws[a].v === "number") ws[a].z = "#,##0.##"; }
+    for (let r = 5; r < rows.length; r++) for (let c = 3; c <= 8; c++) { const a = XLSX.utils.encode_cell({ r, c }); if (ws[a] && typeof ws[a].v === "number") ws[a].z = "#,##0"; }
     const wb = XLSX.utils.book_new(); XLSX.utils.book_append_sheet(wb, ws, "Cong no phai thu");
     XLSX.writeFile(wb, `cong-no-phai-thu-${MON.slice(0, 7)}.xlsx`);
   }
