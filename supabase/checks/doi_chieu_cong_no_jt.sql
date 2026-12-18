@@ -1,7 +1,7 @@
 -- Đối chiếu công nợ J&T - Phi của một tháng (CHỈ ĐỌC, không sửa gì). Đổi tháng ở dòng "thang" bên dưới.
 -- Kết quả: từng phần cấu thành 2 con số, để biết lệch ở đâu.
 --   phan = 'A. Phải thu - theo kênh'  : đơn TẠO trong tháng, Philippines, trạng thái đã giao (3, 16), chia theo kênh bán.
---                                        Web hiện chỉ lấy kênh 'fb'. Cột vnd_403 = Peso × tỷ giá thị trường (như KQKD).
+--                                        Web lấy kênh 'fb' và (chưa có kênh) = "Facebook, Mess" như KQKD. Cột vnd_403 = Peso × tỷ giá thị trường.
 --   phan = 'B. Đơn PH theo trạng thái' : mọi đơn Philippines tạo trong tháng (mọi kênh), theo trạng thái.
 --   phan = 'C. Sổ thu chi - quỹ J&T'   : giao dịch trong tháng của quỹ có tên chứa "J&T", theo loại / hạng mục.
 --                                        Web hiện chỉ lấy loại Thu, hạng mục "Thu tiền COD từ J&T", quỹ "J&T - Phi".

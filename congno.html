@@ -90,7 +90,7 @@
   // Công nợ bán hàng (tài khoản 131). Thêm đối tác: thêm một dòng ở đây (mã chỉ gồm chữ thường, số, gạch ngang).
   const BAN = [
     { id: "jt-phi", name: "J&T - Phi", kind: "Đơn vị vận chuyển (thu hộ COD)", tk: "131", auto: true,
-      how: "Phải thu trong kỳ = doanh thu đơn đã giao (đơn tạo trong tháng, thị trường Philippines, kênh Facebook/Mess, mọi dự án — như dòng “Doanh thu (đơn đã giao)” của báo cáo KQKD), đổi Peso ra VNĐ theo tỷ giá PHP bình quân tháng ở trang Tỷ giá. Đã trả trong kỳ = các giao dịch Thu “Thu tiền COD từ J&T” của quỹ J&T - Phi trên sổ thu chi. Kế toán bấm “Chốt” để giữ cố định số của tháng." },
+      how: "Phải thu trong kỳ = ô “Doanh thu (đơn đã giao)” của báo cáo Kết quả kinh doanh lọc kênh “Facebook, Mess” (Mess = đơn chưa gắn kênh): đơn tạo trong tháng, thị trường Philippines, mọi dự án, đổi Peso ra VNĐ theo tỷ giá của thị trường như KQKD. Đã trả trong kỳ = các giao dịch Thu “Thu tiền COD từ J&T” của quỹ J&T - Phi trên sổ thu chi. Kế toán bấm “Chốt” để giữ cố định số của tháng." },
     { id: "thuan-phong", name: "Thuận Phong", kind: "Đối tác", tk: "131" },
     { id: "shopee", name: "Shopee", kind: "Sàn thương mại điện tử", tk: "131" },
     { id: "tiktok", name: "TikTok", kind: "Sàn thương mại điện tử", tk: "131" },
@@ -384,7 +384,7 @@ Phải thu và đã trả của tháng này sẽ được lưu cố định theo
 Số của tháng này sẽ tự tính lại theo đơn hàng và sổ thu chi hiện tại (có thể khác số đã chốt), và cuối kỳ các tháng sau cũng tính lại.`;
     if (!confirm(msg)) return;
     const r = await sb.rpc("cong_no_chot", { p_partner: pid, p_month: m, p_lock: on });
-    if (r.error) return Shell.toast(/cong_no_chot|schema cache|function/i.test(r.error.message || "") ? "Database chưa có phần chốt công nợ: admin chạy file SQL 20261224010000_cong_no_jt.sql." : r.error.message, { err: true });
+    if (r.error) return Shell.toast(/cong_no_chot|schema cache|function/i.test(r.error.message || "") ? "Database chưa có phần chốt công nợ: admin chạy file SQL 20261224010000_cong_no_jt.sql rồi 20261224020000_cong_no_jt_kenh.sql." : r.error.message, { err: true });
     LOG.delete(pid); await load();
     Shell.toast(on ? `Đã chốt công nợ ${p.name} tháng ${mLabel(m)}.` : `Đã mở chốt công nợ ${p.name} tháng ${mLabel(m)}.`);
   }
