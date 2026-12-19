@@ -28,7 +28,7 @@
 <script src="config.js?v=20261212c"></script>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.109.0/dist/umd/supabase.js"></script>
 <script src="js/auth.js?v=20261224a"></script>
-<script src="js/shell.js?v=20261224a"></script>
+<script src="js/shell.js?v=20261225a"></script>
 <script>
 (async function () {
   const ME = await Auth.requireAuth();
@@ -68,7 +68,9 @@
   const CAN_WRITE = ["admin", "quan_ly", "ke_toan", "kho", "ke_toan_vien"].includes(ME.role);
   // Kế toán viên: nhập phiếu kho, gửi phiếu kiểm kho; không xoá phiếu / số kiểm kho, không sửa combo, gộp mã, mốc hàng hoàn (database cũng chặn).
   const NO_DEL = ME.role === "ke_toan_vien", CAN_SETUP = CAN_WRITE && !NO_DEL;
-  const CAN_CFG = ["admin", "quan_ly"].includes(ME.role);
+  // Cấu hình kho: admin, quản lý, kế toán (database: file SQL 20261225000000_ke_toan_cau_hinh_kho.sql; xoá kho chỉ admin, quản lý).
+  const CAN_CFG = ["admin", "quan_ly", "ke_toan"].includes(ME.role);
+  const NO_WH_RIGHT = ME.role === "ke_toan" ? "Tài khoản kế toán chưa được sửa kho trên database: admin chạy file SQL 20261225000000_ke_toan_cau_hinh_kho.sql trong Supabase → SQL Editor, rồi thử lại." : "Tài khoản này không có quyền sửa kho.";
   // Đối chiếu / cập nhật ngày hoàn theo POS: kế toán viên cũng dùng được (chỉ ghi lại đơn theo POS, không xoá gì).
   const CAN_POSFIX = CAN_APPROVE || ME.role === "ke_toan_vien";
   let NT = null;
@@ -1516,7 +1518,7 @@
     if (cfgEdit.id) res = await sb.from("warehouses").update(withCode({ name, pos_names: pos, note: note || null, active: $("#cActive").checked })).eq("id", cfgEdit.id).select("id");
     else { const base = slug(code || name); let id = base, i = 2; while (WH.some((w) => w.id === id)) id = base + "_" + i++; res = await sb.from("warehouses").insert(withCode({ id, name, pos_names: pos, note: note || null, sort: WH.length + 1 })).select("id"); }
     if (res.error) return bad(/warehouses_code_uniq|duplicate/i.test(res.error.message) ? `Mã kho “${esc(code)}” đã có. Chọn mã khác.` : /skip_pos_nhap/i.test(res.error.message) ? "Database chưa có tuỳ chọn này: admin chạy file SQL 20261223150000_kho_khong_nhap_pos.sql trên Supabase." : /code_variant/i.test(res.error.message) ? "Database chưa có phần mã mẫu mã: admin chạy file SQL 20261223130000_ma_mau_ma.sql trên Supabase." : /code/i.test(res.error.message) && /column/i.test(res.error.message) ? "Database chưa có cột Mã kho: admin chạy file SQL 20261223090000_ma_kho.sql trên Supabase." : "Chưa lưu được: " + esc(res.error.message));
-    if (!res.data || !res.data.length) return bad("Tài khoản này không có quyền sửa kho.");
+    if (!res.data || !res.data.length) return bad(NO_WH_RIGHT);
     if (cvOn) {
       // Đơn cũ chưa có mã mẫu mã: điền dần từng đợt (mỗi đợt vài trăm đơn) để không quá thời gian chờ.
       const box = document.querySelector("#cfgForm .msg"); let done = 0;
@@ -1535,8 +1537,8 @@
   async function mapShop(shopId, whId) {
     for (const w of WH) {
       const ids = w.pos_shop_ids || [], has = ids.includes(shopId);
-      if (w.id === whId && !has) { const r = await sb.from("warehouses").update({ pos_shop_ids: [...ids, shopId] }).eq("id", w.id); if (r.error) return Shell.toast("Chưa lưu được: " + r.error.message, { err: 1 }); }
-      if (w.id !== whId && has) { const r = await sb.from("warehouses").update({ pos_shop_ids: ids.filter((x) => x !== shopId) }).eq("id", w.id); if (r.error) return Shell.toast("Chưa lưu được: " + r.error.message, { err: 1 }); }
+      if (w.id === whId && !has) { const r = await sb.from("warehouses").update({ pos_shop_ids: [...ids, shopId] }).eq("id", w.id).select("id"); if (r.error) return Shell.toast("Chưa lưu được: " + r.error.message, { err: 1 }); if (!(r.data || []).length) return Shell.toast(NO_WH_RIGHT, { err: 1 }); }
+      if (w.id !== whId && has) { const r = await sb.from("warehouses").update({ pos_shop_ids: ids.filter((x) => x !== shopId) }).eq("id", w.id).select("id"); if (r.error) return Shell.toast("Chưa lưu được: " + r.error.message, { err: 1 }); if (!(r.data || []).length) return Shell.toast(NO_WH_RIGHT, { err: 1 }); }
     }
     const nm = ((POSSHOP || []).find((x) => x.id === shopId) || {}).name || shopId;
     Shell.toast(whId ? `Đã chọn: shop “${nm}” tính vào ${whName(whId)}. Nhớ bấm “Lấy phiếu nhập từ POS” để xếp lại phiếu nhập cũ.` : `Đã bỏ chọn shop “${nm}”.`);
@@ -1546,8 +1548,8 @@
     // Bỏ tên này khỏi kho cũ, thêm vào kho mới.
     for (const w of WH) {
       const has = (w.pos_names || []).some((x) => x.toLowerCase() === posName.toLowerCase());
-      if (w.id === whId && !has) { const r = await sb.from("warehouses").update({ pos_names: [...(w.pos_names || []), posName] }).eq("id", w.id); if (r.error) return Shell.toast("Chưa gán được: " + r.error.message, { err: 1 }); }
-      if (w.id !== whId && has) { const r = await sb.from("warehouses").update({ pos_names: w.pos_names.filter((x) => x.toLowerCase() !== posName.toLowerCase()) }).eq("id", w.id); if (r.error) return Shell.toast("Chưa gán được: " + r.error.message, { err: 1 }); }
+      if (w.id === whId && !has) { const r = await sb.from("warehouses").update({ pos_names: [...(w.pos_names || []), posName] }).eq("id", w.id).select("id"); if (r.error) return Shell.toast("Chưa gán được: " + r.error.message, { err: 1 }); if (!(r.data || []).length) return Shell.toast(NO_WH_RIGHT, { err: 1 }); }
+      if (w.id !== whId && has) { const r = await sb.from("warehouses").update({ pos_names: w.pos_names.filter((x) => x.toLowerCase() !== posName.toLowerCase()) }).eq("id", w.id).select("id"); if (r.error) return Shell.toast("Chưa gán được: " + r.error.message, { err: 1 }); if (!(r.data || []).length) return Shell.toast(NO_WH_RIGHT, { err: 1 }); }
     }
     Shell.toast(whId ? `Đã gán “${posName}” vào ${whName(whId)}.` : `Đã bỏ gán “${posName}”.`); await loadAll();
   }
