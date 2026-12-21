@@ -27,8 +27,8 @@
 <script defer src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
 <script src="config.js?v=20261212c"></script>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.109.0/dist/umd/supabase.js"></script>
-<script src="js/auth.js?v=20261224a"></script>
-<script src="js/shell.js?v=20261225a"></script>
+<script src="js/auth.js?v=20261225b"></script>
+<script src="js/shell.js?v=20261225b"></script>
 <script>
 (async function () {
   const ME = await Auth.requireAuth();
@@ -60,17 +60,18 @@
   const today = isoD(new Date());
   const WHO = ME.full_name || ME.email || "";
   // Duyệt phiếu kiểm cả kho: kế toán / quản lý / admin. Vai trò Kho chỉ gửi phiếu, không chốt số.
-  const CAN_APPROVE = ["admin", "quan_ly", "ke_toan"].includes(ME.role), IS_KHO = ME.role === "kho";
+  // Kế toán viên: đủ quyền kho như kế toán (file SQL 20261225020000_ktv_full_kho.sql).
+  const CAN_APPROVE = ["admin", "quan_ly", "ke_toan", "ke_toan_vien"].includes(ME.role), IS_KHO = ME.role === "kho";
   // Kho chỉ xoá được phiếu kho do chính mình nhập trong 24 giờ (khi database đã bật bước duyệt).
   const canDelMove = (m) => CAN_WRITE && !NO_DEL && (!DRAFT_OK || !IS_KHO || (m && m.created_by === ME.id && Date.now() - new Date(m.created_at).getTime() < 864e5));
   const BIG = (diff, web) => Math.abs(diff) >= 5 && Math.abs(diff) >= 0.02 * Math.max(Math.abs(web), 1);   // lệch lớn: từ 5 cái và từ 2% trở lên
 
   const CAN_WRITE = ["admin", "quan_ly", "ke_toan", "kho", "ke_toan_vien"].includes(ME.role);
-  // Kế toán viên: nhập phiếu kho, gửi phiếu kiểm kho; không xoá phiếu / số kiểm kho, không sửa combo, gộp mã, mốc hàng hoàn (database cũng chặn).
-  const NO_DEL = ME.role === "ke_toan_vien", CAN_SETUP = CAN_WRITE && !NO_DEL;
+  // Kế toán viên: đủ quyền kho như kế toán, kể cả xoá phiếu / số kiểm kho, combo, gộp mã, mốc hàng hoàn (chủ dự án quyết định 21/12/2026).
+  const NO_DEL = false, CAN_SETUP = CAN_WRITE && !NO_DEL;
   // Cấu hình kho: admin, quản lý, kế toán (database: file SQL 20261225000000_ke_toan_cau_hinh_kho.sql; xoá kho chỉ admin, quản lý).
-  const CAN_CFG = ["admin", "quan_ly", "ke_toan"].includes(ME.role);
-  const NO_WH_RIGHT = ME.role === "ke_toan" ? "Tài khoản kế toán chưa được sửa kho trên database: admin chạy file SQL 20261225000000_ke_toan_cau_hinh_kho.sql trong Supabase → SQL Editor, rồi thử lại." : "Tài khoản này không có quyền sửa kho.";
+  const CAN_CFG = ["admin", "quan_ly", "ke_toan", "ke_toan_vien"].includes(ME.role);
+  const NO_WH_RIGHT = ME.role === "ke_toan" ? "Tài khoản kế toán chưa được sửa kho trên database: admin chạy file SQL 20261225000000_ke_toan_cau_hinh_kho.sql trong Supabase → SQL Editor, rồi thử lại." : ME.role === "ke_toan_vien" ? "Tài khoản kế toán viên chưa được sửa kho trên database: admin chạy file SQL 20261225000000_ke_toan_cau_hinh_kho.sql rồi 20261225020000_ktv_full_kho.sql trong Supabase → SQL Editor, rồi thử lại." : "Tài khoản này không có quyền sửa kho.";
   // Đối chiếu / cập nhật ngày hoàn theo POS: kế toán viên cũng dùng được (chỉ ghi lại đơn theo POS, không xoá gì).
   const CAN_POSFIX = CAN_APPROVE || ME.role === "ke_toan_vien";
   let NT = null;
