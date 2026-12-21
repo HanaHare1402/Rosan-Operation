@@ -25,7 +25,8 @@
     marketing: ["tongquan", "nhansu", "sanpham", "tonkho", "donhang", "kpi", "chiphi", "canhbao"],
     ke_toan: ["tongquan", "tonkho", "donhang", "kqkd", "kpi", "chiphi", "canhbao", "caidat", "dongtien", "congno", "doisoat", "congviec", "tygia", "giavon"],
     // Kế toán viên: chỉ Nhập xuất tồn (nhập phiếu, gửi phiếu kiểm kho), Sổ thu chi của Dòng tiền (thêm, sửa giao dịch) và việc của mình.
-    // Không xoá được phiếu kho, giao dịch, chứng từ nào; database chặn cả xoá lẫn đọc số liệu khác (file SQL 20261223010000_ke_toan_vien.sql).
+    // Kho hàng / Nhập xuất tồn: đủ quyền như kế toán, kể cả xoá (file SQL 20261225020000_ktv_full_kho.sql).
+    // Phần khác: không xoá được giao dịch, chứng từ nào; database chặn cả xoá lẫn đọc số liệu khác (file SQL 20261223010000_ke_toan_vien.sql).
     ke_toan_vien: ["tonkho", "dongtien", "congno", "doisoat", "congviec", "tygia", "giavon"],   // Tỷ giá, Giá vốn: chỉ xem
     van_don: ["donhang", "canhbao", "congviec"],
     kho: ["sanpham", "tonkho", "donhang", "canhbao", "congviec"],

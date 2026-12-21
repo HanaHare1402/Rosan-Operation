@@ -58,7 +58,7 @@
     ["Báo cáo", [["kqkd", "Kết quả kinh doanh", "chart"], ["bc", "Nhập xuất tồn", "list"], ["dongtien", "Dòng tiền", "coins"], ["congno", "Công nợ", "book"], ["tygia", "Tỷ giá", "fx"], ["giavon", "Giá vốn", "tag"]]],
     ["Công việc", [["congviec", "Kế hoạch công việc", "task"]]],
   ];
-  const BC_ROLES = ["admin", "lanh_dao", "quan_ly", "ke_toan", "ke_toan_vien"], WHCFG_ROLES = ["admin", "quan_ly", "ke_toan"];
+  const BC_ROLES = ["admin", "lanh_dao", "quan_ly", "ke_toan", "ke_toan_vien"], WHCFG_ROLES = ["admin", "quan_ly", "ke_toan", "ke_toan_vien"];
   // Các mục của trang Cài đặt, chia nhóm: [khoá, nhãn, mô tả, đường dẫn, id số đỏ].
   const SET_GROUPS = [
     ["Tổ chức", "users", [["danhmuc", "Danh mục", "Dự án, team, thị trường, kênh, nhân sự"], ["chuakhaibao", "Chưa khai báo", "Tên trên POS chưa khớp danh mục", "", "unmappedCnt"], ["taikhoan", "Tài khoản", "Tạo tài khoản, cấp vai trò và phạm vi xem"]]],
