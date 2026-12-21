@@ -152,7 +152,8 @@ begin
     end if;
   end if;
   -- stock_flow_old
-  select md5(prosrc), pg_get_functiondef(oid) into h, d from pg_proc where oid = to_regprocedure('public.stock_flow_old(text,date,date)');
+  -- So bản không tính quyền kế toán viên (file 20261225010000 có thể đã thêm trước).
+  select md5(replace(prosrc, ', ''ke_toan_vien''', '')), pg_get_functiondef(oid) into h, d from pg_proc where oid = to_regprocedure('public.stock_flow_old(text,date,date)');
   if h is null then raise exception 'Chưa có hàm public.stock_flow_old(text,date,date) trên database - đã huỷ, không thay đổi gì. Gửi thông báo này cho người hỗ trợ.'; end if;
   if h <> '10b9431f0f31ee807ee10e93623d2846' then
     if h <> '1af4214693ad6c519485a3620cb13d6a' then
@@ -161,12 +162,13 @@ begin
     d := replace(d, $r$public.stock_moves m join w on w.id = m.wh_id$r$, $r$public.stock_moves_v m join w on w.id = m.wh_id$r$);
     d := replace(d, $r$public.stock_parts(i->>'code') p$r$, $r$public.stock_parts(i->>'code') p0 cross join lateral (select case when w.cv then public.stock_vkey(p0.code) else p0.code end as code, p0.qty) p$r$);
     execute d;
-    if (select md5(prosrc) from pg_proc where oid = to_regprocedure('public.stock_flow_old(text,date,date)')) <> '10b9431f0f31ee807ee10e93623d2846' then
+    if (select md5(replace(prosrc, ', ''ke_toan_vien''', '')) from pg_proc where oid = to_regprocedure('public.stock_flow_old(text,date,date)')) <> '10b9431f0f31ee807ee10e93623d2846' then
       raise exception 'Sửa hàm public.stock_flow_old(text,date,date) ra kết quả khác dự kiến - đã huỷ, không thay đổi gì. Gửi thông báo này cho người hỗ trợ.';
     end if;
   end if;
   -- stock_flow_new
-  select md5(prosrc), pg_get_functiondef(oid) into h, d from pg_proc where oid = to_regprocedure('public.stock_flow_new(text,date,date)');
+  -- So bản không tính quyền kế toán viên (file 20261225010000 có thể đã thêm trước).
+  select md5(replace(prosrc, ', ''ke_toan_vien''', '')), pg_get_functiondef(oid) into h, d from pg_proc where oid = to_regprocedure('public.stock_flow_new(text,date,date)');
   if h is null then raise exception 'Chưa có hàm public.stock_flow_new(text,date,date) trên database - đã huỷ, không thay đổi gì. Gửi thông báo này cho người hỗ trợ.'; end if;
   if h <> '4a4dc2ec3deb9a64d4ac6c726cfec75f' then
     if h <> '74f9200f82ebdc5d34afd0c2a1aa3f44' then
@@ -175,7 +177,7 @@ begin
     d := replace(d, $r$public.stock_moves m join w on w.id = m.wh_id$r$, $r$public.stock_moves_v m join w on w.id = m.wh_id$r$);
     d := replace(d, $r$cross join lateral public.stock_parts(f.code) p$r$, $r$cross join lateral public.stock_parts(f.code) p0 cross join lateral (select case when (select w.cv from w) then public.stock_vkey(p0.code) else p0.code end as code, p0.qty) p$r$);
     execute d;
-    if (select md5(prosrc) from pg_proc where oid = to_regprocedure('public.stock_flow_new(text,date,date)')) <> '4a4dc2ec3deb9a64d4ac6c726cfec75f' then
+    if (select md5(replace(prosrc, ', ''ke_toan_vien''', '')) from pg_proc where oid = to_regprocedure('public.stock_flow_new(text,date,date)')) <> '4a4dc2ec3deb9a64d4ac6c726cfec75f' then
       raise exception 'Sửa hàm public.stock_flow_new(text,date,date) ra kết quả khác dự kiến - đã huỷ, không thay đổi gì. Gửi thông báo này cho người hỗ trợ.';
     end if;
   end if;
