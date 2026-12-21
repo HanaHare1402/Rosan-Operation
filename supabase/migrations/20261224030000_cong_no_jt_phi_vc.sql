@@ -1,12 +1,12 @@
 -- Công nợ J&T - Phi: thêm cột "Chi phí vận chuyển phải trả J&T" (J&T trừ vào tiền COD).
 -- Chạy SAU 20261224020000_cong_no_jt_kenh.sql. Chạy lại nhiều lần không lỗi.
 --
--- Chi phí vận chuyển = 3 dòng của báo cáo KQKD (lọc kênh "Facebook, Mess"), cùng cách tính:
+-- Chi phí vận chuyển = dòng 1 + 3 của báo cáo KQKD (lọc kênh "Facebook, Mess"), cùng cách tính (chủ dự án chốt 21/12/2026):
 --   1. Chi phí vận chuyển: cước thật theo file của hãng (bảng ship_fees) của các đơn ĐÃ GỬI (tạo trong tháng); đơn chưa có
 --      trong file tạm tính bằng cước trung bình của các đơn đã có. Tháng chưa có file cước nào: số đơn đã gửi × mức cước / đơn
 --      trong Thông số KPI (mặc định 60 ₱). Tiền ₱ × tỷ giá thị trường.
 --   3. Phí dịch vụ vận chuyển = 1,12% doanh thu đơn đã giao (1% + VAT 12%).
---   4. Phí dịch vụ NEMI = 1% doanh thu đơn đã giao.
+--   (Phí dịch vụ NEMI KHÔNG tính vào chi phí vận chuyển; cột nemi chỉ để tham khảo.)
 -- Cuối kỳ = Đầu kỳ + Phải thu − Đã trả − Chi phí vận chuyển.
 -- Đối tác nhập tay cũng có ô này (chi phí đối tác trừ vào công nợ), mặc định 0.
 
@@ -88,7 +88,7 @@ language sql stable security definer set search_path = public set jit = off as $
                       else x.n_gui * x.rate * x.ship_local end, 2) as ship                                          -- chưa có file: ước tính
     from x
   )
-  select y.m, y.no, y.co, y.ship + round(y.no * 1.12 / 100, 2) + round(y.no / 100, 2), y.php, round(y.rate, 4), true, y.n_don, y.n_txn,
+  select y.m, y.no, y.co, y.ship + round(y.no * 1.12 / 100, 2), y.php, round(y.rate, 4), true, y.n_don, y.n_txn,
          y.ship, round(y.no * 1.12 / 100, 2), round(y.no / 100, 2), y.n_gui, y.n_cuoc, y.n_cuoc = 0
   from y order by 1
 $$;
