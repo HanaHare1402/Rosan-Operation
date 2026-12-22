@@ -956,7 +956,9 @@
         <label>${qLabel}<input type="number" class="mQty" step="any" min="0" inputmode="decimal" value="${esc(l.qty)}" aria-label="${qLabel} dòng ${i + 1}"></label>
         <button type="button" class="icon-btn" data-delline="${i}" aria-label="Bỏ dòng ${i + 1}" title="Bỏ dòng" ${f.lines.length < 2 ? "disabled" : ""}>${Shell.icon("x")}</button>
         <div class="mhint" id="mh${i}">${lineHint(l)}</div></div>`).join("")}</div>
-      <div class="formrow"><button type="button" class="btn ghost sm" id="mAdd">+ Thêm dòng</button></div>
+      <div class="formrow"><button type="button" class="btn ghost sm" id="mAdd">+ Thêm dòng</button>${f.at === "kiem" ? "" : `
+        <button type="button" class="btn ghost sm" id="mFileBtn">Tải từ file Excel</button><input type="file" id="mFile" accept=".xlsx,.xls,.csv" hidden>
+        <button type="button" class="lnk" id="mTpl">Tải file mẫu</button> ${tip("File Excel / CSV có cột Mã sản phẩm và cột Số lượng (tên cột chứa chữ “mã” và “số lượng”). Mỗi dòng một sản phẩm; mã trùng được cộng dồn. Các dòng trong file được thêm vào phiếu để cậu kiểm tra lại trước khi bấm Lưu phiếu.")}`}</div>
       ${f.at === "kiem" && kPast(f) && SINCE.err && SINCE.key === f.wh + "|" + kAsof(f) ? `<div class="msg warn" role="status">Chưa tính được tồn tại thời điểm đếm${/stock_since|schema cache/i.test(SINCE.err) ? ": database chưa có hàm, nhờ admin chạy file SQL 20261209020000_stock_since.sql trên Supabase" : " (" + esc(SINCE.err) + ")"}. Tạm thời chỉ lưu được khi chọn <b>Cuối ngày hôm nay</b> (so với tồn lúc này).</div>` : ""}
       <div class="msg" id="mMsg" role="status">${formMsg}</div>
       <div class="formrow"><button type="submit" class="btn">${f.at === "kiem" ? "Lưu số đếm" : "Lưu phiếu"}</button><button type="button" class="btn ghost" id="mCancel">Huỷ</button></div>
@@ -1211,6 +1213,50 @@
     const md = document.querySelector('input[name="kMode"]:checked'); if (md) kiem.av = md.value === "av";
     if (kiem.av) { kiem.day = today; kiem.end = false; } }
   const findCol = (keys, tests) => { for (const t of tests) { const k = keys.find((x) => t(x.toLowerCase())); if (k) return k; } return null; };
+  // Phiếu kho (nhập / chuyển / điều chỉnh): đọc file Excel / CSV có cột Mã sản phẩm + Số lượng, thêm vào các dòng của phiếu.
+  function parseMoveFile(file) {
+    readForm();
+    const bad = (t) => { formMsg = `<span class="neg">${t}</span>`; paint(); };
+    if (typeof XLSX === "undefined") return bad("Không tải được thư viện đọc Excel. Thử lưu file thành .csv rồi tải lại.");
+    const rd = new FileReader();
+    rd.onload = (e) => {
+      try {
+        const isCsv = /\.csv$/i.test(file.name);
+        const wb = isCsv ? XLSX.read(new TextDecoder("utf-8").decode(e.target.result).replace(/^\ufeff/, ""), { type: "string" }) : XLSX.read(new Uint8Array(e.target.result), { type: "array" });
+        const data = XLSX.utils.sheet_to_json(wb.Sheets[wb.SheetNames[0]], { defval: "" });
+        const keys = data.length ? Object.keys(data[0]) : [];
+        const kc = findCol(keys, [(x) => x.includes("mã"), (x) => /code|sku/.test(x)]);
+        const kq = findCol(keys, [(x) => x.includes("số lượng") || /^sl$|qty|quantity/.test(x), (x) => x.includes("thực tế")]);
+        if (!kc || !kq) return bad(`File cần có cột <b>Mã sản phẩm</b> và cột <b>Số lượng</b>. Cột đang có: ${keys.map(esc).join(", ") || "không có"}. Bấm “Tải file mẫu” để xem mẫu.`);
+        const m = new Map(), badQ = []; let blank = 0, merged = 0;
+        data.forEach((r, i) => {
+          const code = String(r[kc]).trim(), raw = String(r[kq]).trim().replace(/\s/g, "");
+          if (!code && !raw) return;
+          if (!code || raw === "") { blank++; return; }
+          const q = +raw.replace(/\.(?=\d{3}(\D|$))/g, "").replace(",", ".");
+          if (!isFinite(q) || q < 0) { badQ.push(`dòng ${i + 2} (${code}): “${r[kq]}”`); return; }
+          const k = pk(code), o = m.get(k); if (o) { o.qty += q; merged++; } else m.set(k, { code, qty: q });
+        });
+        if (badQ.length) return bad(`Số lượng không hợp lệ ở ${badQ.length} dòng: ${badQ.slice(0, 5).map(esc).join("; ")}${badQ.length > 5 ? "…" : ""}. Sửa trong file rồi tải lại.`);
+        if (!m.size) return bad("File không có dòng nào có mã và số lượng.");
+        // Giữ các dòng đã gõ tay (bỏ dòng trống), thêm dòng từ file.
+        const keep = form.lines.filter((l) => l.code || l.qty !== "");
+        const add = [...m.values()].map((x) => { const p = KNOWN.get(pk(x.code)); return { code: p ? p.code : x.code, name: p ? p.name : "", qty: String(x.qty) }; });
+        form.lines = keep.concat(add);
+        const unknown = add.filter((l) => !KNOWN.has(pk(l.code)) && !R.some((x) => x.pk === pk(l.code))).length;
+        formMsg = `<span class="pos">Đã thêm ${N(add.length)} dòng từ file ${esc(file.name)}${merged ? ` (gộp ${N(merged)} dòng trùng mã)` : ""}${blank ? `, bỏ ${N(blank)} dòng thiếu mã hoặc số lượng` : ""}.</span>${unknown ? ` <span class="neg">${N(unknown)} mã chưa có trên web — kiểm tra lại chính tả.</span>` : ""} Xem lại rồi bấm “Lưu phiếu”.`;
+        paint();
+      } catch (x) { bad("Không đọc được file: " + esc(x.message) + ". Kiểm tra file là .xlsx hoặc .csv."); }
+    };
+    rd.readAsArrayBuffer(file);
+  }
+  function moveTemplate() {
+    if (typeof XLSX === "undefined") return Shell.toast("Chưa tải xong thư viện Excel, thử lại sau vài giây.");
+    const ws = XLSX.utils.aoa_to_sheet([["Mã sản phẩm", "Số lượng", "Tên sản phẩm (không bắt buộc)"], ["MA-VI-DU", 10, "Sản phẩm ví dụ"]]);
+    ws["!cols"] = [{ wch: 22 }, { wch: 12 }, { wch: 36 }];
+    const wb = XLSX.utils.book_new(); XLSX.utils.book_append_sheet(wb, ws, "Phieu kho");
+    XLSX.writeFile(wb, "mau-phieu-kho.xlsx");
+  }
   function parseCount(file) {
     readKiem();
     if (typeof XLSX === "undefined") { kiem.msg = "Không tải được thư viện đọc Excel. Thử lưu file thành .csv rồi tải lại."; paint(); return; }
@@ -1579,6 +1625,8 @@
     if (e.target.closest("[data-back]")) { S.detail = null; return paint(); }
     const go = e.target.closest("[data-go]"); if (go) { if (go.dataset.gowh) { S.gowh = go.dataset.gowh; kiem = null; } return setTab(go.dataset.go); }
     const nf2 = e.target.closest("[data-newform]"); if (nf2) { newForm(nf2.dataset.newform, nf2.dataset.code); if (nf2.dataset.at === "kiem") { form.at = "kiem"; form.end = true; if (kiem) { if (kiem.wh) form.wh = kiem.wh; kiem.open = false; } } else if (tab !== "phieu") { tab = "phieu"; S.detail = null; try { history.replaceState(null, "", "#phieu"); } catch (x) {} } paint(); const c = document.querySelector(".mCode"); if (c) (c.value ? document.querySelector(".mQty") : c).focus(); return; }
+    if (e.target.closest("#mTpl")) return moveTemplate();
+    if (e.target.closest("#mFileBtn")) { const fi = document.getElementById("mFile"); if (fi) { fi.value = ""; fi.click(); } return; }
     if (e.target.closest("#mAdd")) { readForm(); form.lines.push({ code: "", name: "", qty: "" }); paint(); const c = document.querySelectorAll(".mCode"); c[c.length - 1].focus(); return; }
     const dl = e.target.closest("[data-delline]"); if (dl) { readForm(); form.lines.splice(+dl.dataset.delline, 1); return paint(); }
     if (e.target.closest("#mCancel")) { form = null; return paint(); }
@@ -1732,6 +1780,7 @@
     if (form && (e.target.id === "fWh" || e.target.id === "fTo" || (form.at === "kiem" && (e.target.id === "fDay" || e.target.name === "fEnd")))) { readForm(); paint(); if (form.at === "kiem") loadSince(); return; }
     if (e.target.id === "kWh" || e.target.id === "kDay" || e.target.name === "kEnd" || e.target.name === "kRet" || e.target.name === "kMode") { readKiem(); if (e.target.id === "kWh" || e.target.name === "kMode") { kiem.rows = null; kiem.msg = ""; } return paint(); }
     if (e.target.id === "kFile" && e.target.files[0]) { loadKnown().then(() => parseCount(e.target.files[0])); return; }
+    if (e.target.id === "mFile" && e.target.files[0]) { const fl = e.target.files[0]; loadKnown().then(() => parseMoveFile(fl)); return; }
     const mp = e.target.closest("[data-mappos]"); if (mp) return mapPos(mp.dataset.mappos, mp.value);
     const ms = e.target.closest("[data-mapshop]"); if (ms) return mapShop(ms.dataset.mapshop, ms.value);
   });
