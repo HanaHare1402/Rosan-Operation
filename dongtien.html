@@ -1555,7 +1555,32 @@
       ${vFundAds(e)}
       <div class="msg ${e.cls || ""}" role="status">${e.msg || ""}</div>
       <div class="formrow"><button type="submit" class="btn sm">Lưu quỹ</button><button type="button" class="btn ghost sm" id="feCancel">Huỷ</button>
-        ${e.id ? `<span class="grow"></span><button type="button" class="btn ghost sm" id="feDel">${e.arm ? "Bấm lần nữa để xoá quỹ" : "Xoá quỹ"}</button>` : ""}</div></form></div>`;
+        ${e.id ? `<span class="grow"></span><button type="button" class="btn ghost sm" id="feDel">${e.arm ? "Bấm lần nữa để xoá quỹ" : "Xoá quỹ"}</button>` : ""}</div>
+      ${e.id && CAN_WRITE ? vFundMerge(e) : ""}</form></div>`;
+  }
+  // Gộp quỹ trùng (VD "Gearova.store" và "gearova.store"): mọi giao dịch, số dư đầu, tài khoản quảng cáo chuyển sang quỹ giữ lại, rồi xoá quỹ này.
+  function vFundMerge(e) {
+    const me = byId(FUNDS, e.id) || {}, low = (x) => String(x || "").trim().toLowerCase();
+    const others = FUNDS.filter((f) => f.id !== e.id && f.currency === me.currency)
+      .sort((a, b) => (low(b.name) === low(me.name)) - (low(a.name) === low(me.name)) || String(a.name).localeCompare(String(b.name), "vi"));
+    const pick = e.mergeTo ?? ((others[0] && low(others[0].name) === low(me.name)) ? others[0].id : "");
+    return `<details class="rznote" style="margin-top:12px"${e.mergeOpen || pick ? " open" : ""}><summary>Gộp quỹ này vào quỹ khác</summary>
+      <p class="hint keep" style="margin:6px 0">Dùng khi có 2 quỹ trùng nhau. Mọi giao dịch thu / chi / chuyển quỹ, số dư đầu và tài khoản quảng cáo của quỹ “${esc(me.name)}” chuyển sang quỹ được chọn; sau đó quỹ “${esc(me.name)}” bị xoá. Chỉ gộp được hai quỹ cùng loại tiền (${esc(me.currency || "")}).</p>
+      ${others.length ? `<div class="frow"><label class="grow">Gộp vào quỹ (giữ lại)<select id="feMergeTo"><option value="">Chọn quỹ giữ lại</option>${others.map((f) => `<option value="${esc(f.id)}" ${f.id === pick ? "selected" : ""}>${esc(f.name)}${low(f.name) === low(me.name) ? " — trùng tên" : ""}${f.active ? "" : " (ngừng dùng)"}</option>`).join("")}</select></label>
+        <button type="button" class="btn ghost sm" id="feMerge" ${e.merging ? "disabled" : ""}>${e.merging ? '<span class="spinner"></span> Đang gộp…' : "Gộp quỹ"}</button></div>` : '<p class="muted">Không có quỹ nào khác cùng loại tiền để gộp.</p>'}
+    </details>`;
+  }
+  async function mergeFund() {
+    const sel = document.getElementById("feMergeTo"), to = sel ? sel.value : "", a = byId(FUNDS, FE.id), b = byId(FUNDS, to);
+    if (!b) { FE.msg = "Chọn quỹ giữ lại."; FE.cls = "neg"; return paint(); }
+    if (!confirm(`Gộp quỹ “${a.name}” vào quỹ “${b.name}”?\n\nMọi giao dịch, số dư đầu, tài khoản quảng cáo của “${a.name}” chuyển sang “${b.name}”, rồi quỹ “${a.name}” bị xoá. Không hoàn tác được (lịch sử sửa từng giao dịch vẫn ghi lại quỹ cũ).`)) return;
+    FE.merging = true; FE.mergeTo = to; paint();
+    const r = await sb.rpc("cash_fund_merge", { p_from: a.id, p_into: b.id });
+    FE.merging = false;
+    if (r.error) { FE.msg = /cash_fund_merge|schema cache|function/i.test(r.error.message || "") ? "Database chưa có chức năng gộp quỹ: admin chạy file SQL 20261225030000_gop_quy.sql trong Supabase → SQL Editor, rồi thử lại." : esc(r.error.message); FE.cls = "neg"; return paint(); }
+    const d = r.data || {};
+    Shell.toast(`Đã gộp quỹ “${a.name}” vào “${b.name}”: chuyển ${N(d.moved || 0)} giao dịch.${d.self_transfer ? ` ${N(d.self_transfer)} phiếu chuyển quỹ giữa hai quỹ này giờ là chuyển trong cùng quỹ (không đổi số dư).` : ""}`);
+    FE = null; await loadBase(); L.key = ""; await loadSum(true); paint(); if (tab === "so") loadLedger();
   }
   function vFundAds(e) {
     const head = `<legend>Chi phí ads Facebook ${tip("Quỹ này trả tiền quảng cáo cho các tài khoản Facebook được chọn (VD agency nạp tiền ads). Mỗi ngày web tự ghi một phiếu chi “Chi tiền quảng cáo, MKT” bằng tổng chi phí Facebook của các tài khoản đó, số lấy từ thẻ Facebook ở trang Chi phí ads. Facebook cập nhật số thì phiếu tự sửa theo.")}</legend>`;
@@ -1584,6 +1609,7 @@
     if (FE.team_id && !FE.project_id) FE.project_id = teamProj(FE.team_id) || "";
     if (document.querySelector(".feAds")) FE.ads = [...document.querySelectorAll(".feAds:checked")].map((x) => x.value);
     FE.ads_from = g("feAdsFrom") ?? FE.ads_from;
+    const mt = g("feMergeTo"); if (mt !== undefined) FE.mergeTo = mt;
   }
   async function saveFund() {
     readFund(); const e = FE, open = e.open === "" || e.open == null ? null : num(e.open), rate = num(e.rate);
@@ -1678,6 +1704,7 @@
     const fe = e.target.closest("[data-fedit]"); if (fe) { const f = byId(FUNDS, fe.dataset.fedit); FE = { id: f.id, name: f.name, currency: f.currency, rate: String(f.rate), open: f.open_amount == null ? "" : String(f.open_amount), open_day: f.open_day, active: f.active, project_id: f.project_id || "", team_id: f.team_id || "", channel_id: f.channel_id || "", ads: (f.ads_accounts || []).slice(), ads_from: f.ads_from || "" }; paint(); const x = $("#feName"); if (x) x.focus(); return; }
     if (e.target.closest("#feCancel")) { FE = null; return paint(); }
     if (e.target.closest("#feDel")) return delFund();
+    if (e.target.closest("#feMerge")) return mergeFund();
     if (e.target.closest("#cfIdle")) { SHOW_IDLE = !SHOW_IDLE; return paint(); }
   });
   document.addEventListener("change", (e) => {
