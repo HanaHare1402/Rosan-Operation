@@ -541,7 +541,7 @@
   }
 
   // ---------- sổ thu chi ----------
-  const L = { q: "", kind: "", fund: "", f: { d1: "", d2: "", cat: "", note: "", min: "", max: "" }, fopen: false, page: 0, rows: null, total: 0, key: "", err: "", add: null, multi: null, imp: null, arm: null, sel: new Set(), del: null, undo: null, pre: { fund: "", ch: "", cur: "", rate: "" } };
+  const L = { q: "", kind: "", fund: "", f: { d1: "", d2: "", cat: "", note: "", min: "", max: "", bad: false }, fopen: false, page: 0, rows: null, total: 0, key: "", err: "", add: null, multi: null, imp: null, arm: null, sel: new Set(), del: null, undo: null, pre: { fund: "", ch: "", cur: "", rate: "" } };
   const LIM = 100;
   // Áp kỳ, phạm vi, ô tìm và lọc cột vào truy vấn sổ (dùng cho xem sổ và đổi hạng mục hàng loạt). null: phạm vi không có quỹ nào.
   function lQuery(q) {
@@ -554,6 +554,9 @@
     const lf = L.f, like = (v) => "%" + v.replace(/[%_\\]/g, " ").trim() + "%";
     if (lf.d1) q = q.gte("day", lf.d1); if (lf.d2) q = q.lte("day", lf.d2);
     if (lf.cat.trim()) q = q.ilike("cat", like(lf.cat)); if (lf.note.trim()) q = q.ilike("note", like(lf.note));
+    // Hạng mục trống hoặc không nằm trong danh sách mẫu của loại giao dịch (thu / chi / chuyển quỹ).
+    if (lf.bad) { const lst = (k) => CATS[k].map((c) => '"' + c.replace(/\\/g, "\\\\").replace(/"/g, '\\"') + '"').join(",");
+      q = q.or(Object.keys(CATS).map((k) => `and(kind.eq.${k},cat.not.in.(${lst(k)}))`).join(",")); }
     const mn = num(lf.min), mx = num(lf.max); if (mn >= 0) q = q.gte("vnd", mn); if (mx >= 0) q = q.lte("vnd", mx);
     return q;
   }
@@ -599,10 +602,10 @@
       <span class="grow"></span><button type="button" class="btn ghost sm" id="lHist" aria-expanded="${!!HL}">Lịch sử sửa</button>${IS_KTV ? `<button type="button" class="btn sm" id="lAdd" aria-expanded="${!!(L.add || L.multi)}">+ Thêm giao dịch</button>` : ""}${CAN_WRITE ? `<button type="button" class="btn ghost sm" id="lTrash" aria-expanded="${!!TR}">Lịch sử xoá</button><button type="button" class="btn ghost sm" id="lImp" aria-expanded="${!!L.imp}">Tải sổ thu chi (Excel)</button><button type="button" class="btn sm" id="lAdd" aria-expanded="${!!(L.add || L.multi)}">+ Thêm giao dịch</button>` : ""}</div>`;
     // Lọc theo từng cột: bấm phễu ở tiêu đề cột (hiện khi rê chuột) để mở hàng lọc.
     const fshow = L.fopen || lFiltered(), [rf, rt] = range();
-    const on = { day: L.f.d1 || L.f.d2, cat: L.kind || L.f.cat, fund: L.fund, note: L.f.note, amt: L.f.min || L.f.max };
+    const on = { day: L.f.d1 || L.f.d2, cat: L.kind || L.f.cat || L.f.bad, fund: L.fund, note: L.f.note, amt: L.f.min || L.f.max };
     const fb = (k, label) => `<button type="button" class="colflt${on[k] ? " on" : ""}" data-lfo="${k}" aria-expanded="${fshow}" aria-label="Lọc cột ${label}${on[k] ? " (đang lọc)" : ""}" title="Lọc cột ${label}">${Shell.icon("filter")}</button>`;
     const frow = !fshow ? "" : `<tr class="frow"><th class="l"><div class="lfpair"><input type="date" id="lD1" value="${esc(L.f.d1)}" min="${rf}" max="${rt}" aria-label="Từ ngày"><input type="date" id="lD2" value="${esc(L.f.d2)}" min="${rf}" max="${rt}" aria-label="Đến ngày"></div></th>
-      <th class="l"><div class="lfpair"><select id="lKind" aria-label="Lọc loại"><option value="">Mọi loại</option>${Object.entries(KIND).map(([k, l]) => `<option value="${k}" ${L.kind === k ? "selected" : ""}>${l}</option>`).join("")}</select><input type="text" id="lCat" value="${esc(L.f.cat)}" placeholder="Hạng mục chứa…" aria-label="Lọc hạng mục"></div></th>
+      <th class="l"><div class="lfpair"><select id="lKind" aria-label="Lọc loại"><option value="">Mọi loại</option>${Object.entries(KIND).map(([k, l]) => `<option value="${k}" ${L.kind === k ? "selected" : ""}>${l}</option>`).join("")}</select><input type="text" id="lCat" value="${esc(L.f.cat)}" placeholder="Hạng mục chứa…" aria-label="Lọc hạng mục"><label class="chk" style="font-weight:500;white-space:normal;display:flex;align-items:center;gap:6px;font-size:12px" title="Hạng mục để trống, hoặc gõ khác với danh sách hạng mục mẫu của sổ thu chi (kể cả khác chữ hoa / thường, khoảng trắng)"><input type="checkbox" id="lBad" style="width:15px;height:15px;min-height:0;flex:none;padding:0" ${L.f.bad ? "checked" : ""}> Chỉ hạng mục trống / không đúng mẫu</label></div></th>
       <th class="l"><select id="lFund" aria-label="Lọc quỹ"><option value="">Mọi quỹ</option>${FUNDS.map((x) => `<option value="${esc(x.id)}" ${L.fund === x.id ? "selected" : ""}>${esc(x.name)}</option>`).join("")}</select></th>
       <th class="l"><input type="text" id="lNote" value="${esc(L.f.note)}" placeholder="Diễn giải chứa…" aria-label="Lọc diễn giải"></th>
       <th><div class="lfpair"><input type="text" inputmode="decimal" id="lMin" value="${esc(L.f.min)}" placeholder="Từ" aria-label="Số tiền từ (VNĐ)"><input type="text" inputmode="decimal" id="lMax" value="${esc(L.f.max)}" placeholder="Đến" aria-label="Số tiền đến (VNĐ)"></div></th>${CAN_ENTRY ? "<th></th>" : ""}</tr>`;
@@ -1639,7 +1642,7 @@
     if (e.target.closest("#cfTbl")) { cfTbl = !cfTbl; return paint(); }
     if (e.target.closest("#reload, #reload2")) { await loadBase(); L.key = ""; tnKey = ""; await loadSum(true); return paint(); }
     if (e.target.closest("#cfXlsx")) return exportXlsx();
-    if (e.target.closest("#lClear") || e.target.closest("#lClear2")) { L.kind = L.fund = ""; L.f = { d1: "", d2: "", cat: "", note: "", min: "", max: "" }; L.fopen = false; L.page = 0; return loadLedger(); }
+    if (e.target.closest("#lClear") || e.target.closest("#lClear2")) { L.kind = L.fund = ""; L.f = { d1: "", d2: "", cat: "", note: "", min: "", max: "", bad: false }; L.fopen = false; L.page = 0; return loadLedger(); }
     const lfo = e.target.closest("[data-lfo]"); if (lfo) { const k = lfo.dataset.lfo, shown = L.fopen || lFiltered();
       if (shown && !lFiltered() && L.fcol === k) { L.fopen = false; L.fcol = ""; paint(); const b = document.querySelector(`[data-lfo="${k}"]`); if (b) b.focus(); return; }
       L.fopen = true; L.fcol = k; paint(); const c = document.getElementById({ day: "lD1", cat: "lKind", fund: "lFund", note: "lNote", amt: "lMin" }[k]); if (c) c.focus(); return; }
@@ -1720,6 +1723,7 @@
     if (id === "cfShared") { SC.shared = e.target.checked; return scopeChanged(); }
     if (id === "lD1" || id === "lD2") { L.f[id === "lD1" ? "d1" : "d2"] = e.target.value; L.page = 0; return loadLedger(); }
     if (id === "lKind") { L.kind = e.target.value; L.page = 0; return loadLedger(); }
+    if (id === "lBad") { L.f.bad = e.target.checked; L.page = 0; return loadLedger(); }
     if (id === "lFund") { L.fund = e.target.value; L.page = 0; return loadLedger(); }
     if (L.multi && e.target.dataset && e.target.dataset.mi != null) { const r = L.multi.rows[+e.target.dataset.mi], k = e.target.dataset.mf; if (!r) return; r[k] = e.target.value;
       if (k === "kind") { r.cat = ""; if (r.kind !== "chuyen") r.to = ""; return paint(); }
