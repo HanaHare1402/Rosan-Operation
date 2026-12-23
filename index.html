@@ -1527,12 +1527,13 @@ const WD_LONG=['Chủ nhật','Thứ 2','Thứ 3','Thứ 4','Thứ 5','Thứ 6',
 let adTblAll=false;
 // ---------- Chi phí Facebook tự lấy (function fb-ads): trạng thái, nút lấy ngay, chiến dịch chưa gán ----------
 const CAN_FB=['admin','quan_ly','ke_toan'].includes(ME.role);
-const FB={key:'',chk:null,open:false,st:null,acc:[],un:[],err:'',off:false,busy:'',msg:'',map:{},names:[],more:{},byCamp:false,arm:null};
+const FB={key:'',toks:null,tk:null,chk:null,open:false,st:null,acc:[],un:[],err:'',off:false,busy:'',msg:'',map:{},names:[],more:{},byCamp:false,arm:null};
 function fbRange(){const d=new Date(adDay+'T00:00:00'),m0=monthStart(d),m1=new Date(d.getFullYear(),d.getMonth()+1,0);return [isoD(m0),isoD(m1)]}
 async function fbLoad(force){if(!CAN_FB)return;const [f,t]=fbRange(),key=f;if(!force&&FB.key===key)return;FB.key=key;
   const [st,acc,un,nm,ck]=await Promise.all([sbc.from('fb_sync_state').select('*').maybeSingle(),sbc.from('fb_ad_accounts').select('*').order('name'),sbc.rpc('fb_unmatched',{p_from:f,p_to:t}),sbc.from('fb_name_map').select('*').order('kind').order('name'),sbc.rpc('fb_check',{p_from:f,p_to:t})]);
   FB.names=nm.error?null:(nm.data||[]);FB.chk=ck.error?null:ck.data;  // null: chưa chạy SQL fb_check → ẩn phần đối chiếu  // null: chưa chạy SQL fb_name_map → chỉ gán theo từng chiến dịch
   if(st.error&&/fb_sync_state|schema cache|does not exist/i.test(st.error.message)){FB.off=true;if(view==='chiphi')render();return}
+  if(ME.role==='admin'){const tk=await sbc.from('fb_tokens').select('id,name,hint,active,accounts,last_ok_at,last_error,created_at').order('created_at');FB.toks=tk.error?null:(tk.data||[])}  // null: chưa chạy SQL 20261225110000
   FB.off=false;FB.st=st.data||null;FB.acc=acc.data||[];FB.un=un.error?[]:(un.data||[]);FB.err=un.error?un.error.message:'';if(view==='chiphi')render()}
 const fbAgo=t=>{if(!t)return 'chưa lấy lần nào';const d=new Date(t);return fmtDY(d)+' '+p2(d.getHours())+':'+p2(d.getMinutes())};
 const fbN=x=>String(x||'').trim().toLowerCase().replace(/\s+/g,' ');
@@ -1587,8 +1588,38 @@ function fbCard(){
     ${accErr.length?`<div class="msg warn">${N(accErr.length)} tài khoản chưa lấy được: ${accErr.slice(0,3).map(a=>esc((a.name||a.id)+': '+a.last_error)).join('; ')}</div>`:''}
     ${body}
     ${fbCheck()}
-    ${rules?`<details class="fbrules" style="margin-top:10px"><summary class="lnk">Quy tắc tên đã lưu (${N(FB.names.length)})</summary>${tbl('<th class="l">Tên trong chiến dịch</th><th class="l">Gán cho</th><th><span class="sr-only">Thao tác</span></th>',rules)}</details>`:''}</div>`;
+    ${rules?`<details class="fbrules" style="margin-top:10px"><summary class="lnk">Quy tắc tên đã lưu (${N(FB.names.length)})</summary>${tbl('<th class="l">Tên trong chiến dịch</th><th class="l">Gán cho</th><th><span class="sr-only">Thao tác</span></th>',rules)}</details>`:''}
+    ${fbToks()}</div>`;
 }
+// Token theo BM (chỉ admin): mỗi Business Manager một token, cất trong Vault - web chỉ thấy 4 ký tự cuối.
+function fbToks(){
+  if(ME.role!=='admin')return '';
+  if(FB.toks===null)return `<details class="fbrules" style="margin-top:10px"><summary class="lnk">Token theo BM</summary><div class="msg muted" style="margin-top:8px">Để thêm token cho từng BM: admin chạy file SQL <b>20261225110000_fb_token_theo_bm.sql</b> trên Supabase → SQL Editor rồi tải lại trang.</div></details>`;
+  const t=FB.tk,list=FB.toks,tbl=(h,body)=>`<div class="tw"><table><thead><tr>${h}</tr></thead><tbody>${body}</tbody></table></div>`;
+  const st=x=>!x.active?'<span class="pill p-mute">Đang tắt</span>':x.last_error?'<span class="pill p-bad">Lỗi</span>':x.last_ok_at?`<span class="pill p-good">${N(x.accounts||0)} tài khoản</span>`:'<span class="pill p-mute">Chưa lấy lần nào</span>';
+  const rows=list.map(x=>`<tr><td class="l" style="white-space:normal"><b>${esc(x.name)}</b><div class="sub2">token …${esc(x.hint||'')}${x.last_ok_at?' · lấy gần nhất '+fbAgo(x.last_ok_at):''}</div>${x.last_error?`<div class="sub2 neg">${esc(x.last_error)}</div>`:''}</td><td class="l">${st(x)}</td>
+    <td class="actions" style="white-space:normal;min-width:120px"><button type="button" class="btn ghost sm" data-fbtedit="${esc(x.id)}">Sửa</button> <button type="button" class="btn ghost sm" data-fbtact="${esc(x.id)}" data-on="${x.active?0:1}">${x.active?'Tắt':'Bật'}</button> <button type="button" class="btn ghost sm" data-fbtdel="${esc(x.id)}">${FB.arm==='t:'+x.id?'Bấm lần nữa để xoá':'Xoá'}</button></td></tr>`).join('');
+  const form=!t?'':`<form id="fbTkForm" class="stkform" novalidate style="margin-top:10px"><h3 class="fbh" style="margin-top:0">${t.id?'Sửa token BM':'Thêm token BM'}</h3>
+    <div class="frow"><label class="grow">Tên BM<input type="text" id="fbTkName" maxlength="120" value="${esc(t.name||'')}" placeholder="VD R16 R17 R20 R46-R50 – QTV" autocomplete="off"></label>
+    <label class="grow">Token${t.id?' (để trống nếu giữ token cũ)':''}<input type="password" id="fbTkTok" autocomplete="off" spellcheck="false" placeholder="Dán token của System User trong BM này"></label></div>
+    ${t.err?`<div class="msg neg" role="alert">${esc(t.err)}</div>`:''}
+    <div class="formrow"><button type="submit" class="btn sm" ${t.busy?'disabled':''}>${t.busy?'Đang lưu…':'Lưu'}</button><button type="button" class="btn ghost sm" id="fbTkX">Huỷ</button></div></form>`;
+  return `<details class="fbrules" style="margin-top:10px" id="fbTkBox" ${FB.tkOpen||t?'open':''}><summary class="lnk">Token theo BM (${N(list.length)}) ${tip('Mỗi Business Manager một token (System User của BM đó, quyền ads_read). Web hỏi từng token xem được tài khoản quảng cáo nào rồi lấy chi phí; tài khoản nhiều BM cùng thấy chỉ lấy một lần. Token cất trong kho bí mật của Supabase, web chỉ hiện 4 ký tự cuối. Token chung cũ (FB_ACCESS_TOKEN) vẫn được dùng.')}</summary>
+    ${list.length?tbl('<th class="l">BM</th><th class="l">Trạng thái</th><th><span class="sr-only">Thao tác</span></th>',rows):'<p class="hint keep" style="margin:8px 0">Chưa có token BM nào. Web đang dùng token chung.</p>'}
+    ${form||`<div class="formrow"><button type="button" class="btn ghost sm" id="fbTkAdd">+ Thêm token BM</button></div>`}</details>`;
+}
+async function fbTkSave(){
+  const t=FB.tk;if(!t)return;t.name=$('#fbTkName').value.trim();const tok=$('#fbTkTok').value.trim();
+  t.err=!t.name?'Nhập tên BM.':!t.id&&!tok?'Dán token của BM.':tok&&tok.length<50?'Token quá ngắn - kiểm tra đã chép đủ chưa.':'';
+  if(t.err)return render();
+  t.busy=true;render();
+  const r=await sbc.rpc('admin_fb_token_save',{p_id:t.id||null,p_name:t.name,p_token:tok});
+  if(r.error){t.busy=false;t.err='Chưa lưu được: '+r.error.message;return render()}
+  FB.tk=null;FB.tkOpen=true;FB.msgCls='pos';FB.msg=`Đã lưu token BM “${esc(t.name)}”. Bấm <b>Lấy ngay</b> để lấy chi phí các tài khoản của BM này.`;await fbLoad(true);render()}
+async function fbTkAct(id,on){const r=await sbc.rpc('admin_fb_token_active',{p_id:id,p_on:on});if(r.error){FB.msgCls='neg';FB.msg='Chưa đổi được: '+esc(r.error.message)}FB.tkOpen=true;await fbLoad(true);render()}
+async function fbTkDel(id){const key='t:'+id;if(FB.arm!==key){FB.arm=key;FB.tkOpen=true;render();setTimeout(()=>{if(FB.arm===key){FB.arm=null;render()}},5000);return}
+  FB.arm=null;const x=(FB.toks||[]).find(y=>y.id===id)||{};const r=await sbc.rpc('admin_fb_token_delete',{p_id:id});
+  FB.msgCls=r.error?'neg':'pos';FB.msg=r.error?'Chưa xoá được: '+esc(r.error.message):`Đã xoá token BM “${esc(x.name||'')}”. Chi phí đã lấy về trước đó vẫn giữ nguyên.`;FB.tkOpen=true;await fbLoad(true);render()}
 // Đối chiếu từng tài khoản quảng cáo: số Facebook trả về / đã vào web / chưa gán / bỏ qua (rpc fb_check).
 function fbCheck(){const c=FB.chk;if(!c||!c.accounts)return '';
   const acc=c.accounts.filter(a=>+a.fb>0||a.active!==false),cur=x=>x==='USD'?'$':esc(x||''),mo=(v,x)=>+v?U(+v)+' '+cur(x):'<span class="muted">0</span>';
@@ -1611,7 +1642,7 @@ document.addEventListener('toggle',e=>{if(e.target&&e.target.id==='fbChk')FB.ope
 async function fbAfter(r){FB.key='';AD.key='';await fbLoad(true);render()}
 async function fbSync(){const [f,t]=fbRange(),today=isoD(new Date());FB.busy='Đang lấy từ Facebook…';FB.msg='';render();
   try{const r=await Auth.callFn('fb-ads',{action:'sync',from:f,to:t<today?t:today});FB.busy='';FB.msgCls=r.errors&&r.errors.length?'warn':'pos';
-    FB.msg=`Đã lấy ${N(r.rows)} dòng chiến dịch × ngày từ ${N(r.accounts)} tài khoản, ghi ${N(r.inserted)} dòng chi phí.${r.unmatched?` Còn ${N(r.unmatched)} chiến dịch chưa gán.`:''}`;await fbAfter()}
+    FB.msg=`Đã lấy ${N(r.rows)} dòng chiến dịch × ngày từ ${N(r.done??r.accounts)} / ${N(r.accounts)} tài khoản${r.tokens>1?` (${N(r.tokens)} token)`:''}, ghi ${N(r.inserted)} dòng chi phí.${r.unmatched?` Còn ${N(r.unmatched)} chiến dịch chưa gán.`:''}${r.errors&&r.errors.length?`<br>Chưa xong: ${r.errors.slice(0,4).map(esc).join('; ')}`:''}`;await fbAfter()}
   catch(x){FB.busy='';FB.msgCls='neg';FB.msg='Chưa lấy được: '+esc(x.message);render()}}
 async function fbSaveName(tr){
   const kind=tr.dataset.fbn,k=tr.dataset.k,name=tr.dataset.name;let staff=null,pk=null,pn=null;
@@ -1990,6 +2021,12 @@ document.addEventListener('click',e=>{
   if(e.target.closest('#jtSample')){dlSample('mau-doi-soat-jt.xlsx','Doi soat',[['Mã vận đơn','Tên sản phẩm','COD','Order Status'],['JT0001234567','Six Lucks Charm',1290,'Delivered'],['JT0001234568','Oxy Descaling Tabs',990,'Returned'],['JT0001234569','Oxy Stain Remover',1190,'In Transit']],[18,30,10,16]);return}
   if(e.target.id==='adImpBtn'){adImpOpen=!adImpOpen;render();return}
   if(e.target.id==='fbSync'){fbSync();return}
+  if(e.target.closest('#fbTkBox > summary')){FB.tkOpen=!e.target.closest('#fbTkBox').open;return}
+  if(e.target.id==='fbTkAdd'){FB.tk={id:'',name:''};FB.tkOpen=true;render();const el=$('#fbTkName');if(el)el.focus();return}
+  if(e.target.id==='fbTkX'){FB.tk=null;render();return}
+  const fte=e.target.closest('[data-fbtedit]');if(fte){const x=(FB.toks||[]).find(y=>y.id===fte.dataset.fbtedit);if(x){FB.tk={id:x.id,name:x.name};FB.tkOpen=true;render();const el=$('#fbTkTok');if(el)el.focus()}return}
+  const fta=e.target.closest('[data-fbtact]');if(fta){fbTkAct(fta.dataset.fbtact,fta.dataset.on==='1');return}
+  const ftd=e.target.closest('[data-fbtdel]');if(ftd){fbTkDel(ftd.dataset.fbtdel);return}
   const fbs=e.target.closest('[data-fbsave]');if(fbs){fbSaveMap(fbs.dataset.fbsave,false);return}
   const fbn=e.target.closest('[data-fbname]');if(fbn){fbSaveName(fbn.closest('tr'));return}
   const fbd=e.target.closest('[data-fbndel]');if(fbd){fbDelName(fbd.dataset.fbndel);return}
@@ -2030,7 +2067,7 @@ document.addEventListener('keydown',e=>{if(!pcMenu||!e.target.closest||!e.target
 document.addEventListener('keydown',e=>{if(e.key==='Escape'&&MP){closeM();return}if(e.key==='Enter'&&e.target.matches&&e.target.matches('tr[data-go]'))e.target.click();
   if(e.key==='Enter'&&e.target.matches&&e.target.matches('[data-pggo]')){e.preventDefault();pgGo(e.target)}});
 
-document.addEventListener('submit',e=>{e.preventDefault();if(e.target.id==='ffmForm')submitFfm();if(e.target.id==='kSetForm')saveKSet();if(e.target.id==='adForm')saveAds();if(e.target.id==='plForm')savePL()});
+document.addEventListener('submit',e=>{e.preventDefault();if(e.target.id==='ffmForm')submitFfm();if(e.target.id==='kSetForm')saveKSet();if(e.target.id==='adForm')saveAds();if(e.target.id==='plForm')savePL();if(e.target.id==='fbTkForm')fbTkSave()});
 document.addEventListener('change',e=>{
   if(e.target.matches&&e.target.matches('.psel')){const k=e.target.dataset.psel,on=e.target.checked;
     // Giữ Shift khi bấm: chọn (hoặc bỏ chọn) luôn mọi dòng nằm giữa ô bấm trước và ô này, theo thứ tự đang hiện trên bảng.
