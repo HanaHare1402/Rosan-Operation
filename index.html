@@ -1530,11 +1530,11 @@ const CAN_FB=['admin','quan_ly','ke_toan'].includes(ME.role);
 const FB={key:'',toks:null,tk:null,chk:null,open:false,st:null,acc:[],un:[],err:'',off:false,busy:'',msg:'',map:{},names:[],more:{},byCamp:false,arm:null};
 function fbRange(){const d=new Date(adDay+'T00:00:00'),m0=monthStart(d),m1=new Date(d.getFullYear(),d.getMonth()+1,0);return [isoD(m0),isoD(m1)]}
 async function fbLoad(force){if(!CAN_FB)return;const [f,t]=fbRange(),key=f;if(!force&&FB.key===key)return;FB.key=key;
-  const [st,acc,un,nm,ck]=await Promise.all([sbc.from('fb_sync_state').select('*').maybeSingle(),sbc.from('fb_ad_accounts').select('*').order('name'),sbc.rpc('fb_unmatched',{p_from:f,p_to:t}),sbc.from('fb_name_map').select('*').order('kind').order('name'),sbc.rpc('fb_check',{p_from:f,p_to:t})]);
+  const [st,acc,un,nm,ck]=await Promise.all([sbc.from('fb_sync_state').select('*').maybeSingle(),sbc.from('fb_ad_accounts').select('*').order('name'),fetchAll(()=>sbc.rpc('fb_unmatched',{p_from:f,p_to:t}).order('campaign_id')),sbc.from('fb_name_map').select('*').order('kind').order('name'),sbc.rpc('fb_check',{p_from:f,p_to:t})]);
   FB.names=nm.error?null:(nm.data||[]);FB.chk=ck.error?null:ck.data;  // null: chưa chạy SQL fb_check → ẩn phần đối chiếu  // null: chưa chạy SQL fb_name_map → chỉ gán theo từng chiến dịch
   if(st.error&&/fb_sync_state|schema cache|does not exist/i.test(st.error.message)){FB.off=true;if(view==='chiphi')render();return}
   if(ME.role==='admin'){const tk=await sbc.from('fb_tokens').select('id,name,hint,active,accounts,last_ok_at,last_error,created_at').order('created_at');FB.toks=tk.error?null:(tk.data||[])}  // null: chưa chạy SQL 20261225110000
-  FB.off=false;FB.st=st.data||null;FB.acc=acc.data||[];FB.un=un.error?[]:(un.data||[]);FB.err=un.error?un.error.message:'';if(view==='chiphi')render()}
+  FB.off=false;FB.st=st.data||null;FB.acc=acc.data||[];FB.un=un.error?[]:(un.data||[]).sort((a,b)=>b.spend-a.spend);FB.err=un.error?un.error.message:'';if(view==='chiphi')render()}
 const fbAgo=t=>{if(!t)return 'chưa lấy lần nào';const d=new Date(t);return fmtDY(d)+' '+p2(d.getHours())+':'+p2(d.getMinutes())};
 const fbN=x=>String(x||'').trim().toLowerCase().replace(/\s+/g,' ');
 // Múi giờ tài khoản → "+7", "+8" (theo giờ hiện tại).
@@ -1570,7 +1570,7 @@ function fbCard(){
   const tbl=(h,body)=>`<div class="tw"><table><thead><tr>${h}</tr></thead><tbody>${body}</tbody></table></div>`;
   const nameMode=!FB.byCamp&&FB.names!==null;
   const dl=FB.un.length?`<datalist id="fbProds">${(PRODLIST||[]).slice(0,800).map(x=>{const v=VINAME&&VINAME.get(x.product_key);return (v?`<option value="${esc(v)}">${esc(x.name)}</option>`:'')+`<option value="${esc(x.name)}">`}).join('')}</datalist>`:'';
-  const body=!FB.un.length?(st.last_ok_at||FB.acc.length?`<p class="hint keep" style="margin-top:6px">Mọi chiến dịch có chi tiêu trong tháng ${fmtM(fbRange()[0])} đã gán đủ nhân sự và sản phẩm.</p>`:'')
+  const body=FB.err?`<div class="msg warn" role="status">Chưa tải được danh sách chiến dịch chưa gán (${esc(FB.err)}). Tải lại trang sau ít phút.</div>`:!FB.un.length?(st.last_ok_at||FB.acc.length?`<p class="hint keep" style="margin-top:6px">Mọi chiến dịch có chi tiêu trong tháng ${fmtM(fbRange()[0])} đã gán đủ nhân sự và sản phẩm.</p>`:'')
     :`<p style="margin:10px 0 4px"><b>${N(FB.un.length)} chiến dịch chưa gán</b> trong tháng ${fmtM(fbRange()[0])}: chi phí của các chiến dịch này chưa vào ai.
       ${nameMode?'Gán theo <b>tên</b> bên dưới: lưu một lần, mọi chiến dịch có tên đó (cả các ngày sau) tự nhận.':'Chọn nhân sự, sản phẩm cho từng chiến dịch rồi bấm Lưu.'}
       ${FB.names===null?'':`<button type="button" class="lnk" id="fbMode">${nameMode?'Gán theo từng chiến dịch':'Gán theo tên'}</button>`}</p>${dl}
