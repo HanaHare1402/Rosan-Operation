@@ -9,7 +9,7 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Be+Vietnam+Pro:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap">
-<script src="js/i18n.js?v=20261224a"></script>
+<script src="js/i18n.js?v=20261226a"></script>
 <link rel="icon" type="image/png" href="img/favicon.png">
 <link rel="stylesheet" href="css/app.css?v=20261223f">
 </head>
@@ -211,7 +211,8 @@ async function loadData(silent){
   if(cur.error){loadErr=cur.error.message;ROWS=[]}else ROWS=cur.data.map(mapRow).filter(keep);
   PREV=prev.error?[]:(prev.data||[]).map(mapRow).filter(keep);
   // Tự tải lại sau khi kéo đơn mới từ POS: tải lại cả danh sách đơn (trước đây danh sách tải lại mỗi khi số đếm về, thành tải 2 lần).
-  if(silent)O.key='';
+  if(silent){O.key='';FLG.lkey=''}
+  flCount(!!silent);
   render();
 }
 let prodSeq=0;
@@ -756,7 +757,7 @@ async function fetchOrders(key){
   // Không đếm lại tổng số đơn trên máy chủ (đếm hàng trăm nghìn đơn dễ quá 8 giây): tổng lấy từ dải trạng thái phía trên.
   // Chỉ khi tìm theo từ khoá mới đếm (kết quả ít); đếm quá lâu thì bỏ đếm, chỉ cho sang trang kế khi còn đơn.
   const term=oQ.trim().replace(/[%,()*]/g,' ').trim();
-  const q0=(useDay,cnt)=>{let q=sbc.from('orders').select('pos_order_id,status,status_name,inserted_at,cod,total_price,bill_full_name,bill_phone_number,tracking,marketer_name,seller_name,staff_id,team_id,channel_id,source_name,items,pos_shops(name)',cnt?{count:'exact'}:undefined)
+  const q0=(useDay,cnt)=>{let q=sbc.from('orders').select('shop_id,pos_order_id,status,status_name,inserted_at,cod,total_price,bill_full_name,bill_phone_number,tracking,marketer_name,seller_name,staff_id,team_id,channel_id,source_name,items,pos_shops(name)',cnt?{count:'exact'}:undefined)
     .or('status.is.null,status.neq.7');
   // Lọc theo ngày tạo tính bằng giờ của thị trường (cột local_day); chưa có cột thì lọc theo giờ như cũ.
   // Kèm khoảng giờ tạo (nới thêm 1 ngày mỗi đầu cho mọi múi giờ): máy chủ nhảy thẳng tới đúng khoảng ngày thay vì lùi từ đơn mới nhất.
@@ -779,7 +780,7 @@ async function fetchOrders(key){
   else if(cnt){O.err='';O.rows=data;O.count=count||0;O.more=false}
   else{O.err='';O.more=data.length>per;O.rows=data.slice(0,per);O.count=term?page*per+O.rows.length+(O.more?per:0):null}
   if(view==='donhang')render();
-  if(!error)loadRc(O.rows,key);
+  if(!error){loadRc(O.rows,key);flOf(O.rows,key)}
 }
 // Đối soát COD ngay trên danh sách đơn: tra tiền J&T đã trả theo mã vận đơn của các đơn đang hiện (chỉ vai trò được xem đối soát).
 const CAN_COD=(Auth.VIEWS[ME.role]||[]).includes('doisoat');
@@ -802,17 +803,68 @@ function rcLine(o){
   if(Math.abs(d)>=1)return `<div class="sub2"><span class="pill p-bad" title="J&T trả ${N(r.cod)}${when}">${d<0?'▼ J&amp;T trả thiếu ':'▲ J&amp;T trả thừa '}${N(Math.abs(d))}</span></div>`;
   return `<div class="sub2"><span class="pill p-good" title="J&T đã trả đúng tiền COD${when}">✓ J&amp;T đã trả</span></div>`;
 }
+// ---------- kiểm tra đơn: nghi trùng / khách hay hoàn (SQL 20261226000000_don_nghi_trung.sql) ----------
+// Máy chủ tính sẵn sau khi đồng bộ POS; lúc xem kiểm tra lại trạng thái nên đơn vừa giao / huỷ tự rời danh sách.
+const FLG={key:'',n:null,off:false,mode:'',done:false,list:null,lkey:'',err:'',of:new Map(),ofKey:''};
+const CAN_FLG=ALLOWED.includes('donhang')||ALLOWED.includes('canhbao'),CAN_FLG_DONE=CAN_FLG&&ME.role!=='lanh_dao';
+const FLN={dup:'Nghi trùng',risk:'Khách hay hoàn'};
+Object.assign(DEF,{
+  dup:'Đơn tạo sau, trong khi khách (cùng số điện thoại, cùng thị trường) còn một đơn khác giống hệt danh sách sản phẩm, tạo cùng ngày hoặc trước đó 1–2 ngày, và cả hai đơn đều chưa Đã nhận / Hoàn / Huỷ. Không tính hàng tặng, không xét số lượng. Số điện thoại bị sàn che thì không so được.',
+  risk:'Đơn đang mở của khách (theo số điện thoại, cùng thị trường) đã có từ 3 đơn kết thúc trở lên mà không nhận đơn nào. Đang hoàn, đã hoàn, hoàn 1 phần đều tính là hoàn; đơn huỷ không tính. Xét toàn bộ lịch sử trên web.'});
+const flArgs=()=>({p_project:F.proj||null,p_market:F.mkt||null,p_channel:F.ch==='all'?null:F.ch});
+const flOff=e=>/order_flag|schema cache|could not find/i.test((e&&e.message)||'');
+function flCount(force){
+  if(!CAN_FLG||FLG.off)return;const key=JSON.stringify(flArgs());if(!force&&FLG.key===key)return;FLG.key=key;
+  sbc.rpc('order_flags_count',flArgs()).then(({data,error})=>{if(key!==FLG.key)return;if(error){FLG.off=flOff(error);FLG.n=null}else FLG.n=data;if(['donhang','canhbao'].includes(view))render();else Shell.badge('alertCnt',alerts().length)})}
+function flLoad(){
+  const pg=pgState('flags'),key=JSON.stringify([flArgs(),FLG.mode,FLG.done,oQ,pg.page,pg.per]);if(key===FLG.lkey)return;FLG.lkey=key;FLG.list=null;FLG.err='';clearTimeout(FLG.tm);
+  FLG.tm=setTimeout(()=>sbc.rpc('order_flags_list',{...flArgs(),p_kind:FLG.mode,p_done:FLG.done,p_q:oQ.trim()||null,p_limit:pg.per,p_offset:pg.page*pg.per}).then(({data,error})=>{
+    if(key!==FLG.lkey)return;if(error)FLG.err=error.message;else FLG.list=data;
+    // Trang cuối vừa hết dòng (đánh dấu xong hết): lùi về trang còn dữ liệu.
+    if(!error&&!data.rows.length&&data.total>0&&pg.page>0){pg.page=0}
+    if(view==='donhang')render()}),oQ?300:0)}
+// Nhãn cảnh báo cho các đơn đang hiện ở danh sách thường.
+function flOf(rows,key){FLG.of=new Map();if(!CAN_FLG||FLG.off||!rows.length)return;
+  sbc.rpc('order_flags_of',{p_ids:rows.map(o=>o.pos_order_id)}).then(({data,error})=>{if(error||key!==O.key||!(data||[]).length)return;data.forEach(x=>{const k=x.shop+'|'+x.id;(FLG.of.get(k)||FLG.of.set(k,[]).get(k)).push(x)});if(view==='donhang')render()})}
+const flPills=o=>(FLG.of.get(o.shop_id+'|'+o.pos_order_id)||[]).map(x=>`<div class="sub2"><span class="pill p-warn" title="${x.kind==='dup'?'Trùng với đơn '+esc(x.ref):'Đã hoàn '+N(x.n_ret)+' đơn, chưa nhận đơn nào'}">${FLN[x.kind]}</span></div>`).join('');
+async function flDone(shop,id,kind,on){
+  const {error}=await sbc.rpc('order_flag_done',{p_shop:shop,p_order:id,p_kind:kind,p_on:on,p_by:ME.full_name||ME.email||''});
+  if(error){Shell.toast('Chưa lưu được: '+error.message,{err:true});return}
+  FLG.lkey='';flCount(true);if(view==='donhang')render();
+  if(on)Shell.toast(`Đã đánh dấu đơn ${id} là đã kiểm tra.`,{undo:()=>flDone(shop,id,kind,false)});else Shell.toast(`Đơn ${id} đã trở lại danh sách cần kiểm tra.`)}
+function flSeg(){
+  if(!CAN_FLG||FLG.off||!FLG.n)return '';
+  return `<div class="seg" role="group" aria-label="Danh sách đơn" style="margin:0 0 14px">${[['','Tất cả đơn'],['dup','Nghi trùng · '+N(FLG.n.dup)],['risk','Khách hay hoàn · '+N(FLG.n.risk)]].map(([k,l])=>`<button type="button" data-flg="${k}" class="${FLG.mode===k?'on':''}" aria-pressed="${FLG.mode===k}">${l}</button>`).join('')}</div>`}
+function flView(phone,dt,items){
+  flLoad();const m=FLG.mode,L=FLG.list,pg=pgState('flags'),built=(L||FLG.n||{}).built_at;
+  const st=o=>`<span class="pill ${GPILL[groupOf(o.status)]}">${esc(POS_ST[o.status]||o.status_name||groupOf(o.status))}</span>`;
+  const who=o=>o.staff_id?esc(staffName(o.staff_id)):`<span class="muted">${esc(o.marketer||'–')}</span>`;
+  const rows=L?L.rows.map(o=>`<tr>
+    <td class="l"><div class="mono strong">${esc(o.id)}</div><div class="sub2">${dt(o.at)}</div><div class="sub2">${who(o)} · ${esc(o.shop||'')}</div>${st(o)}</td>
+    <td class="l"><div class="strong">${esc(o.name||'–')}</div><div class="sub2 mono">${phone(o.phone)}</div></td>
+    <td class="l oitems">${items(o)}</td>
+    <td class="l">${m==='dup'?(o.ref?`<div class="mono strong">${esc(o.ref.id)}</div><div class="sub2">${dt(o.ref.at)}</div><div class="sub2">${who(o.ref)} · ${esc(o.ref.shop||'')}</div>${st(o.ref)}${o.n_ref>1?`<div class="sub2">và ${N(o.n_ref-1)} đơn trước khác</div>`:''}`:'–'):`<b>Hoàn ${N(o.n_ret)} / ${N(o.n_ret)} đơn</b><div class="sub2">chưa nhận đơn nào</div>`}</td>
+    <td><b>${o.cod!=null?N(o.cod):'–'}</b></td>
+    <td class="l">${FLG.done?`<div class="sub2">${esc(o.done_by||'')}<br>${dt(o.done_at)}</div>`:''}${CAN_FLG_DONE?`<button type="button" class="btn ghost sm" data-fldone="${esc(o.id)}" data-shop="${esc(o.shop_id)}" data-on="${FLG.done?0:1}">${FLG.done?'Đưa lại danh sách':m==='dup'?'Không trùng':'Đã kiểm tra'}</button>`:''}</td></tr>`).join(''):'';
+  return `<div class="card c-amber"><div class="cardhead"><div><h2>${m==='dup'?'Đơn nghi trùng':'Đơn của khách hay hoàn'} ${tip(m)}</h2></div>
+      <div class="osearch"><input type="search" id="oq" placeholder="Tìm mã đơn, SĐT, vận đơn, khách" value="${esc(oQ)}" aria-label="Tìm trong danh sách">${!L&&!FLG.err?'<span class="spin" aria-label="Đang tải"></span>':''}</div></div>
+    <div class="formrow" style="margin:0 0 10px;align-items:center"><span class="muted">Mọi đơn đang mở, không theo khoảng ngày ở trên.${built?' Tính lúc '+dt(built)+'.':''}</span><button type="button" class="btn ghost sm" data-flview="${FLG.done?0:1}" aria-pressed="${FLG.done}">${FLG.done?'‹ Về danh sách cần kiểm tra':'Xem đơn đã kiểm tra'}</button></div>
+    ${FLG.err?`<div class="msg neg" role="alert">Không tải được danh sách: ${esc(FLG.err)}. Thử tải lại trang sau ít phút.</div>`:''}
+    <div class="tw"><table class="otab"><thead><tr><th class="l">${m==='dup'?'Đơn tạo sau':'Đơn đang mở'}</th><th class="l">Khách hàng</th><th class="l">Sản phẩm</th><th class="l">${m==='dup'?'Trùng với đơn trước':'Lịch sử khách'}</th><th>COD</th><th class="l">Kiểm tra</th></tr></thead><tbody>
+    ${rows||`<tr><td colspan="6">${FLG.err?'':!L?'<div class="skel" style="height:12px"></div>':Shell.empty('check',FLG.done?'Chưa đánh dấu đơn nào':oQ?'Không có đơn khớp ô tìm':'Không còn đơn nào cần kiểm tra',FLG.done?'Đơn bấm “Đã kiểm tra” hoặc “Không trùng” sẽ nằm ở đây khi đơn còn mở.':'Danh sách tự cập nhật sau mỗi lần đồng bộ đơn từ POS.')}</td></tr>`}
+    </tbody></table></div>${L&&L.total?pager('flags',L.total):''}</div>`}
 V.donhang=()=>{
   const pg=pgState('orders'),page0=pg.page,key=JSON.stringify([F,oSt,oQ,pg.page,pg.per]);
   if(key!==O.key){O.key=key;O.loading=true;clearTimeout(O.timer);O.timer=setTimeout(()=>fetchOrders(key),oQ?300:0)}
   const items=o=>(o.items||[]).map(i=>`${esc(i.name||i.code||'?')}${i.quantity>1?' ×'+i.quantity:''}`).join('<br>')||'<span class="muted">–</span>';
   const phone=p=>!p?'<span class="muted">–</span>':maskPhone?esc(String(p).slice(0,3)+'•••'+String(p).slice(-3)):esc(p);
+  const dt=d=>{if(!d)return '–';const x=new Date(d);return `${p2(x.getDate())}/${p2(x.getMonth()+1)}/${x.getFullYear()} <span class="muted">${p2(x.getHours())}:${p2(x.getMinutes())}</span>`};
+  flCount();if(FLG.mode&&!FLG.off)return flSeg()+flView(phone,dt,items);
   // Dải trạng thái: số đơn mỗi nhóm (theo bộ lọc trên), bấm để lọc bảng.
   const GKEY={'Chờ xử lý':'new','Đang giao':'ship','Đã giao':'ok','Hoàn':'ret','Đã huỷ':'cancel'},GICO={'all':['receipt','i-blue'],'Chờ xử lý':['inbox','i-amber'],'Đang giao':['refresh','i-cyan'],'Đã giao':['check','i-green'],'Hoàn':['alert','i-orange'],'Đã huỷ':['x','i-red']};
   const cnt=g=>ROWS.filter(r=>g==='all'?true:r.g===GKEY[g]).reduce((t,r)=>t+r.n,0);
   const tiles=`<div class="ostrip" role="group" aria-label="Lọc theo trạng thái">${['all'].concat(Object.keys(GROUPS)).map(g=>`<button type="button" class="otile${oSt===g?' on':''}" data-st="${g}" aria-pressed="${oSt===g}">${ico(...GICO[g])}<span><span class="l">${g==='all'?'Tất cả đơn':g}</span><b>${N(cnt(g))}</b></span></button>`).join('')}</div>`;
-  const dt=d=>{if(!d)return '–';const x=new Date(d);return `${p2(x.getDate())}/${p2(x.getMonth()+1)}/${x.getFullYear()} <span class="muted">${p2(x.getHours())}:${p2(x.getMinutes())}</span>`};
-  return `${tiles}
+  return `${flSeg()}${tiles}
   <div class="card c-blue"><div class="cardhead"><div><h2>Đơn hàng từ POS ${tipT('Theo bộ lọc dự án, thị trường, kênh, khoảng ngày ở trên. Bấm ô trạng thái phía trên để lọc, gõ ô tìm để tìm theo mã đơn, SĐT, mã vận đơn, khách, marketer.')}</h2></div>
     ${CAN_COD?'<a class="btn ghost sm" href="doisoat">Đối soát COD với J&amp;T</a>':''}<div class="osearch"><input type="search" id="oq" placeholder="Tìm mã đơn, SĐT, vận đơn, khách, marketer" value="${esc(oQ)}" aria-label="Tìm đơn hàng">${O.loading?'<span class="spin" aria-label="Đang tải"></span>':''}</div></div>
   ${O.err?`<div class="msg neg">Không tải được đơn: ${esc(O.err)}</div>`:''}
@@ -824,7 +876,7 @@ V.donhang=()=>{
     <td class="l"><div>${o.staff_id?esc(staffName(o.staff_id)):`<span class="muted">${esc(o.marketer_name||o.seller_name||'–')}</span>`}</div><div class="sub2">${o.team_id?esc(teamName(o.team_id)):'Chưa gán team'}</div></td>
     <td class="l">${chTag(o.channel_id)}<div class="sub2">${esc(o.pos_shops?o.pos_shops.name:'')}</div></td>
     <td><b>${o.cod!=null?N(o.cod):'–'}</b>${rcLine(o)}</td>
-    <td class="l"><span class="pill ${GPILL[g]}">${esc(POS_ST[o.status]||o.status_name||g)}</span></td></tr>`}).join('')||`<tr><td colspan="7">${O.loading?'<div class="skel" style="height:12px"></div>':Shell.empty('inbox','Không có đơn khớp bộ lọc','Thử bỏ ô tìm, chọn trạng thái khác hoặc khoảng ngày dài hơn.')}</td></tr>`}
+    <td class="l"><span class="pill ${GPILL[g]}">${esc(POS_ST[o.status]||o.status_name||g)}</span>${flPills(o)}</td></tr>`}).join('')||`<tr><td colspan="7">${O.loading?'<div class="skel" style="height:12px"></div>':Shell.empty('inbox','Không có đơn khớp bộ lọc','Thử bỏ ô tìm, chọn trạng thái khác hoặc khoảng ngày dài hơn.')}</td></tr>`}
   </tbody></table></div>
   ${pager('orders',O.count==null?Math.max(cnt(oSt),page0*pg.per+O.rows.length+(O.more?1:0)):O.count)}</div>`;
 };
@@ -1923,9 +1975,12 @@ function alerts(){
   agg(ROWS.filter(r=>r.staff),r=>r.staff).forEach(a=>{const rr=retRate(a);if(a.ok+a.ret>=20&&rr>.35)out.push(['bad','Tỷ lệ hoàn cao',`${staffName(a.k)}: hoàn ${P(rr)} trên ${N(a.ok+a.ret)} đơn đã xong`,ALLOWED.includes('nhansu')?`<button class="lnk" data-go="nhansu:${esc(a.k)}">Xem nhân sự</button>`:'Kiểm tra']);else if(a.ok+a.ret>=20&&rr>.28)out.push(['warn','Tỷ lệ hoàn đang tăng',`${staffName(a.k)}: hoàn ${P(rr)}`,ALLOWED.includes('nhansu')?`<button class="lnk" data-go="nhansu:${esc(a.k)}">Xem nhân sự</button>`:'Theo dõi'])});
   if(F.range==='month'){const t=new Date(),dim=new Date(t.getFullYear(),t.getMonth()+1,0).getDate(),pace=t.getDate()/dim;
     agg(ROWS.filter(r=>r.team),r=>r.team).forEach(a=>{const tm=byId(CAT.teams,a.k);if(tm&&+tm.target_vnd&&a.rev/tm.target_vnd<pace-.15)out.push(['warn','Chậm target',`${tm.name}: đạt ${P(a.rev/tm.target_vnd)} target, đã qua ${P(pace,0)} tháng`,ALLOWED.includes('team')?`<button class="lnk" data-go="team:${esc(a.k)}">Xem team</button>`:''])})}
+  if(FLG.n){const go=k=>ALLOWED.includes('donhang')?`<button class="lnk" data-go="donhang:${k}">Xem danh sách</button>`:'';
+    if(FLG.n.dup)out.push(['warn','Đơn nghi trùng',`${N(FLG.n.dup)} đơn trùng số điện thoại và sản phẩm với một đơn khác chưa giao xong, tạo cách nhau không quá 2 ngày`,go('dup')]);
+    if(FLG.n.risk)out.push(['warn','Đơn của khách hay hoàn',`${N(FLG.n.risk)} đơn đang mở của khách đã hoàn từ 3 đơn trở lên, chưa nhận đơn nào`,go('risk')])}
   const o={bad:0,warn:1,info:2};return out.sort((a,b)=>o[a[0]]-o[b[0]]);
 }
-V.canhbao=()=>{const a=alerts();
+V.canhbao=()=>{flCount();const a=alerts();
   // Mức độ: đỏ = cần xử lý ngay, vàng = cần chú ý, còn lại = thông tin. Mỗi dòng có biểu tượng, chữ mức độ và nút việc cần làm.
   const SV={bad:['Cần xử lý ngay','alert','i-red','p-bad'],warn:['Cần chú ý','bell','i-amber','p-warn'],info:['Thông tin','inbox','i-blue','p-info']};
   const sv=k=>SV[k]||SV.info,cnt=k=>a.filter(x=>(SV[x[0]]?x[0]:'info')===k).length;
@@ -2014,7 +2069,7 @@ document.addEventListener('click',e=>{
   if(e.target.closest('#fReset')){Object.assign(F,{proj:'',mkt:'',ch:'all'});['proj','mkt'].forEach(k=>store.set(k,''));store.set('ch2','all');setF('range',ME.scope==='self'?'today':'month');return}
   const c=e.target.closest('[data-ch]');if(c){setF('ch',c.dataset.ch);return}
   const t=e.target.closest('[data-team]');if(t){curTeam=t.dataset.team;store.set('team',curTeam);render();return}
-  const g=e.target.closest('[data-go]');if(g&&g.dataset.go){const i=g.dataset.go.indexOf(':');const v=g.dataset.go.slice(0,i),k=g.dataset.go.slice(i+1);if(v==='chiphi'&&k&&view==='chiphi'&&!adLeave())return;if(v==='team'){curTeam=k;store.set('team',k)}if(v==='nhansu'){curStaff=k;store.set('staff',k)}if(v==='kpi')kWho=k;if(v==='sanpham'){if(k.startsWith('@niche:')){pNiche=k.slice(7);pTab='all';pDetail=''}else pDetail=k}if(v==='chiphi'&&k){const [d,st]=k.split('|');adDay=d;adStaff=st;adEdit=null}if(ALLOWED.includes(v))go(v);return}
+  const g=e.target.closest('[data-go]');if(g&&g.dataset.go){const i=g.dataset.go.indexOf(':');const v=g.dataset.go.slice(0,i),k=g.dataset.go.slice(i+1);if(v==='chiphi'&&k&&view==='chiphi'&&!adLeave())return;if(v==='team'){curTeam=k;store.set('team',k)}if(v==='nhansu'){curStaff=k;store.set('staff',k)}if(v==='kpi')kWho=k;if(v==='donhang'){FLG.mode=k;FLG.done=false;oQ='';pgState('flags').page=0}if(v==='sanpham'){if(k.startsWith('@niche:')){pNiche=k.slice(7);pTab='all';pDetail=''}else pDetail=k}if(v==='chiphi'&&k){const [d,st]=k.split('|');adDay=d;adStaff=st;adEdit=null}if(ALLOWED.includes(v))go(v);return}
   const kv=e.target.closest('[data-kview]');if(kv){kView=kv.dataset.kview;store.set('kview',kView);render();return}
   if(e.target.closest('#sfSave')){sfSave();return}
   if(e.target.closest('#sfCancel')){SF.rows=null;SF.msg='';render();return}
@@ -2068,6 +2123,9 @@ document.addEventListener('click',e=>{
   const ped=e.target.closest('[data-pcedit]');if(ped){const i=+ped.dataset.pcedit;pcMenu={...PCOND[i],i};render();pcFocus();return}
   const prm=e.target.closest('[data-pcrm]');if(prm){PCOND.splice(+prm.dataset.pcrm,1);pcSave();pcMenu=null;render();return}
   const so=e.target.closest('[data-sort]');if(so){pSort=so.dataset.sort;store.set('psort2',pSort);pgState('prod').page=0;render();return}
+  const fl=e.target.closest('[data-flg]');if(fl){FLG.mode=fl.dataset.flg;FLG.done=false;oQ='';FLG.lkey='';pgState('flags').page=0;pgState('orders').page=0;render();return}
+  const fv=e.target.closest('[data-flview]');if(fv){FLG.done=fv.dataset.flview==='1';pgState('flags').page=0;render();return}
+  const fd=e.target.closest('[data-fldone]');if(fd){fd.disabled=true;flDone(fd.dataset.shop,fd.dataset.fldone,FLG.mode,fd.dataset.on==='1');return}
   const st=e.target.closest('[data-st]');if(st){oSt=st.dataset.st;pgState('orders').page=0;render();return}
   const pgb=e.target.closest('[data-pgto]');if(pgb&&!pgb.disabled){pgState(pgb.dataset.pgk).page=Math.max(0,+pgb.dataset.pgto);render();const t=pgb.closest('.card');if(t&&t.getBoundingClientRect().top<0)t.scrollIntoView({block:'start'});return}
   const ef=e.target.closest('[data-edit-ffm]');if(ef){editFfm=ef.dataset.editFfm;delArm=null;formMsg.ffm='';keep={};render();$('#ffmForm').scrollIntoView({block:'center'});$('#ffName').focus();return}
@@ -2170,7 +2228,7 @@ window.addEventListener('scroll',e=>{if(AC.inp&&e.target!==document.getElementBy
 window.addEventListener('resize',()=>{if(AC.inp)acPos()});
 function liveSearch(id,set){document.addEventListener('input',e=>{if(e.target.id!==id)return;set(e.target.value);const pos=e.target.selectionStart;render();const el=$('#'+id);if(el){el.focus();try{el.setSelectionRange(pos,pos)}catch(x){}}})}
 liveSearch('pq',v=>{pQ=v;pgState('prod').page=0});
-liveSearch('oq',v=>{oQ=v;pgState('orders').page=0});
+liveSearch('oq',v=>{oQ=v;pgState('orders').page=0;pgState('flags').page=0});
 document.addEventListener('input',e=>{if(!(e.target.matches&&e.target.matches('#adForm .adUsd, #adForm .adName, #adForm .adCh')))return;
   // Gõ: chỉ cập nhật VNĐ, tổng và trạng thái "chưa lưu", không vẽ lại cả màn để giữ con trỏ.
   adEdit=readAdForm();
