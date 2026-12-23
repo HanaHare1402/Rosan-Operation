@@ -10,12 +10,13 @@
 --     sản phẩm có nhiều mẫu mã thì giữ mã sản phẩm (không đoán). Mã đã gộp tay vẫn theo lựa chọn gộp tay.
 --   * Đơn, kiểm kho, phiếu kho của Kho sách đều quy qua stock_vkey khi TÍNH (không sửa, không xoá dữ liệu đã lưu).
 --   * Giá vốn của mã mẫu mã: không có giá theo mã mẫu mã thì lấy giá của mã sản phẩm tương ứng.
--- Mỗi hàm chỉ được sửa khi bản đang chạy GIỐNG HỆT bản đã kiểm tra; khác là huỷ cả file, không đổi gì.
+-- An toàn: mỗi đoạn cần đổi phải có trong hàm đang chạy (thiếu là huỷ cả file); sau khi sửa, tự so số tồn của mọi kho KHÔNG bật
+-- mã mẫu mã với trước khi sửa - lệch 1 dòng là huỷ cả file, không đổi gì.
 -- Sau khi chạy: chạy lại supabase/checks/kich_hoat_ton_kho_nhanh.sql để bật lại cách tính nhanh.
 -- Chạy sau 20261223220000_bot_tong_hop_lai.sql. Chạy lại nhiều lần không lỗi.
 
 begin;
-set local statement_timeout = '2min';
+set local statement_timeout = '5min';
 
 create index if not exists pos_products_lcode on public.pos_products (lower(code));
 create index if not exists pos_products_lvcode on public.pos_products (lower(vcode)) where vcode is not null;
@@ -70,23 +71,33 @@ revoke all on function public.stock_cost_v(text, text, boolean) from public, ano
 
 -- Các hàm kho: chỉ đổi đúng các chỗ trên. Đơn: vẫn tách mã bằng stock_parts như cũ, rồi kho bật mã mẫu mã mới quy qua
 -- stock_vkey (kho khác bỏ qua bước này); phiếu / kiểm kho → bản _v; giá vốn → stock_cost_v.
+-- Sửa từng hàm kho: mỗi đoạn cần đổi phải có trong bản đang chạy; thiếu đoạn nào thì dừng, báo rõ đoạn đó, không đổi gì.
+create or replace function pg_temp.kv_rp(f text, d text, a text, b text) returns text language plpgsql as $f$
+begin
+  if position(a in d) = 0 then
+    raise exception 'Hàm % thiếu đoạn cần sửa: "%" - đã huỷ, không thay đổi gì. Gửi thông báo này cho người hỗ trợ.', f, left(regexp_replace(a, '\s+', ' ', 'g'), 90);
+  end if;
+  return replace(d, a, b);
+end $f$;
+
+-- Chụp số tồn kho của các kho KHÔNG bật mã mẫu mã trước khi sửa, để so lại sau khi sửa (phải giống hệt).
+create temp table kv_truoc on commit drop as
+  select r.* from public.stock_report_old() r join public.warehouses w on w.id = r.wh_id where not coalesce(w.code_variant, false);
+
 do $$
-declare h text; d text;
+declare d text; n int := 0;
 begin
   -- stock_report_old
-  select md5(prosrc), pg_get_functiondef(oid) into h, d from pg_proc where oid = to_regprocedure('public.stock_report_old()');
-  if h is null then raise exception 'Chưa có hàm public.stock_report_old() trên database - đã huỷ, không thay đổi gì. Gửi thông báo này cho người hỗ trợ.'; end if;
-  if h <> '36aba62f381347fad9659a2d4e727050' then
-    if h <> 'e2e80cdc41b4d5f37809010c8e44e358' then
-      raise exception 'Hàm public.stock_report_old() trên database khác bản đã kiểm tra - đã huỷ, không thay đổi gì. Gửi thông báo này cho người hỗ trợ.';
-    end if;
-    d := replace(d, $r$public.stock_counts c join w on w.id = c.wh_id and c.as_of = w.as_of$r$, $r$public.stock_counts_v c join w on w.id = c.wh_id and c.as_of = w.as_of$r$);
-    d := replace(d, $r$public.stock_moves m join w on w.id = m.wh_id$r$, $r$public.stock_moves_v m join w on w.id = m.wh_id$r$);
-    d := replace(d, $r$public.cost_at(coalesce(c.code, m.code, s.code, pe.code), coalesce(c.name, m.name, s.name, pe.name), current_date)$r$, $r$case when w.cv then public.stock_cost_v(coalesce(c.code, m.code, s.code, pe.code), coalesce(c.name, m.name, s.name, pe.name), true) else public.cost_at(coalesce(c.code, m.code, s.code, pe.code), coalesce(c.name, m.name, s.name, pe.name), current_date) end$r$);
-    d := replace(d, $r$  s as (
+  d := pg_get_functiondef(to_regprocedure('public.stock_report_old()'));
+  if d is null then raise exception 'Chưa có hàm public.stock_report_old() trên database - đã huỷ, không thay đổi gì. Gửi thông báo này cho người hỗ trợ.'; end if;
+  if position('stock_vkey' in d) = 0 then   -- chưa sửa
+    d := pg_temp.kv_rp('public.stock_report_old()', d, $r$public.stock_counts c join w on w.id = c.wh_id and c.as_of = w.as_of$r$, $r$public.stock_counts_v c join w on w.id = c.wh_id and c.as_of = w.as_of$r$);
+    d := pg_temp.kv_rp('public.stock_report_old()', d, $r$public.stock_moves m join w on w.id = m.wh_id$r$, $r$public.stock_moves_v m join w on w.id = m.wh_id$r$);
+    d := pg_temp.kv_rp('public.stock_report_old()', d, $r$public.cost_at(coalesce(c.code, m.code, s.code, pe.code), coalesce(c.name, m.name, s.name, pe.name), current_date)$r$, $r$case when w.cv then public.stock_cost_v(coalesce(c.code, m.code, s.code, pe.code), coalesce(c.name, m.name, s.name, pe.name), true) else public.cost_at(coalesce(c.code, m.code, s.code, pe.code), coalesce(c.name, m.name, s.name, pe.name), current_date) end$r$);
+    d := pg_temp.kv_rp('public.stock_report_old()', d, $r$  s as (
     select wid as wh_id, pk as product_key$r$, $r$  s0 as (
     select wid as wh_id, pk as product_key$r$);
-    d := replace(d, $r$  -- Chờ gửi:$r$, $r$  -- Kho bật mã mẫu mã: quy mã về mã mẫu mã trên bảng đã cộng (kho khác: mỗi nhóm đúng 1 dòng, giữ nguyên).
+    d := pg_temp.kv_rp('public.stock_report_old()', d, $r$  -- Chờ gửi:$r$, $r$  -- Kho bật mã mẫu mã: quy mã về mã mẫu mã trên bảng đã cộng (kho khác: mỗi nhóm đúng 1 dòng, giữ nguyên).
   s as (
     select x.wh_id, x.product_key, max(x.code) as code, max(x.name) as name, sum(x.ban) as ban, sum(x.hoan) as hoan,
            sum(x.sold_30d) as sold_30d, max(x.last_sale) as last_sale
@@ -96,10 +107,10 @@ begin
     group by 1, 2
   ),
   -- Chờ gửi:$r$);
-    d := replace(d, $r$  pe as (
+    d := pg_temp.kv_rp('public.stock_report_old()', d, $r$  pe as (
     select pi.wid as wh_id$r$, $r$  pe0 as (
     select pi.wid as wh_id$r$);
-    d := replace(d, $r$  k as (select wh_id, product_key from c$r$, $r$  pe as (
+    d := pg_temp.kv_rp('public.stock_report_old()', d, $r$  k as (select wh_id, product_key from c$r$, $r$  pe as (
     select x.wh_id, x.product_key, max(x.code) as code, max(x.name) as name, sum(x.q) as q
     from (select pe0.wh_id, case when w.cv then lower(public.stock_vkey(pe0.code)) else pe0.product_key end as product_key,
                  case when w.cv then public.stock_vkey(pe0.code) else pe0.code end as code, pe0.name, pe0.q
@@ -107,25 +118,19 @@ begin
     group by 1, 2
   ),
   k as (select wh_id, product_key from c$r$);
-    execute d;
-    if (select md5(prosrc) from pg_proc where oid = to_regprocedure('public.stock_report_old()')) <> '36aba62f381347fad9659a2d4e727050' then
-      raise exception 'Sửa hàm public.stock_report_old() ra kết quả khác dự kiến - đã huỷ, không thay đổi gì. Gửi thông báo này cho người hỗ trợ.';
-    end if;
+    execute d; n := n + 1;
   end if;
   -- stock_report_new
-  select md5(prosrc), pg_get_functiondef(oid) into h, d from pg_proc where oid = to_regprocedure('public.stock_report_new()');
-  if h is null then raise exception 'Chưa có hàm public.stock_report_new() trên database - đã huỷ, không thay đổi gì. Gửi thông báo này cho người hỗ trợ.'; end if;
-  if h <> '5cbec6c668c7fd7e2b9a7c2fccb159d9' then
-    if h <> '18247c56b85a623babd91f8a92b99379' then
-      raise exception 'Hàm public.stock_report_new() trên database khác bản đã kiểm tra - đã huỷ, không thay đổi gì. Gửi thông báo này cho người hỗ trợ.';
-    end if;
-    d := replace(d, $r$public.stock_counts c join w on w.id = c.wh_id and c.as_of = w.as_of$r$, $r$public.stock_counts_v c join w on w.id = c.wh_id and c.as_of = w.as_of$r$);
-    d := replace(d, $r$public.stock_moves m join w on w.id = m.wh_id$r$, $r$public.stock_moves_v m join w on w.id = m.wh_id$r$);
-    d := replace(d, $r$public.cost_at(coalesce(c.code, m.code, s.code, pe.code), coalesce(c.name, m.name, s.name, pe.name), current_date)$r$, $r$case when w.cv then public.stock_cost_v(coalesce(c.code, m.code, s.code, pe.code), coalesce(c.name, m.name, s.name, pe.name), true) else public.cost_at(coalesce(c.code, m.code, s.code, pe.code), coalesce(c.name, m.name, s.name, pe.name), current_date) end$r$);
-    d := replace(d, $r$  s as (
+  d := pg_get_functiondef(to_regprocedure('public.stock_report_new()'));
+  if d is null then raise exception 'Chưa có hàm public.stock_report_new() trên database - đã huỷ, không thay đổi gì. Gửi thông báo này cho người hỗ trợ.'; end if;
+  if position('stock_vkey' in d) = 0 then   -- chưa sửa
+    d := pg_temp.kv_rp('public.stock_report_new()', d, $r$public.stock_counts c join w on w.id = c.wh_id and c.as_of = w.as_of$r$, $r$public.stock_counts_v c join w on w.id = c.wh_id and c.as_of = w.as_of$r$);
+    d := pg_temp.kv_rp('public.stock_report_new()', d, $r$public.stock_moves m join w on w.id = m.wh_id$r$, $r$public.stock_moves_v m join w on w.id = m.wh_id$r$);
+    d := pg_temp.kv_rp('public.stock_report_new()', d, $r$public.cost_at(coalesce(c.code, m.code, s.code, pe.code), coalesce(c.name, m.name, s.name, pe.name), current_date)$r$, $r$case when w.cv then public.stock_cost_v(coalesce(c.code, m.code, s.code, pe.code), coalesce(c.name, m.name, s.name, pe.name), true) else public.cost_at(coalesce(c.code, m.code, s.code, pe.code), coalesce(c.name, m.name, s.name, pe.name), current_date) end$r$);
+    d := pg_temp.kv_rp('public.stock_report_new()', d, $r$  s as (
     select wid as wh_id, pk as product_key$r$, $r$  s0 as (
     select wid as wh_id, pk as product_key$r$);
-    d := replace(d, $r$  -- Chờ gửi:$r$, $r$  -- Kho bật mã mẫu mã: quy mã về mã mẫu mã trên bảng đã cộng (kho khác: mỗi nhóm đúng 1 dòng, giữ nguyên).
+    d := pg_temp.kv_rp('public.stock_report_new()', d, $r$  -- Chờ gửi:$r$, $r$  -- Kho bật mã mẫu mã: quy mã về mã mẫu mã trên bảng đã cộng (kho khác: mỗi nhóm đúng 1 dòng, giữ nguyên).
   s as (
     select x.wh_id, x.product_key, max(x.code) as code, max(x.name) as name, sum(x.ban) as ban, sum(x.hoan) as hoan,
            sum(x.sold_30d) as sold_30d, max(x.last_sale) as last_sale
@@ -135,10 +140,10 @@ begin
     group by 1, 2
   ),
   -- Chờ gửi:$r$);
-    d := replace(d, $r$  pe as (
+    d := pg_temp.kv_rp('public.stock_report_new()', d, $r$  pe as (
     select pi.wid as wh_id$r$, $r$  pe0 as (
     select pi.wid as wh_id$r$);
-    d := replace(d, $r$  k as (select wh_id, product_key from c$r$, $r$  pe as (
+    d := pg_temp.kv_rp('public.stock_report_new()', d, $r$  k as (select wh_id, product_key from c$r$, $r$  pe as (
     select x.wh_id, x.product_key, max(x.code) as code, max(x.name) as name, sum(x.q) as q
     from (select pe0.wh_id, case when w.cv then lower(public.stock_vkey(pe0.code)) else pe0.product_key end as product_key,
                  case when w.cv then public.stock_vkey(pe0.code) else pe0.code end as code, pe0.name, pe0.q
@@ -146,82 +151,60 @@ begin
     group by 1, 2
   ),
   k as (select wh_id, product_key from c$r$);
-    execute d;
-    if (select md5(prosrc) from pg_proc where oid = to_regprocedure('public.stock_report_new()')) <> '5cbec6c668c7fd7e2b9a7c2fccb159d9' then
-      raise exception 'Sửa hàm public.stock_report_new() ra kết quả khác dự kiến - đã huỷ, không thay đổi gì. Gửi thông báo này cho người hỗ trợ.';
-    end if;
+    execute d; n := n + 1;
   end if;
   -- stock_flow_old
-  -- So bản không tính quyền kế toán viên (file 20261225010000 có thể đã thêm trước).
-  select md5(replace(prosrc, ', ''ke_toan_vien''', '')), pg_get_functiondef(oid) into h, d from pg_proc where oid = to_regprocedure('public.stock_flow_old(text,date,date)');
-  if h is null then raise exception 'Chưa có hàm public.stock_flow_old(text,date,date) trên database - đã huỷ, không thay đổi gì. Gửi thông báo này cho người hỗ trợ.'; end if;
-  if h <> '10b9431f0f31ee807ee10e93623d2846' then
-    if h <> '1af4214693ad6c519485a3620cb13d6a' then
-      raise exception 'Hàm public.stock_flow_old(text,date,date) trên database khác bản đã kiểm tra - đã huỷ, không thay đổi gì. Gửi thông báo này cho người hỗ trợ.';
-    end if;
-    d := replace(d, $r$public.stock_moves m join w on w.id = m.wh_id$r$, $r$public.stock_moves_v m join w on w.id = m.wh_id$r$);
-    d := replace(d, $r$public.stock_parts(i->>'code') p$r$, $r$public.stock_parts(i->>'code') p0 cross join lateral (select case when w.cv then public.stock_vkey(p0.code) else p0.code end as code, p0.qty) p$r$);
-    execute d;
-    if (select md5(replace(prosrc, ', ''ke_toan_vien''', '')) from pg_proc where oid = to_regprocedure('public.stock_flow_old(text,date,date)')) <> '10b9431f0f31ee807ee10e93623d2846' then
-      raise exception 'Sửa hàm public.stock_flow_old(text,date,date) ra kết quả khác dự kiến - đã huỷ, không thay đổi gì. Gửi thông báo này cho người hỗ trợ.';
-    end if;
+  d := pg_get_functiondef(to_regprocedure('public.stock_flow_old(text,date,date)'));
+  if d is null then raise exception 'Chưa có hàm public.stock_flow_old(text,date,date) trên database - đã huỷ, không thay đổi gì. Gửi thông báo này cho người hỗ trợ.'; end if;
+  if position('stock_vkey' in d) = 0 then   -- chưa sửa
+    d := pg_temp.kv_rp('public.stock_flow_old(text,date,date)', d, $r$public.stock_moves m join w on w.id = m.wh_id$r$, $r$public.stock_moves_v m join w on w.id = m.wh_id$r$);
+    d := pg_temp.kv_rp('public.stock_flow_old(text,date,date)', d, $r$public.stock_parts(i->>'code') p$r$, $r$public.stock_parts(i->>'code') p0 cross join lateral (select case when w.cv then public.stock_vkey(p0.code) else p0.code end as code, p0.qty) p$r$);
+    execute d; n := n + 1;
   end if;
   -- stock_flow_new
-  -- So bản không tính quyền kế toán viên (file 20261225010000 có thể đã thêm trước).
-  select md5(replace(prosrc, ', ''ke_toan_vien''', '')), pg_get_functiondef(oid) into h, d from pg_proc where oid = to_regprocedure('public.stock_flow_new(text,date,date)');
-  if h is null then raise exception 'Chưa có hàm public.stock_flow_new(text,date,date) trên database - đã huỷ, không thay đổi gì. Gửi thông báo này cho người hỗ trợ.'; end if;
-  if h <> '4a4dc2ec3deb9a64d4ac6c726cfec75f' then
-    if h <> '74f9200f82ebdc5d34afd0c2a1aa3f44' then
-      raise exception 'Hàm public.stock_flow_new(text,date,date) trên database khác bản đã kiểm tra - đã huỷ, không thay đổi gì. Gửi thông báo này cho người hỗ trợ.';
-    end if;
-    d := replace(d, $r$public.stock_moves m join w on w.id = m.wh_id$r$, $r$public.stock_moves_v m join w on w.id = m.wh_id$r$);
-    d := replace(d, $r$cross join lateral public.stock_parts(f.code) p$r$, $r$cross join lateral public.stock_parts(f.code) p0 cross join lateral (select case when (select w.cv from w) then public.stock_vkey(p0.code) else p0.code end as code, p0.qty) p$r$);
-    execute d;
-    if (select md5(replace(prosrc, ', ''ke_toan_vien''', '')) from pg_proc where oid = to_regprocedure('public.stock_flow_new(text,date,date)')) <> '4a4dc2ec3deb9a64d4ac6c726cfec75f' then
-      raise exception 'Sửa hàm public.stock_flow_new(text,date,date) ra kết quả khác dự kiến - đã huỷ, không thay đổi gì. Gửi thông báo này cho người hỗ trợ.';
-    end if;
+  d := pg_get_functiondef(to_regprocedure('public.stock_flow_new(text,date,date)'));
+  if d is null then raise exception 'Chưa có hàm public.stock_flow_new(text,date,date) trên database - đã huỷ, không thay đổi gì. Gửi thông báo này cho người hỗ trợ.'; end if;
+  if position('stock_vkey' in d) = 0 then   -- chưa sửa
+    d := pg_temp.kv_rp('public.stock_flow_new(text,date,date)', d, $r$public.stock_moves m join w on w.id = m.wh_id$r$, $r$public.stock_moves_v m join w on w.id = m.wh_id$r$);
+    d := pg_temp.kv_rp('public.stock_flow_new(text,date,date)', d, $r$cross join lateral public.stock_parts(f.code) p$r$, $r$cross join lateral public.stock_parts(f.code) p0 cross join lateral (select case when (select w.cv from w) then public.stock_vkey(p0.code) else p0.code end as code, p0.qty) p$r$);
+    execute d; n := n + 1;
   end if;
   -- stock_ledger
-  select md5(prosrc), pg_get_functiondef(oid) into h, d from pg_proc where oid = to_regprocedure('public.stock_ledger(text,date,date)');
-  if h is null then raise exception 'Chưa có hàm public.stock_ledger(text,date,date) trên database - đã huỷ, không thay đổi gì. Gửi thông báo này cho người hỗ trợ.'; end if;
-  if h <> '3ba5369a7b5f49e9b9b626e5eb71fd5c' then
-    if h <> '731a7d9210cbde70b2ee06abd86a0a57' then
-      raise exception 'Hàm public.stock_ledger(text,date,date) trên database khác bản đã kiểm tra - đã huỷ, không thay đổi gì. Gửi thông báo này cho người hỗ trợ.';
-    end if;
-    d := replace(d, $r$public.stock_moves m join w on w.id = m.wh_id$r$, $r$public.stock_moves_v m join w on w.id = m.wh_id$r$);
-    d := replace(d, $r$public.stock_parts(i->>'code') p$r$, $r$public.stock_parts(i->>'code') p0 cross join lateral (select case when w.cv then public.stock_vkey(p0.code) else p0.code end as code, p0.qty) p$r$);
-    execute d;
-    if (select md5(prosrc) from pg_proc where oid = to_regprocedure('public.stock_ledger(text,date,date)')) <> '3ba5369a7b5f49e9b9b626e5eb71fd5c' then
-      raise exception 'Sửa hàm public.stock_ledger(text,date,date) ra kết quả khác dự kiến - đã huỷ, không thay đổi gì. Gửi thông báo này cho người hỗ trợ.';
-    end if;
+  d := pg_get_functiondef(to_regprocedure('public.stock_ledger(text,date,date)'));
+  if d is null then raise exception 'Chưa có hàm public.stock_ledger(text,date,date) trên database - đã huỷ, không thay đổi gì. Gửi thông báo này cho người hỗ trợ.'; end if;
+  if position('stock_vkey' in d) = 0 then   -- chưa sửa
+    d := pg_temp.kv_rp('public.stock_ledger(text,date,date)', d, $r$public.stock_moves m join w on w.id = m.wh_id$r$, $r$public.stock_moves_v m join w on w.id = m.wh_id$r$);
+    d := pg_temp.kv_rp('public.stock_ledger(text,date,date)', d, $r$public.stock_parts(i->>'code') p$r$, $r$public.stock_parts(i->>'code') p0 cross join lateral (select case when w.cv then public.stock_vkey(p0.code) else p0.code end as code, p0.qty) p$r$);
+    execute d; n := n + 1;
   end if;
   -- stock_ledger_orders
-  select md5(prosrc), pg_get_functiondef(oid) into h, d from pg_proc where oid = to_regprocedure('public.stock_ledger_orders(text,text,date,text)');
-  if h is null then raise exception 'Chưa có hàm public.stock_ledger_orders(text,text,date,text) trên database - đã huỷ, không thay đổi gì. Gửi thông báo này cho người hỗ trợ.'; end if;
-  if h <> '6474a344ae4e387f6671c4f710cee946' then
-    if h <> '0055529419fecaa8a75a8e153d7b785e' then
-      raise exception 'Hàm public.stock_ledger_orders(text,text,date,text) trên database khác bản đã kiểm tra - đã huỷ, không thay đổi gì. Gửi thông báo này cho người hỗ trợ.';
-    end if;
-    d := replace(d, $r$public.stock_parts(i->>'code') p$r$, $r$public.stock_parts(i->>'code') p0 cross join lateral (select case when w.cv then public.stock_vkey(p0.code) else p0.code end as code, p0.qty) p$r$);
-    execute d;
-    if (select md5(prosrc) from pg_proc where oid = to_regprocedure('public.stock_ledger_orders(text,text,date,text)')) <> '6474a344ae4e387f6671c4f710cee946' then
-      raise exception 'Sửa hàm public.stock_ledger_orders(text,text,date,text) ra kết quả khác dự kiến - đã huỷ, không thay đổi gì. Gửi thông báo này cho người hỗ trợ.';
-    end if;
+  d := pg_get_functiondef(to_regprocedure('public.stock_ledger_orders(text,text,date,text)'));
+  if d is null then raise exception 'Chưa có hàm public.stock_ledger_orders(text,text,date,text) trên database - đã huỷ, không thay đổi gì. Gửi thông báo này cho người hỗ trợ.'; end if;
+  if position('stock_vkey' in d) = 0 then   -- chưa sửa
+    d := pg_temp.kv_rp('public.stock_ledger_orders(text,text,date,text)', d, $r$public.stock_parts(i->>'code') p$r$, $r$public.stock_parts(i->>'code') p0 cross join lateral (select case when w.cv then public.stock_vkey(p0.code) else p0.code end as code, p0.qty) p$r$);
+    execute d; n := n + 1;
   end if;
   -- stock_since
-  select md5(prosrc), pg_get_functiondef(oid) into h, d from pg_proc where oid = to_regprocedure('public.stock_since(text,date)');
-  if h is null then raise exception 'Chưa có hàm public.stock_since(text,date) trên database - đã huỷ, không thay đổi gì. Gửi thông báo này cho người hỗ trợ.'; end if;
-  if h <> 'd32c14336a1938cadb6ec393c4d10248' then
-    if h <> '8c27a80b05afd5f5f93e9532e38ada74' then
-      raise exception 'Hàm public.stock_since(text,date) trên database khác bản đã kiểm tra - đã huỷ, không thay đổi gì. Gửi thông báo này cho người hỗ trợ.';
-    end if;
-    d := replace(d, $r$public.stock_moves m join w on w.id = m.wh_id$r$, $r$public.stock_moves_v m join w on w.id = m.wh_id$r$);
-    d := replace(d, $r$public.stock_parts(i->>'code') p$r$, $r$public.stock_parts(i->>'code') p0 cross join lateral (select case when w.cv then public.stock_vkey(p0.code) else p0.code end as code, p0.qty) p$r$);
-    execute d;
-    if (select md5(prosrc) from pg_proc where oid = to_regprocedure('public.stock_since(text,date)')) <> 'd32c14336a1938cadb6ec393c4d10248' then
-      raise exception 'Sửa hàm public.stock_since(text,date) ra kết quả khác dự kiến - đã huỷ, không thay đổi gì. Gửi thông báo này cho người hỗ trợ.';
-    end if;
+  d := pg_get_functiondef(to_regprocedure('public.stock_since(text,date)'));
+  if d is null then raise exception 'Chưa có hàm public.stock_since(text,date) trên database - đã huỷ, không thay đổi gì. Gửi thông báo này cho người hỗ trợ.'; end if;
+  if position('stock_vkey' in d) = 0 then   -- chưa sửa
+    d := pg_temp.kv_rp('public.stock_since(text,date)', d, $r$public.stock_moves m join w on w.id = m.wh_id$r$, $r$public.stock_moves_v m join w on w.id = m.wh_id$r$);
+    d := pg_temp.kv_rp('public.stock_since(text,date)', d, $r$public.stock_parts(i->>'code') p$r$, $r$public.stock_parts(i->>'code') p0 cross join lateral (select case when w.cv then public.stock_vkey(p0.code) else p0.code end as code, p0.qty) p$r$);
+    execute d; n := n + 1;
   end if;
+  raise notice 'Đã sửa % hàm kho cho mã mẫu mã', n;
+end $$;
+
+-- Tự kiểm tra: kho không bật mã mẫu mã phải ra số y như trước khi sửa (lệch 1 dòng là huỷ cả file).
+do $$
+declare bad bigint;
+begin
+  with sau as (select r.* from public.stock_report_old() r join public.warehouses w on w.id = r.wh_id where not coalesce(w.code_variant, false))
+  select count(*) into bad from ((select * from kv_truoc except all select * from sau) union all (select * from sau except all select * from kv_truoc)) x;
+  if bad > 0 then
+    raise exception 'Tự kiểm tra: sau khi sửa, số tồn của các kho khác bị lệch % dòng - đã huỷ, không thay đổi gì. Gửi thông báo này cho người hỗ trợ.', bad;
+  end if;
+  raise notice 'Tự kiểm tra: số tồn các kho khác giữ nguyên.';
 end $$;
 
 -- Cách tính nhanh phải kiểm tra lại (chạy supabase/checks/kich_hoat_ton_kho_nhanh.sql); trong lúc đó dùng cách cũ.
