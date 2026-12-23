@@ -124,6 +124,16 @@
     const P = new Map();
     stock.forEach((x) => { const key = low(x.product_key || x.code); let o = P.get(key); if (!o) { o = { key, kind: "don", code: x.code, name: x.name || "", grp: new Set(), whs: new Set() }; P.set(key, o); } o.whs.add(x.wh_id); if (!o.name && x.name) o.name = x.name; o.grp.add(whName2(x.wh_id)); });
     P.forEach((o) => { o.h = hist(o.code, o.name); const pc = o.h.length ? null : pcOf(o); if (pc) o.h = hist(pc, o.name); o.n = o.h.length; });
+    // Cùng một sản phẩm trên POS: mã mẫu mã ở kho bật mã mẫu mã (VD "ABFL" ở Kho sách) và mã sản phẩm ở kho khác
+    // (VD "G042-0000884" ở Kho Shopee) → gộp thành một dòng, một giá vốn (lưu cho cả hai mã).
+    [...P.values()].forEach((o) => {
+      if (!P.has(o.key) || !o.whs.size || ![...o.whs].every((id) => CV.has(id))) return;
+      const pc = V2P.get(low(o.code)), q = pc ? P.get(low(pc)) : null;
+      if (!q || q === o) return;
+      q.whs.forEach((x) => o.whs.add(x)); q.grp.forEach((g) => o.grp.add(g)); if (!o.name && q.name) o.name = q.name;
+      const seen = new Set(o.h.map((x) => x.id)); q.h.forEach((x) => { if (!seen.has(x.id)) { seen.add(x.id); o.h.push(x); } });
+      o.h.sort((x, y) => x.d < y.d ? -1 : x.d > y.d ? 1 : x.id - y.id); o.n = o.h.length; o.alt = [q.code]; P.delete(q.key);
+    });
     const single = (code) => P.get(low(code));
     // Combo: mã bán trên POS gồm nhiều món (khai báo ở Kho hàng → Combo, hoặc tự tách theo tên "A + B", "A x2").
     const C = [];
@@ -148,7 +158,7 @@
     const usedF = new Set();
     all.forEach((o) => { const f = usedF.has(low(o.code)) ? null : F.get(low(o.code)); if (!f) return; usedF.add(low(o.code)); useF(o, f); });
     // Mã mẫu mã (kho bật mã mẫu mã) chưa có dòng riêng trong file: dùng dòng của mã sản phẩm tương ứng.
-    all.forEach((o) => { if (o.file) return; const pc = pcOf(o), f = pc && !usedF.has(low(pc)) ? F.get(low(pc)) : null; if (!f) return; usedF.add(low(pc)); useF(o, f); });
+    all.forEach((o) => { if (o.file) return; const pc = pcOf(o) || (o.alt && o.alt[0]), f = pc && !usedF.has(low(pc)) ? F.get(low(pc)) : null; if (!f) return; usedF.add(low(pc)); useF(o, f); });
     usedF.forEach((k) => F.delete(k));
     F.forEach((f, k) => all.push({ key: "f:" + k, kind: isCombo(f.kind) ? "combo" : "don", code: f.sku, name: f.name || "", grp: new Set([f.grp || "Chưa rõ nhóm"]), file: f, h: [] }));
     const ord = (o) => o.kind === "combo" ? 1 : 0;
@@ -165,7 +175,7 @@
   function filtered() {
     const q = low(S.q);
     return ROWS.filter((r) => (S.kind === "all" || r.kind === S.kind) && (S.grp === "all" || r.grp.has(S.grp))
-      && (!q || low(r.code).includes(q) || low(r.name).includes(q)));
+      && (!q || low(r.code).includes(q) || low(r.name).includes(q) || (r.alt || []).some((a) => low(a).includes(q))));
   }
   // Giá từng tháng của một dòng (tính một lần cho mỗi kỳ).
   // Giá vốn tháng m của một dòng:
@@ -237,7 +247,7 @@
     const EDIT = CAN_UP && !CM_ERR;
     const body = shown.map((r, i) => {
       const c = costs(r, ms);
-      return `<tr><td class="muted">${N(i + 1)}</td><td class="l">${r.kind === "combo" ? '<span class="pill p-info">Combo</span>' : "Đơn lẻ"}</td><td class="l" title="${esc(r.grpTxt)}">${esc(r.grpTxt)}</td><td class="l stk" title="${esc(r.code)}"><b>${esc(r.code)}</b></td><td class="l wrap">${esc(r.name) || '<span class="muted">–</span>'}</td>${(() => { const lp = lastPur(r); return lp ? `<td>${M(lp.v)}<div class="sub2 muted">về ${dmy(lp.d)}</div></td>` : '<td><span class="muted" title="Chưa có lần nhập hàng nào khớp mã này">–</span></td>'; })()}`
+      return `<tr><td class="muted">${N(i + 1)}</td><td class="l">${r.kind === "combo" ? '<span class="pill p-info">Combo</span>' : "Đơn lẻ"}</td><td class="l" title="${esc(r.grpTxt)}">${esc(r.grpTxt)}</td><td class="l stk" title="${esc([r.code, ...(r.alt || [])].join(" = "))}"><b>${esc(r.code)}</b>${r.alt ? `<div class="sub2 muted" title="Cùng một sản phẩm trên POS (mã mẫu mã = mã sản phẩm)">= ${esc(r.alt.join(", "))}</div>` : ""}</td><td class="l wrap">${esc(r.name) || '<span class="muted">–</span>'}</td>${(() => { const lp = lastPur(r); return lp ? `<td>${M(lp.v)}<div class="sub2 muted">về ${dmy(lp.d)}</div></td>` : '<td><span class="muted" title="Chưa có lần nhập hàng nào khớp mã này">–</span></td>'; })()}`
         + c.map((v, j) => { const p = j > 0 ? c[j - 1] : null, ch = v != null && p != null && Math.abs(v - p) >= 0.5;
           const est = HAS_FILE && v != null && !r._s[j];
           const inner = `${v == null ? '<span class="muted" title="Chưa có giá vốn">–</span>' : est ? `<span class="muted" title="Tháng này file chưa có giá: lấy giá gần nhất giữa giá nhập gần nhất và giá vốn đang áp dụng gần nhất">≈ ${M(v)}</span>` : M(v)}${ch ? `<span class="blk"><span class="delta ${v > p ? "bad" : "good"}" title="${v > p ? "Tăng" : "Giảm"} ${M(Math.abs(v - p))} so với tháng trước">${v > p ? "▲" : "▼"} ${pct((v - p) / p)}</span></span>` : ""}`;
@@ -262,7 +272,7 @@
         <button type="button" class="btn ghost sm" id="edX">Huỷ</button></div>
       ${ED.err ? `<p class="neg" role="alert" style="margin:6px 0 0">${esc(ED.err)}</p>` : ""}</div>`;
   }
-  const edRec = (r, m, v) => ({ sku_key: low(r.code), month: m + "-01", sku: r.code, name: (r.file && r.file.name) || r.name || null,
+  const edRec = (r, m, v, code = r.code) => ({ sku_key: low(code), month: m + "-01", sku: code, name: (r.file && r.file.name) || r.name || null,
     kind: (r.file && r.file.kind) || (r.kind === "combo" ? "Combo" : "Đơn lẻ"), grp: (r.file && r.file.grp) || null,
     cost_vnd: Math.round(v * 100) / 100, updated_by_name: ME.full_name || ME.email || "", updated_at: new Date().toISOString() });
   // Ghi giá vào bản nhớ trên trang (khỏi tải lại cả bảng); v = null là xoá.
@@ -272,9 +282,13 @@
     HAS_FILE = ROWS.some((x) => x.file && x.file.m.size); ROWS.forEach((x) => { x._k = null; });
   }
   async function edWrite(r, m, v) {
-    const q = v == null ? sb.from("cost_monthly").delete().eq("sku_key", low(r.code)).eq("month", m + "-01")
-                        : sb.from("cost_monthly").upsert(edRec(r, m, v), { onConflict: "sku_key,month" });
-    const { error } = await q; if (error) throw error; edLocal(r, m, v);
+    // Dòng gộp mã mẫu mã + mã sản phẩm: lưu cùng một giá cho cả hai mã (kho nào cũng lấy đúng giá).
+    for (const code of [r.code, ...(r.alt || [])]) {
+      const q = v == null ? sb.from("cost_monthly").delete().eq("sku_key", low(code)).eq("month", m + "-01")
+                          : sb.from("cost_monthly").upsert(edRec(r, m, v, code), { onConflict: "sku_key,month" });
+      const { error } = await q; if (error) throw error;
+    }
+    edLocal(r, m, v);
   }
   async function edSave(del) {
     const r = ED.r, m = ED.m, prev = r.file && r.file.m.has(m) ? r.file.m.get(m) : null;
