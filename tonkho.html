@@ -98,7 +98,8 @@
   //  3) không có cả hai → giá nhập sớm nhất, rồi giá database trả về.
   function costFor(r, m) {
     // Kho bật mã mẫu mã: mã mẫu mã chưa có giá riêng thì dùng giá của mã sản phẩm tương ứng (như database).
-    const ak = r.wh && cvWh(r.wh) ? ALIAS.get(String(r.pk || "").toLowerCase()) : null;
+    // Kho khác: mã sản phẩm chưa có giá thì dùng giá của mã mẫu mã duy nhất của nó (VD G042-0000884 ↔ ABFL ở Kho sách).
+    const k0 = String(r.pk || "").toLowerCase(), ak = r.wh && cvWh(r.wh) ? ALIAS.get(k0) : (PV ? PV.one.get(k0) || null : null);
     const l = CM.get(String(r.pk || "").toLowerCase()) || (ak && CM.get(String(ak).toLowerCase())) || [];
     let pf = null; for (const [mm, c] of l) { if (mm === m) return c; if (mm < m) pf = [mm, c]; else break; }
     let pp = null, first = null;
@@ -277,6 +278,7 @@
       PUR = { byCode, byName, pn, auto, al: new Map(((pal && !pal.error && pal.data) || []).map((x) => [String(x.pos_key).toLowerCase(), x.cost_code])), h: new Map() };
     }
     R.forEach(applyCostTo);
+    if (!PV && WH.some((w) => w.code_variant)) loadPV().then((x) => { if (x) { R.forEach(applyCostTo); paint(); } });
     COST_WAIT = false;
     paint();
   }
