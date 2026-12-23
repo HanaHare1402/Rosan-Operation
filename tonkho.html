@@ -117,19 +117,21 @@
   const cvWh = (id) => !!(WH.find((w) => w.id === id) || {}).code_variant;
   async function loadPV() {
     if (PV) return PV;
-    const r = await fetchAll(() => sb.from("pos_products").select("variation_id,code,vcode").not("vcode", "is", null).order("variation_id"));
+    const [r, nr] = await Promise.all([fetchAll(() => sb.from("pos_products").select("variation_id,code,vcode").not("vcode", "is", null).order("variation_id")),
+      fetchAll(() => sb.from("stock_vkey_name").select("k,canon").order("k"))]);   // cùng tên sản phẩm → mã chính (SQL 20261225050000; chưa chạy thì bỏ qua)
     if (r.error) return null;
+    const nm = new Map(); if (!nr.error) (nr.data || []).forEach((x) => nm.set(String(x.k), x.canon));
     const vs = new Set(), by = new Map();
     (r.data || []).forEach((x) => { const v = String(x.vcode || "").trim(); if (!v) return; vs.add(v.toLowerCase());
       const k = String(x.code || "").trim().toLowerCase(); if (!by.has(k)) by.set(k, new Map()); by.get(k).set(v.toLowerCase(), v); });
     const one = new Map(); by.forEach((m, k) => { if (m.size === 1) one.set(k, [...m.values()].sort()[0]); });
-    PV = { vs, one }; return PV;
+    PV = { vs, one, nm }; return PV;
   }
-  function vkey(code) {
+  function vkey(code, noName) {
     const c = String(code || "").trim(), man = MERGED.find((x) => x.alias_key === c.toLowerCase()), c1 = man ? man.code : c;
-    if (!PV || PV.vs.has(c1.toLowerCase())) return c1;
-    const pc = ALIAS.get(c1.toLowerCase()) || c1;
-    return PV.one.get(pc.toLowerCase()) || pc;
+    if (!PV) return c1;
+    const pc = ALIAS.get(c1.toLowerCase()) || c1, k = PV.vs.has(c1.toLowerCase()) ? c1 : PV.one.get(pc.toLowerCase()) || pc;
+    return man || noName ? k : (PV.nm && PV.nm.get(k.toLowerCase())) || k;   // cùng tên sản phẩm → mã chính (trừ mã gộp tay)
   }
   let IMG = {}; // ảnh sản phẩm từ POS: { mã hoặc tên viết thường: đường dẫn }
   let imgPull = { busy: false, msg: "", cls: "" }; // trạng thái nút "Lấy ảnh từ POS"
@@ -1366,7 +1368,8 @@
   // Mã mẫu mã và mã sản phẩm của CÙNG một sản phẩm trên POS (VD "LTA" và "G042-0000880"): Kho sách hiện mã mẫu mã, kho khác
   // hiện mã sản phẩm — không phải bị tách mã, không gộp. Quy về cùng một khoá để nhận ra.
   let pvAsked = false;
-  const sameKey = (code) => (PV ? vkey(code) : String(code || "").trim()).toLowerCase();
+  // (Không tính phần "cùng tên" của Kho sách: ở kho khác các mã cùng tên vẫn tách, vẫn cần gộp.)
+  const sameKey = (code) => (PV ? vkey(code, true) : String(code || "").trim()).toLowerCase();
   function dupGroups() {
     if (!PV && !pvAsked && WH.some((w) => w.code_variant)) { pvAsked = true; loadPV().then((x) => { if (x) paint(); }); }
     const list = products("all").filter((a) => pk(a.name) && !isKitCode(a.code));
