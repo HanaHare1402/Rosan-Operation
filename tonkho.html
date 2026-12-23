@@ -1390,6 +1390,7 @@
       <div class="frow"><label class="grow">Mã phụ (gộp đi)<input type="text" id="mgFrom" list="mgCodes" value="${esc(mgMan.from)}" placeholder="Gõ mã hoặc tên sản phẩm" autocomplete="off"></label>
       <label class="grow">Gộp vào mã chính<input type="text" id="mgTo" list="mgCodes" value="${esc(mgMan.to)}" placeholder="Gõ mã hoặc tên sản phẩm" autocomplete="off"></label>
       <button type="submit" class="btn sm ${armMan ? "danger" : ""}">${armMan ? `Bấm lần nữa để gộp “${esc(mgMan.from)}” vào “${esc(mgMan.to)}”` : "Gộp"}</button></div>
+      ${armMan && mgMan.isNew ? `<div class="msg warn" role="status">Mã “${esc(mgMan.to)}” chưa có trong kho (chưa có đơn, phiếu hay số kiểm kho nào). Gộp xong, mã “${esc(mgMan.from)}” sẽ hiện thành “${esc(mgMan.to)}” ở mọi kho. Kiểm tra đúng chính tả rồi bấm lần nữa.</div>` : ""}
       ${mgMan.err ? `<div class="msg neg" role="alert">${mgMan.err}</div>` : ""}
       <datalist id="mgCodes">${plist.map((a) => `<option value="${esc(a.code)}">${esc(a.name || "")}</option>`).join("")}</datalist></form></details>` : "";
     const keepOf = (g) => (g.items.find((a) => a.pk === mgKeep.get(g.key)) || g.items[0]).pk;
@@ -1445,13 +1446,15 @@
   async function mergeManual() {
     const plist = products("all");
     const find = (v) => { const k = pk(v); if (!k) return null; const byCode = plist.find((a) => a.pk === k || pk(a.code) === k); if (byCode) return byCode; const byName = plist.filter((a) => pk(a.name) === k); return byName.length === 1 ? byName[0] : null; };
-    const a = find(mgMan.from), b = find(mgMan.to);
-    mgMan.err = !pk(mgMan.from) || !pk(mgMan.to) ? "Nhập đủ mã phụ và mã chính."
+    const a = find(mgMan.from), t = String(mgMan.to || "").trim(), found = find(t);
+    // Mã chính chưa có trong kho (VD mã trong file giá vốn của kế toán): vẫn gộp được, mã phụ sẽ hiện thành mã mới này.
+    const b = found || (t && !/\s{2,}/.test(t) && t.length <= 60 ? { pk: pk(t), code: t, isNew: true } : null);
+    mgMan.err = !pk(mgMan.from) || !t ? "Nhập đủ mã phụ và mã chính."
       : !a ? `Không thấy mã “${esc(mgMan.from)}”. Chọn mã trong danh sách gợi ý.`
-      : !b ? `Không thấy mã “${esc(mgMan.to)}”. Chọn mã trong danh sách gợi ý.`
+      : !b ? `Mã chính “${esc(t)}” chưa đúng dạng (tối đa 60 ký tự).`
       : a.pk === b.pk ? "Mã phụ và mã chính đang là cùng một mã." : "";
-    if (mgMan.err) { arm = null; return paint(); }
-    mgMan.from = a.code; mgMan.to = b.code;
+    if (mgMan.err) { arm = null; mgMan.isNew = false; return paint(); }
+    mgMan.from = a.code; mgMan.to = b.code; mgMan.isNew = !!b.isNew;
     if (arm !== "mgman") { arm = "mgman"; return paint(); }
     arm = null; mgRun = { done: 0, total: 1 }; paint();
     const { data, error } = await sb.rpc("stock_merge_codes", { p_from: a.code, p_to: b.code, p_by: WHO });
