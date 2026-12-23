@@ -80,7 +80,7 @@
   // ---------- tải dữ liệu ----------
   async function load() {
     loading = true; err = ""; paint();
-    const [w, r, k, p, a, cm, ppn, aco] = await Promise.all([
+    const [w, r, k, p, a, cm, ppn, aco, vn] = await Promise.all([
       sb.from("warehouses").select("*").order("sort"),
       sb.rpc("stock_report_all"),
       sb.rpc("stock_kit_list_all"),
@@ -89,17 +89,18 @@
       fetchAll(() => sb.from("cost_monthly").select("sku_key,month,sku,name,kind,grp,cost_vnd").order("sku_key").order("month")),
       fetchAll(() => sb.from("pos_products").select("variation_id,code,vcode,name").order("variation_id")),
       sb.rpc("admin_cost_overview"),
+      fetchAll(() => sb.from("stock_vkey_name").select("k,canon").order("k")),   // Kho sách: mã → mã chính (cùng tên / gộp tay riêng)
     ]);
     CM_ERR = cm.error ? (/cost_monthly|relation|schema cache|does not exist/i.test(cm.error.message || "") ? "sql" : cm.error.message) : "";
     loading = false; loadedAt = new Date();
     const e = [w, r, p].find((x) => x.error);
     if (e) { err = e.error.message; return paint(); }
-    build(w.data || [], r.data || [], k.error ? [] : (k.data || []), p.data || [], a.error ? [] : (a.data || []), cm.error ? [] : (cm.data || []), ppn.error ? [] : (ppn.data || []), aco.error ? [] : (aco.data || []));
+    build(w.data || [], r.data || [], k.error ? [] : (k.data || []), p.data || [], a.error ? [] : (a.data || []), cm.error ? [] : (cm.data || []), ppn.error ? [] : (ppn.data || []), aco.error ? [] : (aco.data || []), vn && !vn.error ? (vn.data || []) : []);
     paint();
   }
 
   // Giá nhập theo mã / tên tiếng Anh; tra giá tại một ngày giống hàm cost_at trên database.
-  function build(whs, stock, kits, purch, alias, cmRows, posNames, autoRows) {
+  function build(whs, stock, kits, purch, alias, cmRows, posNames, autoRows, vnRows) {
     const AL = new Map(alias.map((x) => [low(x.pos_key), x.cost_code]));
     const PN = new Map(); posNames.forEach((x) => { const c = low(x.code), n = low(x.name); if (!c || !n) return; if (!PN.has(c)) PN.set(c, []); if (!PN.get(c).includes(n)) PN.get(c).push(n); });
     const AUTO = new Map(autoRows.filter((x) => x.code && x.cost_code).map((x) => [low(x.code), x.cost_code]));
@@ -126,13 +127,17 @@
     P.forEach((o) => { o.h = hist(o.code, o.name); const pc = o.h.length ? null : pcOf(o); if (pc) o.h = hist(pc, o.name); o.n = o.h.length; });
     // Cùng một sản phẩm trên POS: mã mẫu mã ở kho bật mã mẫu mã (VD "ABFL" ở Kho sách) và mã sản phẩm ở kho khác
     // (VD "G042-0000884" ở Kho Shopee) → gộp thành một dòng, một giá vốn (lưu cho cả hai mã).
+    // Thêm: mã ở kho khác mà Kho sách tính vào mã này (cùng tên sản phẩm, hoặc gộp tay riêng Kho sách).
+    const REV = new Map(); if (CV.size) vnRows.forEach((x) => { const c = low(x.canon); if (!REV.has(c)) REV.set(c, []); REV.get(c).push(x.k); });
     [...P.values()].forEach((o) => {
       if (!P.has(o.key) || !o.whs.size || ![...o.whs].every((id) => CV.has(id))) return;
-      const pc = V2P.get(low(o.code)), q = pc ? P.get(low(pc)) : null;
+      [V2P.get(low(o.code)), ...(REV.get(low(o.code)) || [])].forEach((pc) => {
+      const q = pc ? P.get(low(pc)) : null;
       if (!q || q === o) return;
       q.whs.forEach((x) => o.whs.add(x)); q.grp.forEach((g) => o.grp.add(g)); if (!o.name && q.name) o.name = q.name;
       const seen = new Set(o.h.map((x) => x.id)); q.h.forEach((x) => { if (!seen.has(x.id)) { seen.add(x.id); o.h.push(x); } });
-      o.h.sort((x, y) => x.d < y.d ? -1 : x.d > y.d ? 1 : x.id - y.id); o.n = o.h.length; o.alt = [q.code]; P.delete(q.key);
+      o.h.sort((x, y) => x.d < y.d ? -1 : x.d > y.d ? 1 : x.id - y.id); o.n = o.h.length; o.alt = [...(o.alt || []), q.code]; P.delete(q.key);
+      });
     });
     const single = (code) => P.get(low(code));
     // Combo: mã bán trên POS gồm nhiều món (khai báo ở Kho hàng → Combo, hoặc tự tách theo tên "A + B", "A x2").
