@@ -178,6 +178,11 @@
 
   // ---------- tải dữ liệu ----------
   // Đọc đủ mọi trang 1.000 dòng: trang đầu một mình, sau đó 4 trang một lượt song song (trang quá cuối trả về rỗng).
+  // Bảng tự khớp giá vốn: máy chủ trả tối đa 1.000 dòng mỗi lần, lấy lần lượt từng trang (hàm này nặng, không gọi song song).
+  async function costOverview() {
+    let out = [];
+    for (let i = 0; ; i += 1000) { const r = await sb.rpc("admin_cost_overview").order("code").range(i, i + 999); if (r.error) return r; out = out.concat(r.data || []); if (!r.data || r.data.length < 1000) return { data: out }; }
+  }
   async function fetchAll(mk) {
     let out = [];
     for (let i = 0; ; ) {
@@ -235,7 +240,7 @@
         SEE_COST ? fetchAll(() => sb.from("purchases").select("id,code,name_en,purchase_date,unit_cost_vnd").order("id")) : none,
         SEE_COST ? sb.from("product_alias").select("pos_key,cost_code") : none,
         SEE_COST ? fetchAll(() => sb.from("pos_products").select("variation_id,code,name").order("variation_id")) : none,
-        SEE_COST ? sb.rpc("admin_cost_overview") : none,
+        SEE_COST ? costOverview() : none,
       ]),
       extra: Promise.all([sb.rpc("stock_pos_warehouses"), sb.rpc("product_images_all")]),
     };

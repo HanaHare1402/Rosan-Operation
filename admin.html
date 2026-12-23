@@ -1036,10 +1036,16 @@
   const canUpload = isAdmin || isKT;
   $("#costUpload").hidden = !canUpload;
   let costList = [], wb = null, grid = [];
+  // Bảng tự khớp giá vốn: máy chủ trả tối đa 1.000 dòng mỗi lần, lấy lần lượt từng trang (hàm này nặng, không gọi song song).
+  async function costOverview() {
+    let out = [];
+    for (let i = 0; ; i += 1000) { const r = await sb.rpc("admin_cost_overview").order("code").range(i, i + 999); if (r.error) return r; out = out.concat(r.data || []); if (!r.data || r.data.length < 1000) return { data: out }; }
+  }
   async function loadCosts() {
-    const { data, error } = await sb.rpc("admin_cost_overview");
+    const { data, error } = await costOverview();
     if (error) { $("#costRows").innerHTML = `<tr><td colspan="8" class="l neg">${esc(error.message)}. Kiểm tra đã chạy SQL 20261025060000_cost_match.sql chưa.</td></tr>`; return; }
-    costList = data; renderCosts();
+    // Thứ tự như cũ: chưa có giá vốn lên đầu, rồi bán nhiều trước.
+    costList = data.sort((a, b) => (b.cost_code == null) - (a.cost_code == null) || (+b.sold_30d || 0) - (+a.sold_30d || 0)); renderCosts();
   }
   function renderCosts() {
     const q = ($("#costQ").value || "").toLowerCase();

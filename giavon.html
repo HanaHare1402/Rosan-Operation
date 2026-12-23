@@ -57,6 +57,11 @@
   const mLabel = (m) => `Tháng ${+m.slice(5, 7)}/${m.slice(0, 4)}`;
   const pct = (v) => (Math.abs(v) * 100).toFixed(1).replace(".", ",") + "%";
   // Đọc đủ mọi trang 1.000 dòng: trang đầu một mình, sau đó 4 trang một lượt song song (trang quá cuối trả về rỗng).
+  // Bảng tự khớp giá vốn: máy chủ trả tối đa 1.000 dòng mỗi lần, lấy lần lượt từng trang (hàm này nặng, không gọi song song).
+  async function costOverview() {
+    let out = [];
+    for (let i = 0; ; i += 1000) { const r = await sb.rpc("admin_cost_overview").order("code").range(i, i + 999); if (r.error) return r; out = out.concat(r.data || []); if (!r.data || r.data.length < 1000) return { data: out }; }
+  }
   async function fetchAll(mk) {
     let out = [];
     for (let i = 0; ; ) {
@@ -88,7 +93,7 @@
       sb.from("product_alias").select("pos_key,cost_code"),
       fetchAll(() => sb.from("cost_monthly").select("sku_key,month,sku,name,kind,grp,cost_vnd").order("sku_key").order("month")),
       fetchAll(() => sb.from("pos_products").select("variation_id,code,vcode,name").order("variation_id")),
-      sb.rpc("admin_cost_overview"),
+      costOverview(),
       fetchAll(() => sb.from("stock_vkey_name").select("k,canon").order("k")),   // Kho sách: mã → mã chính (cùng tên / gộp tay riêng)
     ]);
     CM_ERR = cm.error ? (/cost_monthly|relation|schema cache|does not exist/i.test(cm.error.message || "") ? "sql" : cm.error.message) : "";
