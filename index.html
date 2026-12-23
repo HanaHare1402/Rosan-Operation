@@ -1307,6 +1307,23 @@ function topCard(rows,kp,title){
   return `<div class="card blk c-orange"><div class="cardhead"><div><h2>${title}</h2><p class="hint">10 sản phẩm doanh số cao nhất trong khoảng đang lọc.</p></div>${ALLOWED.includes('sanpham')?`<button class="btn ghost sm" type="button" id="pcGo">${Shell.icon('filter',' style="width:14px;height:14px"')} Lọc theo điều kiện</button>`:''}</div>${rows==null?'<div class="skel" style="height:12px"></div>'.repeat(3):prodTable(rows,false,kp,{top:10})}</div>`;
 }
 // ---------- kết quả kinh doanh (theo form báo cáo KQKD) ----------
+// Nhắc ở KQKD: chi phí Facebook đã kéo về nhưng chiến dịch chưa gán nhân sự / sản phẩm nên CHƯA nằm trong báo cáo (rpc fb_check).
+// Chỉ nhắc, không cộng trừ vào số nào của báo cáo.
+const KFB={key:'',d:null,err:false};
+function kqFbNote(usdVnd){
+  if(!SEE_COST||(F.ch!=='all'&&!F.ch.split(',').includes('fb')))return '';
+  const [a,b]=rangeDates(),f=isoD(a),t=isoD(addD(b,-1)),key=f+'|'+t;
+  if(KFB.key!==key){KFB.key=key;KFB.d=null;KFB.err=false;
+    sbc.rpc('fb_check',{p_from:f,p_to:t}).then(({data,error})=>{if(KFB.key!==key)return;KFB.d=error?null:data;KFB.err=!!error&&!/fb_check|schema cache|does not exist/i.test(error.message||'');if(view==='kqkd')render()})}
+  if(KFB.err)return '<div class="msg warn" role="status">Chưa kiểm tra được chi phí Facebook chưa gán, nên chưa biết chi phí quảng cáo của báo cáo này đã đủ chưa. Tải lại trang sau ít phút.</div>';
+  if(!KFB.d||!KFB.d.accounts)return '';
+  let un=0;const noRate=new Set();
+  KFB.d.accounts.forEach(x=>{const v=+x.chua_gan||0;if(!v)return;const c=String(x.currency||'USD').toUpperCase();if(c==='USD'){un+=v;return}
+    const r=+((CAT.markets.find(m=>String(m.currency||'').toUpperCase()===c)||{}).rate_vnd||0);if(r)un+=v*r/usdVnd;else noRate.add(c)});
+  if(un<1&&!noRate.size)return '';
+  const all=un+(+KFB.d.gan_usd||0);
+  return `<div class="msg warn" role="status"><b>Còn ${U(un)} $ chi phí Facebook chưa gán</b> (≈ ${M(un*usdVnd)} đ${all?`, ${P(un/all)} chi phí Facebook của kỳ`:''}). Khoản này <b>chưa trừ</b> vào báo cáo, nên lợi nhuận đang cao hơn thực tế.${F.proj||F.mkt?' Số này là của cả công ty, không theo bộ lọc dự án / thị trường.':''}${noRate.size?` Chưa gồm tiền ${esc([...noRate].join(', '))} vì chưa có tỷ giá.`:''} ${tipT('Chi phí Facebook đã kéo về nhưng tên chiến dịch chưa khớp với nhân sự hoặc sản phẩm nào. Gán ở Chi phí ads, trong khung Facebook. Tiền khác USD quy đổi theo tỷ giá ở Danh mục thị trường.')}${ALLOWED.includes('chiphi')&&CAN_FB?' <button type="button" class="btn ghost sm" data-go="chiphi:">Đi gán chiến dịch</button>':''}</div>`;
+}
 V.kqkd=()=>{
   ensureKP();
   if(KP.err)return `<div class="card">${Shell.empty('alert','Không tải được số liệu',esc(KP.err)+'<br>Kiểm tra đã chạy file SQL 20261027000000_pl_detail.sql trên Supabase chưa.')}</div>`;
@@ -1374,7 +1391,7 @@ V.kqkd=()=>{
   const costCard=CI.length?`<div class="card c-amber"><div class="cardhead"><div><h2>Cơ cấu chi phí ${tipT('Từng khoản chi trong khoảng đang xem, xếp từ lớn đến nhỏ. % là so với doanh số gửi đi; thanh dài nhất là khoản chi lớn nhất.')}</h2></div><div class="muted">Tổng chi ${M(csum)}${T.sent?` · ${P(csum/T.sent)} doanh số gửi đi`:''}</div></div>
     <div class="costbars">${CI.map(([l,v],i)=>`<div class="cb${i===0?' top':''}"><span class="cl">${l}</span><span class="ct"><i style="width:${(v/cmax*100).toFixed(1)}%"></i></span><span class="cv">${M(v)}</span><span class="cp">${T.sent?P(v/T.sent):'–'}</span></div>`).join('')}</div></div>`:'';
   const modeSeg=`<div class="seg" role="group" aria-label="Cột của báo cáo">${[...(multiProj?[['proj','Theo dự án']]:[]),['team','Theo team'],['prod','Theo sản phẩm']].map(([k,l])=>`<button type="button" data-kqmode="${k}" class="${(kqMode===k||(k==='team'&&kqMode==='proj'&&!multiProj))?'on':''}" aria-pressed="${kqMode===k||(k==='team'&&kqMode==='proj'&&!multiProj)}">${l}</button>`).join('')}</div>`;
-  return `${tiles}${costCard}<div class="card pl c-green"><div class="cardhead"><div><h2>Báo cáo kết quả kinh doanh · ${esc(rangeLabel())}</h2></div><div class="page-actions">${modeSeg}${exportBtn('tPL')}</div></div>
+  return `${tiles}${kqFbNote(s.usd_vnd)}${costCard}<div class="card pl c-green"><div class="cardhead"><div><h2>Báo cáo kết quả kinh doanh · ${esc(rangeLabel())}</h2></div><div class="page-actions">${modeSeg}${exportBtn('tPL')}</div></div>
     ${(()=>{const fl=F.ch!=='all'||F.mkt;const nf=fl&&KP.noFlt?`<span class="pill p-warn">Chưa lọc theo kênh / thị trường ${tipT('Báo cáo đang hiện số của mọi kênh. Admin chạy file SQL 20261111000000_kqkd_filters.sql trên Supabase để lọc được.')}</span>`:'';
       const sh=fl&&!KP.noFlt&&KP.allOk?`<span class="pill p-info">Chi phí chung chia theo doanh thu: ${P(T0.ok/KP.allOk)} ${tipT('Chi phí nhập cho “Cả công ty” được chia theo tỷ lệ doanh thu đã giao của phần đang lọc trên toàn công ty. Chi phí nhập riêng cho kênh đang xem thì tính trọn, không chia.')}</span>`:'';
       return oldSql||missing||noAds||noTest||shipPill||nf||sh?`<div class="warnrow">${nf}${oldSql}${missing}${noAds}${noTest}${shipPill}${sh}</div>`:''})()}
