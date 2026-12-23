@@ -99,7 +99,7 @@
   function costFor(r, m) {
     // Kho bật mã mẫu mã: mã mẫu mã chưa có giá riêng thì dùng giá của mã sản phẩm tương ứng (như database).
     // Kho khác: mã sản phẩm chưa có giá thì dùng giá của mã mẫu mã duy nhất của nó (VD G042-0000884 ↔ ABFL ở Kho sách).
-    const k0 = String(r.pk || "").toLowerCase(), ak = r.wh && cvWh(r.wh) ? ALIAS.get(k0) : (PV ? PV.one.get(k0) || null : null);
+    const k0 = String(r.pk || "").toLowerCase(), ak = r.wh && cvWh(r.wh) ? ALIAS.get(k0) : (PV ? PV.one.get(k0) || (PV.nm && PV.nm.get(k0)) || null : null);
     const l = CM.get(String(r.pk || "").toLowerCase()) || (ak && CM.get(String(ak).toLowerCase())) || [];
     let pf = null; for (const [mm, c] of l) { if (mm === m) return c; if (mm < m) pf = [mm, c]; else break; }
     let pp = null, first = null;
@@ -113,12 +113,15 @@
   let ALIAS = new Map(); // mã cũ (viết thường) → mã hiện tại trên POS
   // Kho bật "Lấy mã hàng theo mã mẫu mã" (VD Kho sách): quy mã như hàm stock_vkey trên database — mã mẫu mã giữ nguyên;
   // mã sản phẩm (hoặc mã cũ) có đúng 1 mã mẫu mã trên POS → mã mẫu mã đó; mã đã gộp tay theo lựa chọn gộp tay.
+  let VMAN = []; // gộp tay riêng cho kho bật mã mẫu mã: [{ k: mã phụ (viết thường), code: mã chính }]
   let PV = null; // { vs: các mã mẫu mã (viết thường), one: mã sản phẩm (viết thường) → mã mẫu mã duy nhất }
   const cvWh = (id) => !!(WH.find((w) => w.id === id) || {}).code_variant;
   async function loadPV() {
     if (PV) return PV;
-    const [r, nr] = await Promise.all([fetchAll(() => sb.from("pos_products").select("variation_id,code,vcode").not("vcode", "is", null).order("variation_id")),
-      fetchAll(() => sb.from("stock_vkey_name").select("k,canon").order("k"))]);   // cùng tên sản phẩm → mã chính (SQL 20261225050000; chưa chạy thì bỏ qua)
+    const [r, nr, vm] = await Promise.all([fetchAll(() => sb.from("pos_products").select("variation_id,code,vcode").not("vcode", "is", null).order("variation_id")),
+      fetchAll(() => sb.from("stock_vkey_name").select("k,canon").order("k")),
+      fetchAll(() => sb.from("stock_vkey_manual").select("k,code,updated_by_name").order("k"))]);   // gộp tay riêng Kho sách (SQL 20261225060000)
+    VMAN = vm && !vm.error ? (vm.data || []) : [];   // cùng tên sản phẩm → mã chính (SQL 20261225050000; chưa chạy thì bỏ qua)
     if (r.error) return null;
     const nm = new Map(); if (!nr.error) (nr.data || []).forEach((x) => nm.set(String(x.k), x.canon));
     const vs = new Set(), by = new Map();
@@ -1400,8 +1403,9 @@
         <td class="l">${i ? "" : "<b>" + esc(g.name) + "</b>"}</td><td class="l">${esc(a.code)}${pk(a.name) !== pk(g.name) ? `<div class="sub2">${esc(a.name)}</div>` : ""}</td>
         <td>${a.on == null ? "–" : Q(a.on)}</td><td>${Q(a.s30)}</td>
         ${CAN_SETUP ? `<td class="l"><label class="mgkeep"><input type="radio" name="mk_${esc(g.key)}" data-mgkeep="${esc(a.pk)}" data-grp="${esc(g.key)}" ${keepOf(g) === a.pk ? "checked" : ""} ${mgRun ? "disabled" : ""}> ${keepOf(g) === a.pk ? "<b>Mã chính</b>" : '<span class="muted">Chọn làm mã chính</span>'}</label></td>` : ""}</tr>`).join("")).join("");
-    const done = MERGED.length ? `<details class="mgdone"><summary>Mã đã gộp · ${N(MERGED.length)}</summary><div class="tw" style="max-height:320px;overflow:auto"><table><thead><tr><th class="l">Mã phụ</th><th class="l">Tính vào mã</th><th class="l">Người gộp</th>${CAN_SETUP ? "<th></th>" : ""}</tr></thead><tbody>
-      ${MERGED.map((x) => `<tr><td class="l">${esc(x.alias_key)}</td><td class="l"><b>${esc(x.code)}</b></td><td class="l muted">${esc(x.updated_by_name || "")}</td>${CAN_SETUP ? `<td class="actions"><button type="button" class="lnk" data-unmerge="${esc(x.alias_key)}">Bỏ gộp</button></td>` : ""}</tr>`).join("")}</tbody></table></div></details>` : "";
+    const done = MERGED.length || VMAN.length ? `<details class="mgdone"><summary>Mã đã gộp · ${N(MERGED.length + VMAN.length)}</summary><div class="tw" style="max-height:320px;overflow:auto"><table><thead><tr><th class="l">Mã phụ</th><th class="l">Tính vào mã</th><th class="l">Người gộp</th>${CAN_SETUP ? "<th></th>" : ""}</tr></thead><tbody>
+      ${MERGED.map((x) => `<tr><td class="l">${esc(x.alias_key)}</td><td class="l"><b>${esc(x.code)}</b></td><td class="l muted">${esc(x.updated_by_name || "")}</td>${CAN_SETUP ? `<td class="actions"><button type="button" class="lnk" data-unmerge="${esc(x.alias_key)}">Bỏ gộp</button></td>` : ""}</tr>`).join("")}
+      ${VMAN.map((x) => `<tr><td class="l">${esc(x.k)}</td><td class="l"><b>${esc(x.code)}</b><div class="sub2 muted">chỉ ở kho tính theo mã mẫu mã (Kho sách)</div></td><td class="l muted">${esc(x.updated_by_name || "")}</td>${CAN_SETUP ? `<td class="actions"><button type="button" class="lnk" data-vunmerge="${esc(x.k)}">Bỏ gộp</button></td>` : ""}</tr>`).join("")}</tbody></table></div></details>` : "";
     const bar = CAN_SETUP && gs.length ? `<div class="formrow" style="margin:0 0 10px;align-items:center">
         ${mgRun ? `<span class="spinner"></span> <b>Đang gộp ${N(mgRun.done)} / ${N(mgRun.total)} nhóm…</b> <span class="muted">Đừng đóng trang.</span><div class="bar" style="flex:1 1 160px;margin:0"><i style="width:${Math.round(mgRun.done / mgRun.total * 100)}%"></i></div>`
         : `<button type="button" class="btn sm ${arm === "mgall" ? "danger" : ""}" id="mgAll" ${sel.length ? "" : "disabled"}>${arm === "mgall" ? `Bấm lần nữa để gộp ${N(sel.length)} nhóm` : `Gộp ${N(sel.length)} nhóm đã chọn`}</button>
@@ -1457,8 +1461,20 @@
     mgMan.from = a.code; mgMan.to = b.code; mgMan.isNew = !!b.isNew;
     if (arm !== "mgman") { arm = "mgman"; return paint(); }
     arm = null; mgRun = { done: 0, total: 1 }; paint();
-    const { data, error } = await sb.rpc("stock_merge_codes", { p_from: a.code, p_to: b.code, p_by: WHO });
+    let { data, error } = await sb.rpc("stock_merge_codes", { p_from: a.code, p_to: b.code, p_by: WHO }), onlyCv = false;
+    // Hai mã là một sản phẩm trên POS (VD "APKT" là mã mẫu mã của sản phẩm "531"): gộp riêng ở kho tính theo mã mẫu mã (Kho sách).
+    if (error && /Hai mã giống nhau/i.test(error.message || "") && WH.some((w) => w.code_variant)) {
+      const x = await sb.rpc("stock_vkey_merge", { p_from: a.code, p_to: b.code, p_by: WHO });
+      if (x.error && /stock_vkey_merge|schema cache/i.test(x.error.message || "")) { mgRun = null; mgMan.err = `Hai mã này là cùng một sản phẩm trên POS (“${esc(b.code)}” là mã mẫu mã của “${esc(a.code)}”), chỉ gộp riêng ở Kho sách được: nhờ admin chạy file SQL 20261225060000_kho_sach_gop_tay.sql trên Supabase rồi gộp lại.`; return paint(); }
+      data = null; error = x.error; onlyCv = !x.error;
+    }
     mgRun = null;
+    if (onlyCv) {
+      mergeMsg = `<span class="pos">Đã gộp mã <b>${esc(a.code)}</b> vào <b>${esc(b.code)}</b> ở Kho sách.</span> Hai mã là cùng một sản phẩm trên POS nên các kho khác vẫn dùng mã sản phẩm “${esc(a.code)}” (giá vốn lấy chung).`;
+      mgMan.from = mgMan.to = ""; mgMan.err = ""; mgMan.open = false; PV = null; pvAsked = false; await loadPV();
+      try { localStorage.removeItem("tv_stk"); } catch (x) {}
+      return loadAll();
+    }
     if (error) { mgMan.err = /stock_merge_codes|schema cache/i.test(error.message) ? "Database chưa có chức năng gộp mã: nhờ admin chạy file SQL 20261209010000_merge_codes.sql trên Supabase rồi gộp lại." : "Chưa gộp được: " + esc(error.message); return paint(); }
     const dropped = (data && data.dropped) || [];
     mergeMsg = `<span class="pos">Đã gộp mã <b>${esc(a.code)}</b> vào mã chính <b>${esc(b.code)}</b>.</span>` + (dropped.length ? ` Có ${N(dropped.length)} lần kiểm kho đếm cả hai mã: web giữ số của mã chính.` : "");
@@ -1680,6 +1696,11 @@
     if (e.target.closest("#mgAll")) { if (arm !== "mgall") { arm = "mgall"; return paint(); } arm = null; return mergeSelected(); }
     if (e.target.closest("#mgMan > summary")) { mgMan.open = !mgMan.open; arm = null; e.preventDefault(); return paint(); }
     if (e.target.closest("#mgToggle")) { const gs = dupGroups(); if (gs.some((g) => mgOff.has(g.key))) mgOff.clear(); else gs.forEach((g) => mgOff.add(g.key)); return paint(); }
+    const vu = e.target.closest("[data-vunmerge]"); if (vu) {
+      const { error } = await sb.rpc("stock_vkey_unmerge", { p_from: vu.dataset.vunmerge });
+      mergeMsg = error ? `<span class="neg">Chưa bỏ gộp được: ${esc(error.message)}</span>` : `Đã bỏ gộp mã <b>${esc(vu.dataset.vunmerge)}</b> ở Kho sách.`;
+      PV = null; pvAsked = false; await loadPV(); return loadAll();
+    }
     const um = e.target.closest("[data-unmerge]"); if (um) {
       const { error } = await sb.rpc("stock_unmerge_code", { p_from: um.dataset.unmerge });
       mergeMsg = error ? `<span class="neg">Chưa bỏ gộp được: ${esc(error.message)}</span>` : `Đã bỏ gộp mã <b>${esc(um.dataset.unmerge)}</b>. Đơn bán tách lại ngay; phiếu nhập từ POS tách lại sau khi bấm “Lấy phiếu nhập từ POS”.`;
