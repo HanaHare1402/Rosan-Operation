@@ -809,7 +809,7 @@ const FLG={key:'',n:null,off:false,mode:'',done:false,list:null,lkey:'',err:'',o
 const CAN_FLG=ALLOWED.includes('donhang')||ALLOWED.includes('canhbao'),CAN_FLG_DONE=CAN_FLG&&ME.role!=='lanh_dao';
 const FLN={dup:'Nghi trùng',risk:'Khách hay hoàn'};
 Object.assign(DEF,{
-  dup:'Đơn tạo sau, trong khi khách (cùng số điện thoại, cùng thị trường) còn một đơn khác giống hệt danh sách sản phẩm, tạo cùng ngày hoặc trước đó 1–2 ngày, và cả hai đơn đều chưa Đã nhận / Hoàn / Huỷ. Không tính hàng tặng, không xét số lượng. Số điện thoại bị sàn che thì không so được.',
+  dup:'Đơn tạo sau, trong khi khách (cùng số điện thoại, cùng thị trường) còn một đơn khác giống hệt danh sách sản phẩm, tạo cùng ngày hoặc trước đó 1–2 ngày, và chưa Đã nhận / Hoàn / Huỷ. Chỉ báo đơn chưa gửi (còn chặn được), tạo trong 30 ngày gần đây. Số điện thoại có từ 10 đơn trùng trở lên là số dùng chung nên bỏ qua. Không tính hàng tặng, không xét số lượng. Số điện thoại bị sàn che thì không so được.',
   risk:'Đơn đang mở của khách (theo số điện thoại, cùng thị trường) đã có từ 3 đơn kết thúc trở lên mà không nhận đơn nào. Đang hoàn, đã hoàn, hoàn 1 phần đều tính là hoàn; đơn huỷ không tính. Xét toàn bộ lịch sử trên web.'});
 const flArgs=()=>({p_project:F.proj||null,p_market:F.mkt||null,p_channel:F.ch==='all'?null:F.ch});
 const flOff=e=>/order_flag|schema cache|could not find/i.test((e&&e.message)||'');
@@ -848,7 +848,7 @@ function flView(phone,dt,items){
     <td class="l">${FLG.done?`<div class="sub2">${esc(o.done_by||'')}<br>${dt(o.done_at)}</div>`:''}${CAN_FLG_DONE?`<button type="button" class="btn ghost sm" data-fldone="${esc(o.id)}" data-shop="${esc(o.shop_id)}" data-on="${FLG.done?0:1}">${FLG.done?'Đưa lại danh sách':m==='dup'?'Không trùng':'Đã kiểm tra'}</button>`:''}</td></tr>`).join(''):'';
   return `<div class="card c-amber"><div class="cardhead"><div><h2>${m==='dup'?'Đơn nghi trùng':'Đơn của khách hay hoàn'} ${tip(m)}</h2></div>
       <div class="osearch"><input type="search" id="oq" placeholder="Tìm mã đơn, SĐT, vận đơn, khách" value="${esc(oQ)}" aria-label="Tìm trong danh sách">${!L&&!FLG.err?'<span class="spin" aria-label="Đang tải"></span>':''}</div></div>
-    <div class="formrow" style="margin:0 0 10px;align-items:center"><span class="muted">Mọi đơn đang mở, không theo khoảng ngày ở trên.${built?' Tính lúc '+dt(built)+'.':''}</span><button type="button" class="btn ghost sm" data-flview="${FLG.done?0:1}" aria-pressed="${FLG.done}">${FLG.done?'‹ Về danh sách cần kiểm tra':'Xem đơn đã kiểm tra'}</button></div>
+    <div class="formrow" style="margin:0 0 10px;align-items:center"><span class="muted">${m==='dup'?'Đơn chưa gửi, tạo trong 30 ngày gần đây':'Mọi đơn đang mở'}, không theo khoảng ngày ở trên.${m==='dup'&&L&&L.n_shared?` Đã bỏ qua ${N(L.n_shared)} đơn dùng chung số điện thoại.`:''}${built?' Tính lúc '+dt(built)+'.':''}</span><button type="button" class="btn ghost sm" data-flview="${FLG.done?0:1}" aria-pressed="${FLG.done}">${FLG.done?'‹ Về danh sách cần kiểm tra':'Xem đơn đã kiểm tra'}</button></div>
     ${FLG.err?`<div class="msg neg" role="alert">Không tải được danh sách: ${esc(FLG.err)}. Thử tải lại trang sau ít phút.</div>`:''}
     <div class="tw"><table class="otab"><thead><tr><th class="l">${m==='dup'?'Đơn tạo sau':'Đơn đang mở'}</th><th class="l">Khách hàng</th><th class="l">Sản phẩm</th><th class="l">${m==='dup'?'Trùng với đơn trước':'Lịch sử khách'}</th><th>COD</th><th class="l">Kiểm tra</th></tr></thead><tbody>
     ${rows||`<tr><td colspan="6">${FLG.err?'':!L?'<div class="skel" style="height:12px"></div>':Shell.empty('check',FLG.done?'Chưa đánh dấu đơn nào':oQ?'Không có đơn khớp ô tìm':'Không còn đơn nào cần kiểm tra',FLG.done?'Đơn bấm “Đã kiểm tra” hoặc “Không trùng” sẽ nằm ở đây khi đơn còn mở.':'Danh sách tự cập nhật sau mỗi lần đồng bộ đơn từ POS.')}</td></tr>`}
@@ -1976,7 +1976,7 @@ function alerts(){
   if(F.range==='month'){const t=new Date(),dim=new Date(t.getFullYear(),t.getMonth()+1,0).getDate(),pace=t.getDate()/dim;
     agg(ROWS.filter(r=>r.team),r=>r.team).forEach(a=>{const tm=byId(CAT.teams,a.k);if(tm&&+tm.target_vnd&&a.rev/tm.target_vnd<pace-.15)out.push(['warn','Chậm target',`${tm.name}: đạt ${P(a.rev/tm.target_vnd)} target, đã qua ${P(pace,0)} tháng`,ALLOWED.includes('team')?`<button class="lnk" data-go="team:${esc(a.k)}">Xem team</button>`:''])})}
   if(FLG.n){const go=k=>ALLOWED.includes('donhang')?`<button class="lnk" data-go="donhang:${k}">Xem danh sách</button>`:'';
-    if(FLG.n.dup)out.push(['warn','Đơn nghi trùng',`${N(FLG.n.dup)} đơn trùng số điện thoại và sản phẩm với một đơn khác chưa giao xong, tạo cách nhau không quá 2 ngày`,go('dup')]);
+    if(FLG.n.dup)out.push(['warn','Đơn nghi trùng',`${N(FLG.n.dup)} đơn chưa gửi trùng số điện thoại và sản phẩm với một đơn khác chưa giao xong, tạo cách nhau không quá 2 ngày`,go('dup')]);
     if(FLG.n.risk)out.push(['warn','Đơn của khách hay hoàn',`${N(FLG.n.risk)} đơn đang mở của khách đã hoàn từ 3 đơn trở lên, chưa nhận đơn nào`,go('risk')])}
   const o={bad:0,warn:1,info:2};return out.sort((a,b)=>o[a[0]]-o[b[0]]);
 }

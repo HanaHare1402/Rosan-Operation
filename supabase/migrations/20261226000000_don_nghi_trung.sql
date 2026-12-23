@@ -1,7 +1,9 @@
 -- Kiểm tra đơn (chủ dự án chốt 25/12/2026): "Đơn nghi trùng" và "Khách hay hoàn". Chỉ cảnh báo: không sửa đơn, không đổi báo cáo.
 --   * Đơn nghi trùng ('dup'): có đơn khác tạo trước, cùng thị trường, trùng số điện thoại, trùng TOÀN BỘ danh sách sản phẩm
 --     (theo tên, bỏ hàng tặng, không xét số lượng), tạo cùng ngày hoặc trước 1-2 ngày (giờ thị trường), và cả hai đơn đều
---     chưa Đã nhận / Hoàn / Huỷ / Xoá. Đánh dấu đơn tạo SAU.
+--     chưa Đã nhận / Hoàn / Huỷ / Xoá. Đánh dấu đơn tạo SAU, chỉ khi đơn đó CHƯA GỬI (còn chặn được) và tạo trong 30 ngày.
+--     Số điện thoại có từ 10 đơn trùng trở lên là số dùng chung / số điền tạm, không phải một khách: bỏ qua, chỉ báo số lượng
+--     (đếm thử 25/12/2026: 1.511 / 2.122 đơn nghi trùng thuộc nhóm này).
 --   * Khách hay hoàn ('risk'): đơn còn mở của số điện thoại đã có từ 3 đơn kết thúc trở lên mà KHÔNG nhận đơn nào
 --     (đang hoàn, đã hoàn, hoàn 1 phần tính là hoàn; huỷ / xoá không tính). Xét toàn bộ lịch sử trên web.
 --   * order_flags_refresh(): tính sẵn, chạy 30 phút / lần và chỉ khi có đơn mới đồng bộ. Lúc xem kiểm tra lại trạng thái hiện tại.
@@ -46,7 +48,8 @@ create table if not exists public.order_flags_done (   -- "Đã kiểm tra": kh�
   by_id uuid default auth.uid(), by_name text, at timestamptz not null default now(),
   primary key (kind, shop_id, pos_order_id)
 );
-create table if not exists public.order_flags_meta (id int primary key default 1 check (id = 1), built_at timestamptz);
+create table if not exists public.order_flags_meta (id int primary key default 1 check (id = 1), built_at timestamptz, n_shared int);
+alter table public.order_flags_meta add column if not exists n_shared int;   -- số đơn bỏ qua vì dùng chung số điện thoại
 insert into public.order_flags_meta (id) values (1) on conflict do nothing;
 alter table public.order_flags enable row level security;
 alter table public.order_flags_done enable row level security;
@@ -59,7 +62,7 @@ language sql immutable parallel safe as $$ select coalesce(p, 0) not in (3, 16, 
 
 create or replace function public.order_flags_refresh(p_force boolean default false) returns text
 language plpgsql security definer set search_path = public set statement_timeout = '2min' set jit = off as $$
-declare t0 timestamptz := clock_timestamp(); last timestamptz; n1 int; n2 int;
+declare t0 timestamptz := clock_timestamp(); last timestamptz; n1 int; n2 int; ns int;
 begin
   if not pg_try_advisory_xact_lock(hashtext('order_flags_refresh')) then return 'Đang có lượt khác chạy'; end if;
   select built_at into last from public.order_flags_meta where id = 1;
@@ -72,16 +75,24 @@ begin
   with o as materialized (
     select x.shop_id, x.pos_order_id, x.market_id, x.inserted_at,
            coalesce(x.local_day, (x.inserted_at at time zone 'Asia/Ho_Chi_Minh')::date) as d,
-           public.order_phone_key(x.bill_phone_number) as pk, public.order_items_key(x.items) as ik
+           public.order_phone_key(x.bill_phone_number) as pk, public.order_items_key(x.items) as ik, coalesce(x.status, 0) as st
     from public.orders x
     where x.status in (0, 1, 2, 8, 9, 10, 11, 12, 13, 14, 17, 18, 19, 20) or x.status is null
+  ), p as materialized (
+    select b.shop_id, b.pos_order_id, b.pk, b.market_id, b.st, b.d, a.shop_id as ref_shop, a.pos_order_id as ref_order
+    from o b join o a on a.pk = b.pk and a.ik = b.ik and a.market_id is not distinct from b.market_id
+     and b.d - a.d between 0 and 2
+     and (a.inserted_at, a.shop_id, a.pos_order_id) < (b.inserted_at, b.shop_id, b.pos_order_id)
+  ), sh as materialized (   -- số dùng chung
+    select pk, market_id from p group by 1, 2 having count(distinct (shop_id, pos_order_id)) >= 10
+  ), q as materialized (
+    select p.*, exists (select 1 from sh where sh.pk = p.pk and sh.market_id is not distinct from p.market_id) as chung
+    from p where p.st <> 2 and p.d >= current_date - 30
+  ), i as (
+    insert into public.order_flags (kind, shop_id, pos_order_id, ref_shop, ref_order)
+    select 'dup', shop_id, pos_order_id, ref_shop, ref_order from q where not chung returning shop_id, pos_order_id
   )
-  insert into public.order_flags (kind, shop_id, pos_order_id, ref_shop, ref_order)
-  select 'dup', b.shop_id, b.pos_order_id, a.shop_id, a.pos_order_id
-  from o b join o a on a.pk = b.pk and a.ik = b.ik and a.market_id is not distinct from b.market_id
-   and b.d - a.d between 0 and 2
-   and (a.inserted_at, a.shop_id, a.pos_order_id) < (b.inserted_at, b.shop_id, b.pos_order_id);
-  get diagnostics n1 = row_count;
+  select (select count(distinct (shop_id, pos_order_id)) from i), (select count(distinct (shop_id, pos_order_id)) from q where chung) into n1, ns;
 
   with o as materialized (
     select x.shop_id, x.pos_order_id, x.market_id, public.order_phone_key(x.bill_phone_number) as pk
@@ -100,8 +111,8 @@ begin
 
   -- Dấu "đã kiểm tra" của đơn không còn trên web thì dọn.
   delete from public.order_flags_done d where not exists (select 1 from public.orders o where o.shop_id = d.shop_id and o.pos_order_id = d.pos_order_id);
-  update public.order_flags_meta set built_at = t0 where id = 1;
-  return format('%s cặp trùng, %s đơn của khách hay hoàn', n1, n2);
+  update public.order_flags_meta set built_at = t0, n_shared = ns where id = 1;
+  return format('%s đơn nghi trùng cần kiểm tra, %s đơn bỏ qua vì dùng chung số điện thoại, %s đơn của khách hay hoàn', n1, ns, n2);
 end $$;
 revoke all on function public.order_flags_refresh(boolean) from public, anon, authenticated;
 
@@ -117,7 +128,7 @@ language sql stable security definer set search_path = public as $$
   join public.orders o on o.shop_id = f.shop_id and o.pos_order_id = f.pos_order_id
   left join public.orders a on f.kind = 'dup' and a.shop_id = f.ref_shop and a.pos_order_id = f.ref_order and public.order_is_open(a.status)
   left join public.order_flags_done d on d.kind = f.kind and d.shop_id = f.shop_id and d.pos_order_id = f.pos_order_id
-  where public.order_is_open(o.status) and (f.kind = 'risk' or a.pos_order_id is not null)
+  where public.order_is_open(o.status) and (f.kind = 'risk' or (a.pos_order_id is not null and coalesce(o.status, 0) <> 2))
     and case sc.scope when 'all' then true when 'project' then array[o.project_id] <@ sc.project_ids
                       when 'team' then o.team_id = sc.team_id when 'self' then o.staff_id = sc.staff_id else false end
     and (p_ids is null or f.pos_order_id = any(p_ids))
@@ -154,7 +165,7 @@ language sql stable security definer set search_path = public as $$
   ), pg as (
     select * from v order by inserted_at desc, shop_id, pos_order_id limit greatest(1, least(coalesce(p_limit, 50), 200)) offset greatest(0, coalesce(p_offset, 0))
   )
-  select jsonb_build_object('total', (select count(*) from v), 'built_at', (select built_at from public.order_flags_meta where id = 1), 'rows',
+  select jsonb_build_object('total', (select count(*) from v), 'n_shared', (select n_shared from public.order_flags_meta where id = 1), 'built_at', (select built_at from public.order_flags_meta where id = 1), 'rows',
     coalesce((select jsonb_agg(jsonb_build_object(
       'shop_id', o.shop_id, 'id', o.pos_order_id, 'status', o.status, 'status_name', o.status_name, 'at', o.inserted_at, 'cod', o.cod, 'tracking', o.tracking,
       'name', o.bill_full_name, 'phone', o.bill_phone_number, 'items', o.items, 'staff_id', o.staff_id, 'team_id', o.team_id, 'marketer', o.marketer_name,
