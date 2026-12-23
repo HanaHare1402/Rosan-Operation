@@ -1361,14 +1361,19 @@
   const partsTxt = (ps) => ps.map((p) => `<span class="chip">${esc(p.code)}${p.qty !== 1 ? ` <b>× ${Q(p.qty)}</b>` : ""}</span>`).join(" ");
   // Sản phẩm trùng nhưng khác mã: cùng tên, hoặc tên của mã này là mã của sản phẩm kia (VD mã "Dust Guard Mask" và mã G042 tên "Dust Guard Mask").
   // Tồn bị chia ra nhiều dòng. Không tính mã combo.
+  // Mã mẫu mã và mã sản phẩm của CÙNG một sản phẩm trên POS (VD "LTA" và "G042-0000880"): Kho sách hiện mã mẫu mã, kho khác
+  // hiện mã sản phẩm — không phải bị tách mã, không gộp. Quy về cùng một khoá để nhận ra.
+  let pvAsked = false;
+  const sameKey = (code) => (PV ? vkey(code) : String(code || "").trim()).toLowerCase();
   function dupGroups() {
+    if (!PV && !pvAsked && WH.some((w) => w.code_variant)) { pvAsked = true; loadPV().then((x) => { if (x) paint(); }); }
     const list = products("all").filter((a) => pk(a.name) && !isKitCode(a.code));
     const par = list.map((_, i) => i), root = (i) => (par[i] === i ? i : (par[i] = root(par[i]))), join = (i, j) => { par[root(i)] = root(j); };
     const byName = new Map(), byCode = new Map();
     list.forEach((a, i) => { const n = pk(a.name); if (byName.has(n)) join(i, byName.get(n)); else byName.set(n, i); byCode.set(pk(a.code), i); });
     list.forEach((a, i) => { const j = byCode.get(pk(a.name)); if (j != null && j !== i) join(i, j); });
     const m = new Map(); list.forEach((a, i) => { const r = root(i); (m.get(r) || m.set(r, []).get(r)).push(a); });
-    return [...m.values()].filter((g) => g.length > 1).map((g) => { g.sort((x, y) => y.s30 - x.s30); return { name: g[0].name, key: g.map((a) => a.pk).sort().join("|"), items: g }; })
+    return [...m.values()].filter((g) => g.length > 1 && new Set(g.map((a) => sameKey(a.code))).size > 1).map((g) => { g.sort((x, y) => y.s30 - x.s30); return { name: g[0].name, key: g.map((a) => a.pk).sort().join("|"), items: g }; })
       .sort((x, y) => y.items[0].s30 - x.items[0].s30);
   }
   function dupCard() {
@@ -1412,7 +1417,7 @@
       while (next < jobs.length && !noFn) {
         const { g, keep } = jobs[next++]; let ok = true;
         for (const a of g.items) {
-          if (a.pk === keep.pk) continue;
+          if (a.pk === keep.pk || sameKey(a.code) === sameKey(keep.code)) continue;   // cùng sản phẩm trên POS (mã mẫu mã ↔ mã sản phẩm)
           const { data, error } = await sb.rpc("stock_merge_codes", { p_from: a.code, p_to: keep.code, p_by: WHO });
           if (error) { ok = false; if (/stock_merge_codes|schema cache/i.test(error.message)) noFn = true; else fails.push(`${esc(g.name)} (${esc(a.code)}): ${esc(error.message)}`); continue; }
           okCodes++;
