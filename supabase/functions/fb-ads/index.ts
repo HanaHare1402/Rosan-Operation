@@ -76,6 +76,18 @@ async function sync(sb: any, token: string, from: string, to: string) {
   return { accounts: accs.length, rows, errors };
 }
 
+// Ghi vào chi phí ads theo từng đợt 3 ngày (cả tháng một lần dễ quá thời gian chờ của database).
+async function applyChunks(sb: any, from: string, to: string): Promise<{ data: any; error: any }> {
+  const tot = { deleted: 0, inserted: 0, unmatched: 0 };
+  for (let a = from; a <= to; a = addDays(a, 3)) {
+    const b = addDays(a, 2) < to ? addDays(a, 2) : to;
+    const { data, error } = await sb.rpc("fb_apply", { p_from: a, p_to: b });
+    if (error) return { data: tot, error };
+    tot.deleted += +data?.deleted || 0; tot.inserted += +data?.inserted || 0; tot.unmatched = Math.max(tot.unmatched, +data?.unmatched || 0);
+  }
+  return { data: tot, error: null };
+}
+
 Deno.serve(async (req) => withCors(req, await handle(req)));
 
 async function handle(req: Request): Promise<Response> {
@@ -106,7 +118,7 @@ async function handle(req: Request): Promise<Response> {
 
   try {
     if (body.action === "apply") {
-      const { data, error } = await sb.rpc("fb_apply", { p_from: from, p_to: to });
+      const { data, error } = await applyChunks(sb, from, to);
       if (error) throw error;
       return json({ ok: true, from, to, ...data });
     }
@@ -117,7 +129,7 @@ async function handle(req: Request): Promise<Response> {
       let res;
       try { res = await sync(sb, token, from, to); }
       catch (e) { await sb.from("fb_sync_state").update({ message: (e as Error).message }).eq("id", 1); throw e; }
-      const { data: ap, error } = await sb.rpc("fb_apply", { p_from: from, p_to: to });
+      const { data: ap, error } = await applyChunks(sb, from, to);
       if (error) {
         const m = `Đã lấy ${res.rows} dòng từ Facebook nhưng chưa ghi được vào chi phí: ${error.message}`;
         await sb.from("fb_sync_state").update({ message: m, accounts: res.accounts, rows: res.rows }).eq("id", 1);
