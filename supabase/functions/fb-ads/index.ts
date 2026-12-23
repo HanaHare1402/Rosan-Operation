@@ -8,7 +8,7 @@ import { adminClient, cors, getCaller, json, withCors } from "../_shared/common.
 const VER = Deno.env.get("FB_API_VERSION") || "v24.0";
 const GRAPH = `https://graph.facebook.com/${VER}`;
 const ROLES = ["admin", "quan_ly", "ke_toan"];
-const TIME_BUDGET_MS = 110_000;
+const TIME_BUDGET_MS = 100_000;
 
 const iso = (d: Date) => d.toISOString().slice(0, 10);
 const addDays = (s: string, n: number) => { const d = new Date(s + "T00:00:00Z"); d.setUTCDate(d.getUTCDate() + n); return iso(d); };
@@ -22,7 +22,7 @@ async function graph(url: string, token: string): Promise<any> {
     if (e) {
       // 4, 17, 32, 613, 80000–80014: giới hạn số lần gọi → chờ rồi thử lại.
       if ([4, 17, 32, 613].includes(e.code) || (e.code >= 80000 && e.code <= 80014)) { await new Promise((s) => setTimeout(s, 3000 * (attempt + 1))); continue; }
-      if (e.code === 190) throw new Error("Token Facebook hết hạn hoặc sai. Tạo token mới cho System User rồi thay FB_ACCESS_TOKEN trong Supabase.");
+      if (e.code === 190) throw new Error("Token Facebook hết hạn hoặc sai. Tạo token mới cho System User của BM rồi dán lại (token chung: thay FB_ACCESS_TOKEN trong Supabase).");
       if (e.code === 10 || e.code === 200) throw new Error("Token chưa có quyền ads_read với tài khoản này. Gán tài khoản quảng cáo cho System User rồi tạo lại token.");
       throw new Error(`Facebook báo lỗi ${e.code}: ${e.message}`);
     }
@@ -43,37 +43,67 @@ async function all(url: string, token: string, deadline: number): Promise<any[]>
   return out;
 }
 
-async function sync(sb: any, token: string, from: string, to: string) {
+type Tok = { id: string | null; name: string; token: string };
+
+// Các token: token chung (FB_ACCESS_TOKEN, nếu có) + token từng BM (bảng fb_tokens, Vault). Chưa chạy SQL thì chỉ token chung.
+async function tokens(sb: any): Promise<Tok[]> {
+  const out: Tok[] = [];
+  const env = Deno.env.get("FB_ACCESS_TOKEN") || "";
+  if (env) out.push({ id: null, name: "Token chung", token: env });
+  const { data, error } = await sb.rpc("internal_fb_tokens");
+  if (!error) for (const t of data || []) if (t?.token) out.push({ id: String(t.id), name: String(t.name || ""), token: String(t.token) });
+  return out;
+}
+
+async function sync(sb: any, toks: Tok[], from: string, to: string) {
   const deadline = Date.now() + TIME_BUDGET_MS;
-  const accs = await all(`${GRAPH}/me/adaccounts?fields=id,name,currency,timezone_name,account_status&limit=200`, token, deadline);
-  if (!accs.length) throw new Error("Token không xem được tài khoản quảng cáo nào. Gán tài khoản cho System User (quyền xem hiệu quả) rồi tạo lại token.");
-  await sb.from("fb_ad_accounts").upsert(accs.map((a) => ({ id: a.id, name: a.name, currency: a.currency, timezone: a.timezone_name, status: a.account_status, updated_at: new Date().toISOString() })));
-  const { data: off } = await sb.from("fb_ad_accounts").select("id").eq("active", false);
-  const skip = new Set((off || []).map((x: any) => x.id));
-  let rows = 0; const errors: string[] = [];
-  // Mỗi lần 4 tài khoản song song (nhiều tài khoản lấy tuần tự dễ quá thời gian chờ).
-  const one = async (a: any) => {
+  // 1) Mỗi token xem được tài khoản nào. Tài khoản nhiều BM cùng thấy: lấy bằng token đầu tiên thấy nó.
+  const owner = new Map<string, { a: any; t: Tok }>(); const errors: string[] = []; let okTok = 0;
+  for (const t of toks) {
+    try {
+      const accs = await all(`${GRAPH}/me/adaccounts?fields=id,name,currency,timezone_name,account_status&limit=200`, t.token, deadline);
+      for (const a of accs) if (!owner.has(a.id)) owner.set(a.id, { a, t });
+      okTok++;
+      if (t.id) await sb.from("fb_tokens").update({ accounts: accs.length, last_ok_at: new Date().toISOString(), last_error: accs.length ? null : "Token không xem được tài khoản quảng cáo nào: gán tài khoản cho System User của BM (quyền xem hiệu quả)." }).eq("id", t.id);
+    } catch (e) {
+      const m = (e as Error).message || String(e); errors.push(`${t.name}: ${m}`);
+      if (t.id) await sb.from("fb_tokens").update({ last_error: m.slice(0, 500) }).eq("id", t.id);
+    }
+  }
+  if (!owner.size) throw new Error(errors.length ? `Không token nào lấy được tài khoản quảng cáo - ${errors.slice(0, 3).join("; ")}` : "Token không xem được tài khoản quảng cáo nào. Gán tài khoản cho System User (quyền xem hiệu quả) rồi tạo lại token.");
+  const list = [...owner.values()];
+  await sb.from("fb_ad_accounts").upsert(list.map(({ a, t }) => ({ id: a.id, name: a.name, currency: a.currency, timezone: a.timezone_name, status: a.account_status, token_id: t.id, updated_at: new Date().toISOString() })));
+  const { data: meta } = await sb.from("fb_ad_accounts").select("id,active,last_synced_at");
+  const skip = new Set((meta || []).filter((x: any) => x.active === false).map((x: any) => x.id));
+  const last = new Map((meta || []).map((x: any) => [x.id, x.last_synced_at || ""]));
+  // Lâu chưa lấy nhất làm trước: lượt này không kịp thì lượt sau lấy tiếp, không bỏ sót.
+  list.sort((x, y) => String(last.get(x.a.id) || "").localeCompare(String(last.get(y.a.id) || "")));
+  let rows = 0, done = 0, left = 0;
+  // 2) Chi phí từng tài khoản, mỗi lần 4 tài khoản song song.
+  const one = async ({ a, t }: { a: any; t: Tok }) => {
     if (skip.has(a.id)) return;
+    if (Date.now() > deadline - 15_000) { left++; return; }   // để dành thời gian cho bước ghi vào chi phí
     try {
       const tr = encodeURIComponent(JSON.stringify({ since: from, until: to }));
-      const list = await all(`${GRAPH}/${a.id}/insights?level=campaign&fields=campaign_id,campaign_name,spend,account_currency,date_start&time_range=${tr}&time_increment=1&limit=500`, token, deadline);
-      const data = list.filter((x) => x.campaign_id && x.date_start).map((x) => ({
+      const ins = await all(`${GRAPH}/${a.id}/insights?level=campaign&fields=campaign_id,campaign_name,spend,account_currency,date_start&time_range=${tr}&time_increment=1&limit=500`, t.token, deadline);
+      const data = ins.filter((x) => x.campaign_id && x.date_start).map((x) => ({
         campaign_id: String(x.campaign_id), day: x.date_start, account_id: a.id, campaign_name: x.campaign_name || "",
         spend: +x.spend || 0, currency: (x.account_currency || a.currency || "USD").toUpperCase(), fetched_at: new Date().toISOString(),
       }));
       const del = await sb.from("fb_campaign_spend").delete().eq("account_id", a.id).gte("day", from).lte("day", to);
       if (del.error) throw del.error;
       for (let i = 0; i < data.length; i += 500) { const r = await sb.from("fb_campaign_spend").upsert(data.slice(i, i + 500)); if (r.error) throw r.error; }
-      rows += data.length;
+      rows += data.length; done++;
       await sb.from("fb_ad_accounts").update({ last_synced_at: new Date().toISOString(), last_error: null }).eq("id", a.id);
     } catch (e) {
       const m = (e as Error).message || String(e); errors.push(`${a.name || a.id}: ${m}`);
       await sb.from("fb_ad_accounts").update({ last_error: m.slice(0, 500) }).eq("id", a.id);
     }
   };
-  const queue = [...accs];
-  await Promise.all(Array.from({ length: 4 }, async () => { while (queue.length) await one(queue.shift()); }));
-  return { accounts: accs.length, rows, errors };
+  const queue = [...list];
+  await Promise.all(Array.from({ length: 4 }, async () => { while (queue.length) await one(queue.shift()!); }));
+  if (left) errors.push(`còn ${left} tài khoản chưa kịp lấy trong lượt này, lượt sau (hoặc bấm Lấy ngay) lấy tiếp`);
+  return { accounts: owner.size, tokens: toks.length, tokens_ok: okTok, done, rows, errors };
 }
 
 // Ghi vào chi phí ads theo từng đợt 3 ngày (cả tháng một lần dễ quá thời gian chờ của database).
@@ -123,11 +153,11 @@ async function handle(req: Request): Promise<Response> {
       return json({ ok: true, from, to, ...data });
     }
     if (body.action === "sync") {
-      const token = Deno.env.get("FB_ACCESS_TOKEN") || "";
-      if (!token) return json({ error: "Chưa có token Facebook: thêm FB_ACCESS_TOKEN ở Supabase → Edge Functions → Secrets." }, 400);
+      const toks = await tokens(sb);
+      if (!toks.length) return json({ error: "Chưa có token Facebook: admin thêm token của BM ở Chi phí ads → khung Facebook (hoặc FB_ACCESS_TOKEN ở Supabase → Edge Functions → Secrets)." }, 400);
       await sb.from("fb_sync_state").update({ last_run_at: new Date().toISOString(), range_from: from, range_to: to }).eq("id", 1);
       let res;
-      try { res = await sync(sb, token, from, to); }
+      try { res = await sync(sb, toks, from, to); }
       catch (e) { await sb.from("fb_sync_state").update({ message: (e as Error).message }).eq("id", 1); throw e; }
       const { data: ap, error } = await applyChunks(sb, from, to);
       if (error) {
@@ -135,7 +165,7 @@ async function handle(req: Request): Promise<Response> {
         await sb.from("fb_sync_state").update({ message: m, accounts: res.accounts, rows: res.rows }).eq("id", 1);
         throw new Error(/statement timeout/i.test(error.message) ? `Đã lấy ${res.rows} dòng từ Facebook nhưng ghi vào chi phí bị quá giờ. Admin chạy file SQL 20261212010000_fb_resolve_fast.sql rồi bấm Lấy ngay lại.` : m);
       }
-      const msg = res.errors.length ? `Lỗi ${res.errors.length} tài khoản: ${res.errors.slice(0, 3).join("; ")}` : null;
+      const msg = res.errors.length ? `Chưa lấy được hết (${res.errors.length}): ${res.errors.slice(0, 3).join("; ")}` : null;
       await sb.from("fb_sync_state").update({ last_ok_at: new Date().toISOString(), message: msg, accounts: res.accounts, rows: res.rows }).eq("id", 1);
       return json({ ok: true, from, to, ...res, ...ap });
     }
