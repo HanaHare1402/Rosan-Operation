@@ -597,15 +597,26 @@
     }); if (b) used[b.o.id] = (used[b.o.id] || 0) + b.amt; return b && b.o;
   }
   function upBuild() {
-    const U = C.up, m = U.m, L = []; let zero = 0, total = null; const dates = {}; U.err = "";
+    const U = C.up, m = U.m, L = []; let zero = 0, total = null; const fixes = []; const dates = {}; U.err = "";
     if (!("name" in m) || !("amount" in m || ("cbm" in m && "price" in m))) { U.L = []; U.err = "Chọn cột tên hàng và cột thành tiền (hoặc số khối và đơn giá)."; return; }
     U.R.slice(U.h + 1).forEach((r, i) => { const g = (k) => k in m ? r[m[k]] : "", name = txt(g("name")).replace(/\s+/g, " "), lead = r.map(hn).find(Boolean) || "";
       if (/^tong/.test(lead) || (/^tong/.test(hn(name)))) { const t = (cnum(g("amount")) || r.map((x) => typeof x === "number" ? x : null).filter((x) => x).pop()); if (t && total == null) total = t; return; }
-      if (!name) return; const c0 = cnum(g("cbm")), cbm = c0 >= 1000 && typeof g("cbm") === "string" ? c0 / 1000 : c0, price = cnum(g("price")); let a = cnum(g("amount")); if (a == null && cbm && price) a = Math.round(cbm * price * 100) / 100; if (!(a > 0)) { zero++; return; }
+      if (!name) return; const c0 = cnum(g("cbm")); let cbm = c0 >= 1000 && typeof g("cbm") === "string" ? c0 / 1000 : c0; const price = cnum(g("price")); let a = cnum(g("amount")); if (a == null && cbm && price) a = Math.round(cbm * price * 100) / 100; if (!(a > 0)) { zero++; return; }
+      const x = { cbm, price, amount: a }, fx = fixLine(x, curOf(U.carrier) === "CNY"); if (fx) { cbm = x.cbm; a = x.amount; fixes.push(`dòng ${U.h + 2 + i}: ${fx}`); }
       const d = xday(g("date")); if (d) dates[d] = (dates[d] || 0) + 1; const code = lineCode(name);
       L.push({ row: U.h + 2 + i, name, code, nums: lineNums(name, code), qty: cnum(g("qty")), cartons: cnum(g("cartons")), cbm, price, amount: a, bill_no: txt(g("bill_no")).replace(/\s+/g, " "), dup: U.old.has(hn(name) + "|" + Math.round(a * 100)) }); });
-    U.fdate = (Object.entries(dates).sort((a, b) => b[1] - a[1])[0] || [""])[0]; const used = {}, day = U.date || U.fdate || today;
-    L.forEach((l) => { const o = l.dup && !U.keep ? null : guess(l, U.carrier, day, used); l.order_id = o ? o.id : null; }); Object.assign(U, { L, zero, total }); if (!L.length) U.err = "File không có dòng nào có tiền cước. Kiểm tra lại cột đã chọn.";
+    U.fdate = (Object.entries(dates).sort((a, b) => b[1] - a[1])[0] || [""])[0]; const run = (day) => { const used = {}; return L.map((l) => { const o = l.dup && !U.keep ? null : guess(l, U.carrier, day, used); return o ? o.id : null; }); }, cnt = (A) => A.filter(Boolean).length;
+    let M1 = run(U.date || U.fdate || today);
+    // Ngày trong file hay bị đảo ngày với tháng: thử cả hai cách, lấy cách ghép được nhiều đơn hơn hẳn.
+    if (!U.date) { U.swap = null; const [y, mo, d] = U.fdate.split("-"), alt = +d <= 12 && d !== mo ? `${y}-${d}-${mo}` : ""; if (alt && alt <= addD(today, 7)) { const M2 = run(alt); if (U.fdate > addD(today, 7) || cnt(M2) >= cnt(M1) + 2) { U.swap = { was: U.fdate, a: cnt(M1), b: cnt(M2) }; U.fdate = alt; M1 = M2; } } }
+    L.forEach((l, i) => { l.order_id = M1[i]; }); Object.assign(U, { L, zero, total, fixes }); if (!L.length) U.err = "File không có dòng nào có tiền cước. Kiểm tra lại cột đã chọn.";
+  }
+  // File hay mất dấu lẻ (7,10668 thành 710668) hoặc ghi tiền theo nghìn (205,2). Chỉ sửa khi số khối × đơn giá chỉ ra đúng một cách đọc.
+  function fixLine(l, cny) {
+    if (!(l.cbm > 0 && l.price > 0 && l.amount > 0)) return ""; const r = l.cbm * l.price / l.amount, near = (x) => Math.abs(x - 1) < 0.02; if (Math.abs(r - 1) < 0.05) return "";
+    if (!cny && l.amount < 1000 && near(r / 1000)) { const was = l.amount; l.amount = Math.round(was * 1000); return `thành tiền ${D(was)} đọc là ${M(l.amount)}`; }
+    if (Number.isInteger(l.cbm)) for (let k = 1; k < 8; k++) if (near(r / 10 ** k)) { const was = l.cbm; l.cbm = +(was / 10 ** k).toFixed(7); return `số khối ${M(was)} đọc là ${D3(l.cbm)}`; }
+    return "";
   }
   const upLines = () => C.up.L.filter((l) => !l.dup || C.up.keep);
   function vUp() {
@@ -618,7 +629,9 @@
       h += `${sec("Web đang đọc các cột này")}<div class="form">${HF.filter(([k]) => k !== "date").map(([k, l]) => `<label><span>${l}</span><select id="u_m_${k}" data-u="m_${k}"><option value="">Không có</option>${H.map((x, i) => txt(x) ? `<option value="${i}"${U.m[k] === i ? " selected" : ""}>${esc(txt(x).replace(/\s+/g, " ").slice(0, 50))}</option>` : "").join("")}</select></label>`).join("")}</div>`;
       if (U.L.length) h += `${sec("Hoá đơn")}<div class="form"><label><span>Ngày hoá đơn *</span><input type="date" id="u_date" data-u="date" value="${U.date}">${U.fdate ? "" : `<span class="${U.date ? "muted" : "neg"}" style="font-weight:400">file không ghi ngày, chọn đúng ngày hãng gửi để web ghép đúng lô</span>`}</label><label><span>Số hoá đơn, ghi chú</span><input type="text" id="u_ref" data-u="ref" value="${esc(U.ref)}" maxlength="80"></label></div>
         <div class="tw" style="margin-top:14px"><table><tbody><tr><td class="l">Số dòng</td><td><b>${M(L.length)}</b></td></tr><tr><td class="l">Tự ghép được với đơn</td><td><b>${M(ok)}</b></td></tr><tr><td class="l">Chưa ghép, sẽ chọn đơn ở bước sau</td><td><b>${M(L.length - ok)}</b></td></tr>${U.zero ? `<tr><td class="l">Bỏ qua vì chưa có tiền cước</td><td>${M(U.zero)}</td></tr>` : ""}<tr><td class="l">Cộng các dòng (${unitOf(cy)})</td><td><b>${CM(sum, cy)}</b></td></tr>${U.total != null ? `<tr><td class="l">Tổng ghi trên hoá đơn (${unitOf(cy)})</td><td>${CM(U.total, cy)}</td></tr>` : ""}</tbody></table></div>
-        ${off ? '<div class="msg neg" role="alert"><b>Cộng các dòng không khớp tổng trên hoá đơn.</b> Kiểm tra lại cột Thành tiền đã chọn đúng chưa.</div>' : ""}
+        ${U.swap && U.date === U.fdate ? `<div class="msg warn"><b>Ngày trong file là ${dmy(U.swap.was)}, web hiểu là ${dmy(U.fdate)}.</b> File hay bị đảo ngày với tháng; đọc theo ${dmy(U.fdate)} thì ghép được ${M(U.swap.b)} dòng thay vì ${M(U.swap.a)}. Nếu không đúng, sửa ở ô Ngày hoá đơn.</div>` : ""}
+        ${U.fixes.length ? `<div class="msg warn"><b>Web đã sửa ${M(U.fixes.length)} dòng bị sai dấu chấm, dấu phẩy</b> theo số khối × đơn giá: ${esc(U.fixes.join("; "))}.</div>` : ""}
+        ${off ? `<div class="msg neg" role="alert"><b>Cộng các dòng ${sum < U.total ? "thiếu" : "thừa"} ${CM(Math.abs(U.total - sum), cy)} ${unitOf(cy)} so với tổng trên hoá đơn.</b> Kiểm tra lại cột Thành tiền đã chọn đúng chưa, hoặc trong file có dòng ghi sai tiền.</div>` : ""}
         ${dup ? `<div class="msg warn"><b>${M(dup)} dòng giống hệt dòng đã có</b> trong hoá đơn trước của ${esc(U.carrier)} (cùng tên, cùng số tiền), web ${U.keep ? "đang tính lại" : "bỏ qua"}. <button type="button" class="lnk" data-ukeep>${U.keep ? "Bỏ qua các dòng này" : "Vẫn tính các dòng này"}</button></div>` : ""}
         ${L.length ? `<div class="tw"><table><thead><tr><th class="l">Dòng</th><th class="l">Tên trên hoá đơn</th><th class="l">Ghép với đơn</th><th>Số khối (m³)</th><th>Thành tiền (${unitOf(cy)})</th></tr></thead><tbody>${L.slice(0, U.all ? 1e4 : 10).map((l) => { const o = by[l.order_id]; return `<tr><td class="l">${l.row}</td><td class="l" style="white-space:normal;min-width:180px">${esc(l.name)}</td><td class="l">${o ? `<b class="mono">${esc(o.code)}</b><div class="sub2">đặt ${dmy(o.order_date)} · ${D(o.qty)} ${UN[o.unit]}</div>` : pill(["Chưa ghép", "p-warn"])}</td><td>${l.cbm ? D3(l.cbm) : "–"}</td><td>${CM(l.amount, cy)}</td></tr>`; }).join("")}</tbody></table></div>${L.length > 10 && !U.all ? `<div class="formrow"><button type="button" class="btn ghost sm" data-uall>Xem đủ ${M(L.length)} dòng</button></div>` : ""}` : ""}
         <div class="formrow"><button type="button" class="btn" data-usave ${saving || off || !L.length ? "disabled" : ""}>${saving ? "Đang lưu…" : `Lưu ${M(L.length)} dòng, sang đối chiếu`}</button><button type="button" class="btn ghost" data-csub="hd">Thoát</button></div>`;
