@@ -17,17 +17,17 @@
   };
   // Màn nào của bảng điều hành mỗi vai trò được xem.
   const VIEWS = {
-    admin: ["tongquan", "team", "nhansu", "sanpham", "tonkho", "donhang", "kqkd", "kpi", "chiphi", "canhbao", "caidat", "dongtien", "congno", "doisoat", "congviec", "tygia", "giavon"],
+    admin: ["tongquan", "team", "nhansu", "sanpham", "tonkho", "donhang", "kqkd", "kpi", "chiphi", "canhbao", "caidat", "dongtien", "congno", "muahang", "doisoat", "congviec", "tygia", "giavon"],
     // Ban lãnh đạo: xem mọi báo cáo và số chi phí, không có màn nhập liệu (chi phí ads, cài đặt). Database cũng không cho ghi.
     lanh_dao: ["tongquan", "team", "nhansu", "sanpham", "tonkho", "donhang", "kqkd", "kpi", "canhbao", "dongtien", "congno", "doisoat", "congviec", "tygia"],
     quan_ly: ["tongquan", "team", "nhansu", "sanpham", "tonkho", "donhang", "kqkd", "kpi", "chiphi", "canhbao", "caidat", "doisoat", "congviec", "tygia", "giavon"],
     truong_team: ["tongquan", "team", "nhansu", "sanpham", "tonkho", "donhang", "kpi", "chiphi", "canhbao"],
     marketing: ["tongquan", "nhansu", "sanpham", "tonkho", "donhang", "kpi", "chiphi", "canhbao"],
-    ke_toan: ["tongquan", "tonkho", "donhang", "kqkd", "kpi", "chiphi", "canhbao", "caidat", "dongtien", "congno", "doisoat", "congviec", "tygia", "giavon"],
+    ke_toan: ["tongquan", "tonkho", "donhang", "kqkd", "kpi", "chiphi", "canhbao", "caidat", "dongtien", "congno", "muahang", "doisoat", "congviec", "tygia", "giavon"],
     // Kế toán viên: chỉ Nhập xuất tồn (nhập phiếu, gửi phiếu kiểm kho), Sổ thu chi của Dòng tiền (thêm, sửa giao dịch) và việc của mình.
     // Kho hàng / Nhập xuất tồn: đủ quyền như kế toán, kể cả xoá (file SQL 20261225020000_ktv_full_kho.sql).
     // Phần khác: không xoá được giao dịch, chứng từ nào; database chặn cả xoá lẫn đọc số liệu khác (file SQL 20261223010000_ke_toan_vien.sql).
-    ke_toan_vien: ["tonkho", "dongtien", "congno", "doisoat", "congviec", "tygia", "giavon"],   // Tỷ giá, Giá vốn: chỉ xem
+    ke_toan_vien: ["tonkho", "dongtien", "congno", "muahang", "doisoat", "congviec", "tygia", "giavon"],   // Tỷ giá, Giá vốn: chỉ xem
     van_don: ["donhang", "canhbao", "congviec"],
     kho: ["sanpham", "tonkho", "donhang", "canhbao", "congviec"],
     sale: ["tongquan", "nhansu", "donhang", "sanpham"],

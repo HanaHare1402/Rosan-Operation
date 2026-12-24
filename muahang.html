@@ -1,0 +1,360 @@
+<!doctype html>
+<html lang="vi" class="auth-pending">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'unsafe-inline' https://cdnjs.cloudflare.com https://cdn.jsdelivr.net https://challenges.cloudflare.com; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; img-src 'self' data: blob: https://*.supabase.co; connect-src 'self' https://*.supabase.co wss://*.supabase.co; frame-src https://challenges.cloudflare.com">
+<meta name="referrer" content="strict-origin-when-cross-origin">
+<title>Mua hàng - Rosan</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Be+Vietnam+Pro:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap">
+<script src="js/i18n.js?v=20261226b"></script>
+<link rel="icon" type="image/png" href="img/favicon.png">
+<link rel="stylesheet" href="css/app.css?v=20261223f">
+</head>
+<body>
+<div class="app">
+  <aside></aside>
+  <main>
+    <div class="stickhead"><header class="page-h"><div><h1 id="title">Mua hàng</h1><p class="sub" id="subtitle">Đặt hàng, nhận hàng và khiếu nại với bên mua hộ</p></div>
+      <div class="page-actions"><div class="fresh" id="fresh" role="status"></div></div></header></div>
+    <div class="tabs" id="tabs" role="tablist" aria-label="Phần của trang Mua hàng"></div>
+    <div id="bar"></div>
+    <div id="view"><div class="card"><div class="skel" style="height:14px"></div><div class="skel" style="height:220px;margin-top:12px"></div></div></div>
+  </main>
+</div>
+<script defer src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
+<script src="config.js?v=20261212c"></script>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.109.0/dist/umd/supabase.js"></script>
+<script src="js/auth.js?v=20261226b"></script>
+<script src="js/shell.js?v=20261226b"></script>
+<script>
+(async function () {
+  const ME = await Auth.requireAuth();
+  if (!ME.role) { location.replace("login"); return; }
+  const sb = Auth.sb;
+  document.documentElement.classList.remove("auth-pending");
+  Shell.render(ME, "muahang");
+  const $ = (s) => document.querySelector(s);
+  if (!(Auth.VIEWS[ME.role] || []).includes("muahang")) {
+    $("#view").innerHTML = `<div class="card">${Shell.empty("lock", "Không có quyền", "Màn Mua hàng dành cho phòng kế toán.", '<a class="btn ghost sm" href="./">Về bảng điều hành</a>')}</div>`;
+    return;
+  }
+  // Phòng kế toán xem, nhập, sửa, huỷ. Không ai xoá. Database chặn y như vậy (file SQL 20261226020000_mua_hang.sql).
+
+  // ---------- tiện ích ----------
+  const esc = (x) => String(x == null ? "" : x).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
+  const nf = new Intl.NumberFormat("vi-VN"), nf2 = new Intl.NumberFormat("vi-VN", { maximumFractionDigits: 4 }), pf = new Intl.NumberFormat("vi-VN", { minimumFractionDigits: 1, maximumFractionDigits: 1 });
+  const M = (v) => nf.format(Math.round(+v || 0)), D = (v) => nf2.format(+v || 0);
+  const pad = (n) => String(n).padStart(2, "0"), isoD = (d) => d.getFullYear() + "-" + pad(d.getMonth() + 1) + "-" + pad(d.getDate());
+  const dmy = (s) => s ? s.slice(8, 10) + "/" + s.slice(5, 7) + "/" + s.slice(0, 4) : "";
+  const fmtDT = (s) => { const d = new Date(s); return `${dmy(isoD(d))} ${pad(d.getHours())}:${pad(d.getMinutes())}`; };
+  const today = isoD(new Date()), addD = (s, k) => { const [y, m, d] = s.split("-").map(Number); return isoD(new Date(y, m - 1, d + k)); };
+  const days = (a, b) => Math.round((Date.parse(b) - Date.parse(a)) / 864e5);
+  const tip = (t) => `<span class="tip" tabindex="0" role="note" aria-label="${esc(t)}" data-tip="${esc(t)}">?</span>`;
+  const nrm = (s) => String(s || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/đ/gi, "d").toLowerCase().trim();
+  // Đọc số: "1.000", "5,2", "21.433.600". Dấu phẩy là phần thập phân; dấu chấm theo nhóm 3 số là phân cách nghìn.
+  function num(raw) {
+    let x = String(raw == null ? "" : raw).replace(/[\s₫]/g, "");
+    if (!x) return null;
+    if (x.includes(",") && x.includes(".")) x = x.lastIndexOf(",") > x.lastIndexOf(".") ? x.replace(/\./g, "").replace(",", ".") : x.replace(/,/g, "");
+    else if (x.includes(",")) x = x.replace(",", ".");
+    else if (/^[1-9]\d{0,2}(\.\d{3})+$/.test(x)) x = x.replace(/\./g, "");
+    return /^\d+(\.\d+)?$/.test(x) ? +x : NaN;
+  }
+  const errMsg = (e) => {
+    const m = String((e && e.message) || e || "");
+    if (/po_(orders|items|log|items_list|incoming|told)|schema cache|could not find|does not exist/i.test(m) && !/unique|violates/i.test(m)) return "Database chưa có phần Mua hàng. Admin cần chạy file SQL 20261226020000_mua_hang.sql trước.";
+    if (/po_items_(pkey|code_u)/.test(m)) return "Mã này đã có trong danh mục. Tìm lại mã đó để dùng.";
+    if (/row-level security|permission denied/i.test(m)) return "Tài khoản này không có quyền lưu ở màn Mua hàng.";
+    if (/fetch|network/i.test(m)) return "Mất kết nối mạng, chưa lưu được. Kiểm tra mạng rồi bấm lại.";
+    return m;
+  };
+  const DEF = {
+    cho: "Tổng tiền (hàng + cước) của các đơn Đã đặt nhưng chưa nhận hàng, tính trên mọi tháng.",
+    han: "Đơn Đã đặt mà hôm nay đã qua ngày dự kiến về.",
+    thang: "Tổng tiền các đơn có ngày đặt trong tháng này, không tính đơn Chờ đặt và Đã huỷ. So với cùng số ngày đầu của tháng trước.",
+    kn: "Đơn đã về có khiếu nại chưa đánh dấu xong.",
+    ban: "Bên nhận tạo form đặt hàng theo đơn vị này. Mua theo set mà bán theo pcs thì giá vốn được chia lại theo pcs.",
+    ty: "Lấy tỷ giá nhân dân tệ mới nhất trên trang Tỷ giá, không có thì lấy của đơn gần nhất. Sửa được cho từng đơn.",
+    cost: "Đơn giá = (tiền hàng tới kho Trung Quốc + cước về Philippines − tiền đã được hoàn) ÷ số thực nhận. Chưa về thì chia tạm cho số đặt.",
+  };
+  const ST = { cho_dat: ["Chờ đặt", "p-mute"], da_dat: ["Đã đặt", "p-info"], da_ve: ["Đã về", "p-good"], huy: ["Đã huỷ", "p-mute"] };
+  const UN = { pcs: "pcs", set: "set", pair: "đôi" }, UL = { pcs: "Lẻ từng cái (pcs)", set: "Theo set", pair: "Theo đôi" };
+  const CK = { "": "Chưa chọn", hoan_tien: "Hoàn tiền", phat_bu: "Phát bù", con_kien: "Còn kiện", dang_xu_ly: "Đang xử lý" };
+  const PARTY = ["TTH", "HCE", "AFG", "VN", "RS"], REASON = ["Nhập lại", "Nhập lần đầu", "Nhập lên win", "Win", "Nhập cơ chế mới", "Nhập chưa win", "Mã đầu", "Mã thứ hai"];
+  const POS = { da_noi: ["✓ Đã nối", "p-good"], khac_ten: ["Tên khác POS", "p-warn"], khac_ma: ["Mã khác POS", "p-warn"], chua_co: ["Chưa có", "p-warn"] };
+  const pill = ([t, c]) => `<span class="pill ${c}">${t}</span>`;
+
+  // Tính tiền giống hệt database (po_orders_trg); số lưu cuối cùng là số của database.
+  const ratio = (o) => o.unit === o.sell_unit ? 1 : !(o.set_size > 0) ? null : o.sell_unit === "pcs" ? o.set_size : 1 / o.set_size;
+  function calc(o) {
+    const cny = (o.qty || 0) * (o.price_cny || 0) + (o.ship_cny || 0) + (o.pack_cny || 0) + (o.other_cny || 0), ve = o.status === "da_ve";
+    const refund = ve && o.claim_done && o.claim_kind === "hoan_tien" ? o.refund_cny || 0 : 0;
+    const comp = ve && o.claim_done && ["phat_bu", "con_kien"].includes(o.claim_kind) ? o.claim_qty || 0 : 0;
+    const freight = ve && o.freight_real != null ? o.freight_real : o.freight_est || 0, n = ve ? (o.qty_recv || 0) + comp : o.qty || 0, r = ratio(o);
+    const total = Math.round((cny - refund) * (o.rate || 0) + freight);
+    return { cny, goods: cny * (o.rate || 0), refund, comp, freight, real: ve && o.freight_real != null, n, total, unit: n ? total / n : 0, sell: n && r ? total / (n * r) : null };
+  }
+  const sellTxt = (o) => (o.sell_unit === "pcs" ? "Bán lẻ từng pcs" : `Bán theo ${UN[o.sell_unit]}`) + (o.set_size && (o.unit !== "pcs" || o.sell_unit !== "pcs") ? ` (1 ${UN[o.sell_unit === "pcs" ? o.unit : o.sell_unit]} = ${D(o.set_size)} pcs)` : "");
+
+  // ---------- dữ liệu ----------
+  let ORD = [], ITEMS = [], RATE = null, err = "", loading = true;
+  let tab = "don", mode = "list", cur = null, f = null, msg = "", saving = false, newItem = null, itemEdit = null, LOG = null;
+  const flt = { q: "", st: "", buyer: "", mon: "", pos: "", kn: "mo", n: 50 };
+  const item = (c) => ITEMS.find((i) => i.code.toUpperCase() === String(c || "").trim().toUpperCase());
+  async function all(t) { const out = []; for (let a = 0; ; a += 1000) { const { data, error } = await sb.from(t).select("*").order("order_date", { ascending: false }).order("id", { ascending: false }).range(a, a + 999); if (error) throw error; out.push(...data); if (data.length < 1000) return out; } }
+  async function load() {
+    try {
+      const [o, i, r] = await Promise.all([all("po_orders"), sb.rpc("po_items_list"), sb.from("fx_daily").select("day,rate").eq("currency", "CNY").order("day", { ascending: false }).limit(1)]);
+      if (i.error) throw i.error;
+      ORD = o; ITEMS = i.data || []; RATE = r.data && r.data[0] ? r.data[0].rate : null; err = "";
+      const d = new Date(); $("#fresh").innerHTML = `<span class="dot"></span>Cập nhật ${pad(d.getHours())}:${pad(d.getMinutes())}`;
+    } catch (e) { err = errMsg(e); }
+    loading = false; paint();
+  }
+  const late = (o) => o.status === "da_dat" && o.eta && o.eta < today ? days(o.eta, today) : 0;
+  const claimOpen = (o) => o.status === "da_ve" && !!o.claim_kind && !o.claim_done;
+
+  // ---------- vẽ ----------
+  const inp = (k, label, v, o = {}) => `<label${o.wide ? ' style="grid-column:1/-1"' : ""}><span>${label}${o.tip ? " " + tip(o.tip) : ""}</span><input type="${o.type || "text"}" data-f="${k}" id="f_${k}" value="${esc(v)}"${o.num ? ' inputmode="decimal"' : ""}${o.ro ? ' readonly style="background:var(--sunk);color:var(--ink-2)"' : ""}${o.list ? ` list="${o.list}"` : ""}${o.max ? ` maxlength="${o.max}"` : ' maxlength="300"'} autocomplete="off">${o.h ? `<span class="muted" style="font-weight:400" id="h_${k}">${o.h}</span>` : ""}</label>`;
+  const sel = (k, label, v, opts, o = {}) => `<label><span>${label}${o.tip ? " " + tip(o.tip) : ""}</span><select data-f="${k}" id="f_${k}">${opts.map(([a, b]) => `<option value="${esc(a)}"${String(a) === String(v) ? " selected" : ""}>${esc(b)}</option>`).join("")}</select>${o.h ? `<span class="muted" style="font-weight:400">${o.h}</span>` : ""}</label>`;
+  const form = (html) => `<div class="form" style="align-items:start">${html}</div>`;
+  const sec = (t) => `<h3 style="font-size:13.5px;margin:20px 0 10px">${t}</h3>`;
+  const crumb = (t) => `<nav class="crumbs" aria-label="Đường dẫn"><button type="button" class="lnk" data-back>Đơn đặt hàng</button><span aria-hidden="true">›</span><span>${esc(t)}</span></nav>`;
+  const pick = (v, list) => [...new Set([v, ...list].filter(Boolean))].map((x) => [x, x]);
+
+  function paint() {
+    const a = document.activeElement, id = a && a.id, pos = a && a.selectionStart;
+    const nkn = ORD.filter(claimOpen).length;
+    $("#tabs").innerHTML = mode === "list" ? [["don", "Đơn đặt hàng"], ["kn", "Khiếu nại" + (nkn ? " · " + nkn : "")], ["dm", "Danh mục mã hàng"]].map(([k, l]) => `<button type="button" role="tab" data-tab="${k}" class="${tab === k ? "on" : ""}" aria-selected="${tab === k}">${l}</button>`).join("") : "";
+    $("#tabs").style.display = mode === "list" ? "" : "none";
+    if (loading) return;
+    $("#view").innerHTML = err ? `<div class="card">${Shell.empty("alert", "Chưa mở được phần Mua hàng", esc(err), '<button type="button" class="btn ghost sm" data-reload>Tải lại</button>')}</div>`
+      : mode === "edit" ? vEdit() : mode === "recv" ? vRecv() : tab === "kn" ? vClaims() : tab === "dm" ? vItems() : vList();
+    if (id) { const e = document.getElementById(id); if (e && e !== document.activeElement) { e.focus(); try { if (pos != null) e.setSelectionRange(pos, pos); } catch (x) {} } }
+  }
+
+  function shown() {
+    const q = nrm(flt.q);
+    return ORD.filter((o) => { const i = item(o.code) || {};
+      return (!flt.st || (flt.st === "han" ? late(o) > 0 : o.status === flt.st)) && (!flt.buyer || o.buyer === flt.buyer || o.shipper === flt.buyer) && (!flt.mon || o.order_date.slice(0, 7) === flt.mon)
+        && (!q || nrm(o.code + " " + i.name_vi + " " + i.name_en).includes(q)); });
+  }
+  function vList() {
+    const wait = ORD.filter((o) => o.status === "da_dat"), lt = ORD.filter((o) => late(o) > 0), sum = (a) => a.reduce((s, o) => s + (+o.total_vnd || 0), 0);
+    const mk = today.slice(0, 7), pm = addD(mk + "-01", -1).slice(0, 7), dd = today.slice(8), bought = (m) => sum(ORD.filter((o) => ["da_dat", "da_ve"].includes(o.status) && o.order_date.slice(0, 7) === m && o.order_date.slice(8) <= dd));
+    const c = bought(mk), p = bought(pm), op = ORD.filter(claimOpen), miss = op.reduce((s, o) => s + Math.max(0, o.qty - (o.qty_recv || 0)), 0);
+    const kpi = (cls, l, v, n, bad) => `<div class="kpi ${cls}"><div class="l">${l}</div><div class="v${bad ? " neg" : ""}">${v}</div><div class="n">${n}</div></div>`;
+    const top = `<div class="kpis kpis4">${kpi("m-k_sent", "Đang chờ về " + tip(DEF.cho), M(sum(wait)), `${M(wait.length)} đơn`)}
+      ${kpi("m-ret", "Quá hạn " + tip(DEF.han), `${M(lt.length)} đơn`, lt.length ? '<button type="button" class="lnk" data-late>Xem đơn quá hạn</button>' : "không có đơn trễ", lt.length)}
+      ${kpi("m-k_ok", `Đã đặt tháng ${+mk.slice(5)} ` + tip(DEF.thang), M(c), p ? `<span class="delta">${c >= p ? "▲ tăng" : "▼ giảm"} ${pf.format(Math.abs(c / p - 1) * 100)}%</span> so với cùng kỳ tháng trước` : "tháng trước chưa có đơn")}
+      ${kpi("m-gp", "Khiếu nại đang xử lý " + tip(DEF.kn), M(op.length), op.length ? `thiếu ${M(miss)} sản phẩm` : "không có khiếu nại mở")}</div>`;
+    const L = shown(), mons = [...new Set(ORD.map((o) => o.order_date.slice(0, 7)))].sort().reverse(), parties = [...new Set(ORD.flatMap((o) => [o.buyer, o.shipper]).filter(Boolean))].sort();
+    const next = (o) => o.status === "cho_dat" ? `<button type="button" class="btn ghost sm" data-ordered="${o.id}">Đánh dấu đã đặt</button>` : o.status === "da_dat" ? `<button type="button" class="btn ghost sm" data-recv="${o.id}">Nhận hàng</button>` : o.status === "da_ve" ? `<button type="button" class="btn ghost sm" data-recv="${o.id}">${claimOpen(o) ? "Xử lý khiếu nại" : "Xem"}</button>` : `<button type="button" class="btn ghost sm" data-reopen="${o.id}">Mở lại</button>`;
+    const row = (o) => { const i = item(o.code) || {}, d = o.status === "da_ve" ? o.qty_recv - o.qty : 0, l = late(o);
+      return `<tr><td class="l" style="white-space:normal;min-width:190px"><b class="mono">${esc(o.code)}</b> · ${esc(i.name_vi)}<div class="sub2">${o.status === "cho_dat" ? "Tạo" : "Đặt"} ${dmy(o.order_date)}${o.eta && o.status === "da_dat" ? " · dự kiến về " + dmy(o.eta) : ""}</div></td>
+        <td class="l">${esc(o.buyer || "–")} · ${esc(o.shipper || "–")}</td><td>${o.status === "da_ve" && d ? `${D(o.qty_recv)} / ${D(o.qty)}` : D(o.qty)} ${UN[o.unit]}<div class="sub2">${esc(sellTxt(o))}</div></td>
+        <td>${M(o.total_vnd)}<div class="sub2">${M(o.unit_cost)} / ${UN[o.unit]}</div>${o.sell_unit !== o.unit ? `<div class="sub2">${M(o.sell_cost)} / ${UN[o.sell_unit]}</div>` : ""}</td>
+        <td class="l">${l ? pill([`Quá hạn ${l} ngày`, "p-bad"]) : pill(ST[o.status])}${d ? " " + pill(d < 0 ? [`Về thiếu ${D(-d)}`, "p-warn"] : [`Về thừa ${D(d)}`, "p-info"]) : ""}${i.pos === "chua_co" && o.status !== "huy" ? `<div style="margin-top:4px">${pill(["Mã chưa có trên POS", "p-warn"])}</div>` : ""}</td>
+        <td class="l"><div style="display:flex;gap:6px;align-items:center">${next(o)}${o.status !== "huy" ? `<details class="more"><summary aria-label="Thao tác khác với đơn ${esc(o.code)}">⋯</summary><div class="menu"><button type="button" data-edit="${o.id}">Sửa đơn</button><button type="button" data-copy="${o.id}">Đặt lại mã này</button>${o.status !== "da_ve" ? `<button type="button" class="danger" data-cancel="${o.id}">Huỷ đơn</button>` : ""}</div></details>` : ""}</div></td></tr>`; };
+    return top + `<div class="card"><div class="cardhead"><div><h2>Đơn đặt hàng</h2></div><div class="page-actions">${L.length ? '<button type="button" class="btn ghost sm" data-xls>Xuất Excel</button>' : ""}<button type="button" class="btn sm" data-new>+ Tạo đơn đặt hàng</button></div></div>
+      <div class="msg muted">Đang chạy song song với Google Sheet: giá ở đây <b>chưa</b> chuyển sang Giá vốn và <b>không</b> cộng tồn kho.</div>
+      <div class="tools"><input type="search" id="mhQ" placeholder="Tìm mã, tên sản phẩm" aria-label="Tìm mã, tên sản phẩm" value="${esc(flt.q)}">
+        <div class="seg" role="group" aria-label="Trạng thái">${[["", "Tất cả"], ["cho_dat", "Chờ đặt"], ["da_dat", "Đã đặt"], ["han", "Quá hạn"], ["da_ve", "Đã về"], ["huy", "Đã huỷ"]].map(([k, l]) => `<button type="button" data-st="${k}" class="${flt.st === k ? "on" : ""}" aria-pressed="${flt.st === k}">${l}</button>`).join("")}</div>
+        <select data-flt="buyer" id="mhB" aria-label="Bên mua hộ, vận chuyển"><option value="">Mọi bên mua hộ</option>${parties.map((x) => `<option${flt.buyer === x ? " selected" : ""}>${esc(x)}</option>`).join("")}</select>
+        <select data-flt="mon" id="mhM" aria-label="Tháng đặt"><option value="">Mọi tháng</option>${mons.map((x) => `<option value="${x}"${flt.mon === x ? " selected" : ""}>Tháng ${x.slice(5)}/${x.slice(0, 4)}</option>`).join("")}</select></div>
+      ${!ORD.length ? Shell.empty("box", "Chưa có đơn đặt hàng", "Bấm tạo đơn để nhập đơn đầu tiên. Mã mới chưa có trên POS vẫn đặt được.", '<button type="button" class="btn sm" data-new>+ Tạo đơn đặt hàng</button>')
+        : !L.length ? Shell.empty("filter", "Không có đơn khớp bộ lọc", "Thử bỏ bớt bộ lọc hoặc tìm từ khác.", '<button type="button" class="btn ghost sm" data-clear>Bỏ bộ lọc</button>')
+        : `<div class="tw"><table><thead><tr><th class="l">Sản phẩm</th><th class="l">Mua hộ · vận chuyển</th><th>Số lượng ${tip(DEF.ban)}</th><th>Tổng tiền (đ) ${tip(DEF.cost)}</th><th class="l">Trạng thái</th><th class="l">Việc tiếp theo</th></tr></thead><tbody>${L.slice(0, flt.n).map(row).join("")}</tbody></table></div>
+        <div class="formrow"><span class="muted">Hiện ${M(Math.min(flt.n, L.length))} / ${M(L.length)} đơn</span>${L.length > flt.n ? '<button type="button" class="btn ghost sm" data-moreRows>Xem thêm</button>' : ""}</div>`}</div>`;
+  }
+
+  // Bảng tiền tự tính (cập nhật khi gõ).
+  function sums(o) {
+    const c = calc(o), ln = (a, b, v, s) => `<tr${s ? ' style="background:var(--accent-soft)"' : ""}><td class="l" style="white-space:normal">${s ? `<b>${a}</b>` : a}${b ? `<div class="sub2">${b}</div>` : ""}</td><td>${s ? `<b style="font-size:16px">${v}</b>` : v}</td></tr>`;
+    const bad = !(o.qty > 0) || !(o.rate > 0) || (o.status === "da_ve" && !(o.qty_recv > 0));
+    return `<div class="tw"><table><tbody>${ln("Tiền hàng tới kho Trung Quốc", `${D(c.cny)} tệ × ${D(o.rate)}`, M(c.goods))}${ln("Cước về Philippines", c.real ? "cước thật" : "tạm tính", "+ " + M(c.freight))}${c.refund ? ln("Tiền được hoàn", `${D(c.refund)} tệ × ${D(o.rate)}`, "− " + M(c.refund * o.rate)) : ""}${ln("Tổng tiền", "", M(c.total))}
+      ${ln(o.status === "da_ve" ? "Đơn giá vốn" : "Đơn giá dự kiến", bad ? "nhập đủ số lượng, tỷ giá để tính" : `${M(c.total)} ÷ ${D(c.n)} ${UN[o.unit]}${o.status === "da_ve" ? " thực nhận" + (c.comp ? " (gồm hàng bù)" : "") : ""}`, bad ? "–" : `${M(c.unit)} đ / ${UN[o.unit]}`, 1)}
+      ${o.sell_unit && o.sell_unit !== o.unit ? ln("Giá vốn theo đơn vị bán", c.sell == null ? "nhập 1 set (đôi) gồm mấy pcs để tính" : sellTxt(o), c.sell == null || bad ? "–" : `${M(c.sell)} đ / ${UN[o.sell_unit]}`, 1) : ""}</tbody></table></div>`;
+  }
+  const S = (o, k) => o[k] == null ? "" : typeof o[k] === "string" ? o[k] : String(o[k]).replace(".", ",");
+  const NUMS = ["qty", "set_size", "price_cny", "ship_cny", "pack_cny", "other_cny", "rate", "freight_est", "qty_recv", "freight_real", "claim_qty", "refund_cny"];
+  const parsed = () => { const o = { ...f }; NUMS.forEach((k) => { const v = num(f[k]); o[k] = v == null || isNaN(v) ? null : v; }); o.claim_done = f.claim_done === true || f.claim_done === "1"; return o; };
+  const toForm = (o) => { const x = { ...o }; NUMS.forEach((k) => { x[k] = S(o, k); }); return x; };
+  const needSize = () => f.unit !== "pcs" || (f.sell_unit && f.sell_unit !== "pcs");
+
+  function vEdit() {
+    const it = item(f.code), code = f.code.trim(), near = !it && code ? nears(code, newItem) : [];
+    const units = Object.entries(UN), sells = f.unit === "pair" ? ["pcs", "pair"] : f.unit === "set" ? ["pcs", "set"] : ["pcs", "set", "pair"];
+    const pos = it && it.pos === "chua_co" ? `<div class="msg warn"><b>Mã này chưa có trên POS.</b> Vẫn đặt hàng được. Khi tạo sản phẩm trên POS, dùng đúng mã <b>${esc(it.code)}</b> để web tự nối.</div>` : "";
+    return crumb(cur ? `${f.code} · Sửa đơn` : "Tạo đơn đặt hàng") + `<form class="card" id="mhForm" novalidate><div class="cardhead"><div><h2>${cur ? "Sửa đơn đặt hàng" : "Tạo đơn đặt hàng"}</h2></div></div>
+      ${sec("1. Sản phẩm")}${form(inp("code", "Mã sản phẩm *", f.code, { list: "mhCodes", max: 60 }) + (it ? inp("_vi", "Tên tiếng Việt", it.name_vi, { ro: 1 }) + inp("_en", "Tên tiếng Anh", it.name_en, { ro: 1 }) + inp("attr", "Màu / size / thuộc tính", f.attr) : ""))}
+      <datalist id="mhCodes">${ITEMS.map((i) => `<option value="${esc(i.code)}">${esc(i.name_vi)}</option>`).join("")}</datalist>${pos}
+      ${!it && code ? `<div class="msg warn"><b>Chưa có mã ${esc(code)}.</b> Khai báo mã mới ngay bên dưới, không cần rời khỏi đơn.</div>${itemForm(newItem, near)}` : ""}
+      ${!it ? "" : `${sec("2. Đặt hàng")}${form(inp("order_date", "Ngày đặt *", f.order_date, { type: "date" }) + sel("buyer", "Bên mua hộ *", f.buyer, [["", "Chọn"], ...pick(f.buyer, PARTY)]) + sel("shipper", "Bên vận chuyển *", f.shipper, [["", "Chọn"], ...pick(f.shipper, PARTY)]) + inp("eta", "Dự kiến về", f.eta, { type: "date", h: "tự gợi ý sau 31 ngày" }) + sel("reason", "Lý do nhập", f.reason, [["", "Chưa chọn"], ...pick(f.reason, REASON)]) + sel("channel", "Kênh bán", f.channel, [["", "Tất cả"], ...pick(f.channel, ["Facebook", "Shopee", "TikTok"])]) + inp("link", "Link mua hàng", f.link) + inp("note", "Ghi chú", f.note))}
+      ${sec("3. Mua và bán theo đơn vị nào")}${form(inp("qty", "Số lượng đặt *", f.qty, { num: 1 }) + sel("unit", "Đơn vị mua *", f.unit, units) + sel("sell_unit", "Khi bán: bán theo *", f.sell_unit, [["", "Chọn"], ...sells.map((k) => [k, UL[k]])], { tip: DEF.ban }) + (needSize() ? inp("set_size", `1 ${UN[f.unit !== "pcs" ? f.unit : f.sell_unit]} gồm mấy pcs *`, f.set_size, { num: 1 }) : "") + inp("sell_note", "Dặn team bán hàng", f.sell_note, { h: "VD: mỗi khách tối thiểu 2 set" }))}
+      <div class="msg muted">Cách bán này hiện ở <b>Cảnh báo → Hàng sắp về</b> cho marketing và vận hành, không kèm giá.</div>
+      ${sec("4. Tiền hàng và các loại phí")}${form(inp("price_cny", `Giá nhập (tệ / ${UN[f.unit]}) *`, f.price_cny, { num: 1 }) + inp("ship_cny", "Ship nội địa Trung (tệ)", f.ship_cny, { num: 1 }) + inp("pack_cny", "Phí thay thùng, gia cố (tệ)", f.pack_cny, { num: 1 }) + inp("other_cny", "Phí khác (tệ)", f.other_cny, { num: 1 }) + inp("rate", "Tỷ giá tệ *", f.rate, { num: 1, tip: DEF.ty }) + inp("freight_est", "Cước về Philippines, tạm tính (đ)", f.freight_est, { num: 1, h: "nhập cước thật khi nhận hàng" }))}
+      ${sec("5. Web tự tính")}<div id="mhSum">${sums(parsed())}</div>
+      <div id="mhMsg" class="msg neg" role="alert">${esc(msg)}</div>
+      <div class="formrow"><button type="submit" class="btn" ${saving ? "disabled" : ""}>${saving ? "Đang lưu…" : cur ? "Lưu thay đổi" : "Lưu đơn đã đặt"}</button>${cur ? "" : `<button type="submit" class="btn ghost" value="cho" ${saving ? "disabled" : ""}>Lưu, chờ đặt</button>`}<button type="button" class="btn ghost" data-back>Thoát</button></div>`}</form>${cur ? vLog() : ""}`;
+  }
+  function vRecv() {
+    const o = parsed(), i = item(f.code) || {}, d = o.qty_recv == null ? null : o.qty_recv - o.qty, k = f.claim_kind;
+    return crumb(`${f.code} · Nhận hàng`) + `<form class="card" id="mhForm" novalidate><div class="cardhead"><div><h2>Nhận hàng · ${esc(f.code)} · ${esc(i.name_vi)}</h2></div>${pill([`Đặt ${dmy(f.order_date)}`, "p-info"])}</div>
+      ${sec("1. Hàng về")}${form(inp("recv_date", "Ngày về *", f.recv_date, { type: "date" }) + inp("_q", "Số lượng đặt", `${D(o.qty)} ${UN[f.unit]}`, { ro: 1 }) + inp("qty_recv", `Số lượng thực nhận (${UN[f.unit]}) *`, f.qty_recv, { num: 1 }) + inp("_l", "Lệch", d == null ? "–" : d < 0 ? `−${D(-d)} (thiếu)` : d > 0 ? `+${D(d)} (thừa)` : "Đủ hàng", { ro: 1 }))}
+      ${sec("2. Cước thật")}${form(inp("freight_real", "Cước về Philippines (đ)", f.freight_real, { num: 1, h: `lúc đặt tạm tính ${M(o.freight_est)}; để trống thì dùng số này` }) + inp("freight_ref", "Số file cước", f.freight_ref) + inp("freight_date", "Ngày xác nhận cước", f.freight_date, { type: "date" }))}
+      ${(d != null && d < 0) || k ? `${sec("3. Khiếu nại" + (d < 0 ? ` ${D(-d)} ${UN[f.unit]} thiếu` : ""))}${form(sel("claim_kind", "Hướng xử lý", k, Object.entries(CK)) + (k === "hoan_tien" ? inp("refund_cny", "Tiền được hoàn (tệ)", f.refund_cny, { num: 1 }) : "") + (["phat_bu", "con_kien"].includes(k) ? inp("claim_qty", `Số nhận bù thêm (${UN[f.unit]})`, f.claim_qty, { num: 1 }) : "") + (k ? sel("claim_done", "Trạng thái", o.claim_done ? "1" : "", [["", "Đang chờ"], ["1", k === "hoan_tien" ? "Xong, đã nhận tiền hoàn" : "Xong"]]) : "") + inp("claim_note", "Ghi chú khiếu nại", f.claim_note))}
+      ${k && !o.claim_done ? '<div class="msg muted">Giá vốn đang tính theo số đã nhận. Khi đánh dấu xong, web tự tính lại với tiền hoàn hoặc hàng bù.</div>' : ""}` : ""}
+      ${sec("Giá vốn theo số thực nhận")}<div id="mhSum">${sums(o)}</div>
+      <div id="mhMsg" class="msg neg" role="alert">${esc(msg)}</div>
+      <div class="formrow"><button type="submit" class="btn" ${saving ? "disabled" : ""}>${saving ? "Đang lưu…" : "Lưu nhận hàng"}</button><button type="button" class="btn ghost" data-back>Thoát</button></div></form>${vLog()}`;
+  }
+
+  const FN = { code: "Mã", attr: "Thuộc tính", order_date: "Ngày đặt", eta: "Dự kiến về", buyer: "Bên mua hộ", shipper: "Bên vận chuyển", reason: "Lý do nhập", channel: "Kênh bán", link: "Link", note: "Ghi chú", status: "Trạng thái", qty: "Số lượng đặt", unit: "Đơn vị mua", sell_unit: "Bán theo", set_size: "Số pcs trong 1 set / đôi", sell_note: "Dặn team", price_cny: "Giá nhập (tệ)", ship_cny: "Ship nội địa (tệ)", pack_cny: "Phí thay thùng, gia cố (tệ)", other_cny: "Phí khác (tệ)", rate: "Tỷ giá", freight_est: "Cước tạm tính", recv_date: "Ngày về", qty_recv: "Thực nhận", freight_real: "Cước thật", freight_ref: "File cước", freight_date: "Ngày xác nhận cước", claim_kind: "Hướng khiếu nại", claim_done: "Khiếu nại xong", claim_qty: "Nhận bù", refund_cny: "Tiền hoàn (tệ)", claim_note: "Ghi chú khiếu nại", told_by: "Người báo team", total_vnd: "Tổng tiền", unit_cost: "Đơn giá", sell_cost: "Giá vốn theo đơn vị bán" };
+  const fv = (k, v) => v == null || v === "" ? "trống" : k === "status" ? ST[v][0] : k === "claim_kind" ? CK[v] : /unit$/.test(k) ? UN[v] : typeof v === "boolean" ? (v ? "có" : "chưa") : typeof v === "number" ? D(v) : /_date$|^eta$/.test(k) ? dmy(v) : v;
+  function vLog() {
+    return `<details class="card" id="mhLog"${LOG ? " open" : ""}><summary style="cursor:pointer;font-weight:650">Lịch sử sửa đơn này</summary>${LOG === "load" ? '<p class="muted"><span class="spin"></span>Đang tải…</p>' : typeof LOG === "string" ? `<div class="msg neg">${esc(LOG)}</div>` : LOG ? LOG.map((x) => `<div style="padding:10px 0;border-bottom:1px solid var(--line)"><b>${x.op === "them" ? "Tạo đơn" : "Sửa"}</b> · ${esc(x.by_name)} · ${fmtDT(x.at)}${x.op === "sua" ? Object.keys(x.new).filter((k) => FN[k]).map((k) => `<div class="sub2">${FN[k]}: ${esc(fv(k, x.old[k]))} → ${esc(fv(k, x.new[k]))}</div>`).join("") : ""}</div>`).join("") || '<p class="muted">Chưa có lịch sử.</p>' : ""}</details>`;
+  }
+
+  function vClaims() {
+    const L = ORD.filter((o) => o.status === "da_ve" && o.claim_kind && (flt.kn === "mo" ? !o.claim_done : o.claim_done));
+    return `<div class="card"><div class="cardhead"><div><h2>Khiếu nại</h2></div></div><div class="tools"><div class="seg" role="group" aria-label="Tình trạng khiếu nại">${[["mo", "Đang xử lý"], ["xong", "Đã xong"]].map(([k, l]) => `<button type="button" data-kn="${k}" class="${flt.kn === k ? "on" : ""}" aria-pressed="${flt.kn === k}">${l}</button>`).join("")}</div></div>
+      ${L.length ? `<div class="tw"><table><thead><tr><th class="l">Sản phẩm</th><th class="l">Bên xử lý</th><th>Thiếu</th><th class="l">Hướng xử lý</th><th class="l">Ghi chú</th><th class="l"></th></tr></thead><tbody>${L.map((o) => `<tr><td class="l" style="white-space:normal;min-width:180px"><b class="mono">${esc(o.code)}</b> · ${esc((item(o.code) || {}).name_vi)}<div class="sub2">Về ${dmy(o.recv_date)} · đã ${days(o.recv_date, today)} ngày</div></td><td class="l">${esc(o.buyer)} · ${esc(o.shipper)}</td><td>${D(Math.max(0, o.qty - o.qty_recv))} ${UN[o.unit]}</td><td class="l">${CK[o.claim_kind]}${o.claim_kind === "hoan_tien" ? `<div class="sub2">${D(o.refund_cny)} tệ</div>` : o.claim_qty > 0 ? `<div class="sub2">bù ${D(o.claim_qty)} ${UN[o.unit]}</div>` : ""}</td><td class="l" style="white-space:normal">${esc(o.claim_note || "–")}</td><td class="l"><button type="button" class="btn ghost sm" data-recv="${o.id}">${o.claim_done ? "Xem" : "Xử lý"}</button></td></tr>`).join("")}</tbody></table></div>`
+        : Shell.empty("check", flt.kn === "mo" ? "Không có khiếu nại đang mở" : "Chưa có khiếu nại nào xong", "Khi nhận hàng mà số thực nhận ít hơn số đặt, chọn hướng xử lý thì khiếu nại sẽ hiện ở đây.", "")}</div>`;
+  }
+
+  // Mã gần giống: cùng phần lớn chữ trong tên, hoặc mã chỉ khác 1 ký tự.
+  function nears(code, n) {
+    const C = code.toUpperCase(), ws = (s) => nrm(s).split(/\s+/).filter((w) => w.length > 1), one = (a, b) => a.length === b.length && [...a].filter((c, i) => c !== b[i]).length === 1 && /[A-Z]/.test(a);
+    const sim = (a, b) => { const A = ws(a), B = ws(b); if (A.length < 2 || B.length < 2) return 0; return A.filter((w) => B.includes(w)).length / Math.max(A.length, B.length); };
+    return ITEMS.filter((i) => i.code.replace(/[\s-]/g, "").toUpperCase() === C.replace(/[\s-]/g, "") || (n && (sim(i.name_en, n.name_en) >= 0.6 || sim(i.name_vi, n.name_vi) >= 0.6))).slice(0, 3);
+  }
+  const nearHtml = (near) => near.length ? `Có mã gần giống: ${near.map((i) => `<b>${esc(i.code)} · ${esc(i.name_vi)}</b> <button type="button" class="lnk" data-use="${esc(i.code)}">dùng mã này</button>`).join(" ")}` : "";
+  function itemForm(n, near) {
+    const e = itemEdit, x = (k, l, o) => inp("i_" + k, l, n[k] || "", o), dl = (id, k) => `<datalist id="${id}">${[...new Set(ITEMS.map((i) => i[k]).filter(Boolean))].map((v) => `<option value="${esc(v)}">`).join("")}</datalist>`;
+    return `<div class="editor"><div class="edtitle">${e && e !== "new" ? "Sửa mã " + esc(e) : "Khai báo mã mới"}</div>${form((e ? inp("i_code", "Mã sản phẩm *", n.code || "", { max: 60, ro: e !== "new" }) : "") + x("name_vi", "Tên tiếng Việt *", { max: 200 }) + x("name_en", "Tên tiếng Anh *", { max: 200, h: "đặt giống tên sẽ tạo trên POS" }) + x("wh", "Kho", { list: "dlW" }) + x("cat", "Phân loại", { list: "dlC" }) + x("finder", "Nhân viên tìm", { list: "dlF" }) + x("tester", "Nhân viên test", { list: "dlT" }) + (e && e !== "new" ? x("pos_code", "Mã trên POS (nếu khác)", { h: "để trống nếu POS dùng đúng mã này" }) : ""))}${dl("dlW", "wh")}${dl("dlC", "cat")}${dl("dlF", "finder")}${dl("dlT", "tester")}
+      <div class="msg muted" id="mhNear">${nearHtml(near || [])}</div>${mode === "list" || !item(f && f.code) ? `<div class="msg neg" role="alert" id="itMsg">${esc(msg)}</div>` : ""}
+      <div class="formrow"><button type="button" class="btn sm" data-saveitem ${saving ? "disabled" : ""}>${saving ? "Đang lưu…" : e ? "Lưu mã" : "Lưu mã và tiếp tục đặt hàng"}</button><button type="button" class="btn ghost sm" ${e ? "data-itemx" : "data-back"}>Thoát</button></div></div>`;
+  }
+  function vItems() {
+    const q = nrm(flt.q), last = {}; ORD.forEach((o) => { if (o.status !== "huy" && !(last[o.code] > o.order_date)) last[o.code] = o.order_date; });
+    const cnt = (k) => ITEMS.filter((i) => k === "lech" ? /^khac/.test(i.pos) : i.pos === k).length;
+    const L = ITEMS.filter((i) => (!flt.pos || (flt.pos === "lech" ? /^khac/.test(i.pos) : i.pos === flt.pos)) && (!q || nrm(i.code + " " + i.name_vi + " " + i.name_en).includes(q)));
+    return `<div class="card"><div class="cardhead"><div><h2>Danh mục mã hàng</h2></div><div class="page-actions"><button type="button" class="btn sm" data-newitem>+ Khai báo mã mới</button></div></div>${itemEdit ? itemForm(newItem, itemEdit === "new" ? nears(newItem.code || "", newItem) : []) : ""}
+      <div class="tools"${itemEdit ? ' style="margin-top:16px"' : ""}><input type="search" id="mhQ" placeholder="Tìm mã, tên sản phẩm" aria-label="Tìm mã, tên sản phẩm" value="${esc(flt.q)}"><div class="seg" role="group" aria-label="Tình trạng trên POS">${[["", "Tất cả"], ["chua_co", "Chưa có trên POS · " + cnt("chua_co")], ["lech", "Lệch với POS · " + cnt("lech")]].map(([k, l]) => `<button type="button" data-pos="${k}" class="${flt.pos === k ? "on" : ""}" aria-pressed="${flt.pos === k}">${l}</button>`).join("")}</div></div>
+      ${L.length ? `<div class="tw"><table><thead><tr><th class="l">Mã</th><th class="l">Tên sản phẩm</th><th class="l">Kho · phân loại</th><th class="l">Lần đặt gần nhất</th><th class="l">Trên POS</th><th class="l"></th></tr></thead><tbody>${L.slice(0, flt.n).map((i) => `<tr><td class="l mono"><b>${esc(i.code)}</b></td><td class="l" style="white-space:normal;min-width:170px">${esc(i.name_vi)}<div class="sub2">${esc(i.name_en)}</div></td><td class="l">${esc([i.wh, i.cat].filter(Boolean).join(" · ") || "–")}</td><td class="l">${dmy(last[i.code]) || "–"}</td><td class="l">${pill(POS[i.pos] || POS.chua_co)}${i.pos === "khac_ten" ? `<div class="sub2">POS: ${esc(i.pos_name)}</div>` : i.pos === "khac_ma" ? `<div class="sub2">POS dùng mã ${esc(i.pos_ma)} <button type="button" class="lnk" data-link="${esc(i.code)}">Nối</button></div>` : i.pos_code ? `<div class="sub2">mã ${esc(i.pos_code)}</div>` : ""}</td><td class="l"><button type="button" class="btn ghost sm" data-edititem="${esc(i.code)}">Sửa</button></td></tr>`).join("")}</tbody></table></div><div class="formrow"><span class="muted">Hiện ${M(Math.min(flt.n, L.length))} / ${M(L.length)} mã</span>${L.length > flt.n ? '<button type="button" class="btn ghost sm" data-moreRows>Xem thêm</button>' : ""}</div>`
+        : Shell.empty("box", ITEMS.length ? "Không có mã khớp bộ lọc" : "Chưa có mã hàng", ITEMS.length ? "Thử bỏ bớt bộ lọc hoặc tìm từ khác." : "Mã được thêm ở đây hoặc khai báo ngay khi tạo đơn đặt hàng.", "")}</div>`;
+  }
+
+  // ---------- thao tác ----------
+  const blank = () => ({ code: "", attr: "", order_date: today, eta: addD(today, 31), buyer: "", shipper: "", reason: "", channel: "", link: "", note: "", status: "da_dat", qty: "", unit: "pcs", sell_unit: "pcs", set_size: "", sell_note: "", price_cny: "", ship_cny: "0", pack_cny: "0", other_cny: "0", rate: S({ r: RATE || (ORD[0] || {}).rate }, "r"), freight_est: "0", claim_kind: "", claim_done: false });
+  const back = () => { mode = "list"; cur = f = newItem = itemEdit = LOG = null; msg = ""; saving = false; paint(); };
+  let base = "";
+  function open(m, o, copy) { flt.n = 50; mode = m; msg = ""; LOG = null; cur = copy ? null : o || null; f = o ? toForm(o) : blank(); newItem = {}; itemEdit = null;
+    if (copy) { const b = blank(); f = { ...b, ...Object.fromEntries(["code", "attr", "buyer", "shipper", "channel", "link", "unit", "sell_unit", "set_size", "sell_note", "price_cny"].map((k) => [k, f[k] == null ? "" : f[k]])), reason: "Nhập lại" }; }
+    if (m === "recv" && o.status !== "da_ve") { f.status = "da_ve"; f.recv_date = today; }
+    base = JSON.stringify(f); paint(); window.scrollTo(0, 0); }
+  const dirty = () => mode !== "list" && f && (JSON.stringify(f) !== base || (newItem && Object.values(newItem).some(Boolean)));
+  const leave = () => { if (!dirty() || confirm("Đơn đang nhập chưa lưu. Thoát thì các ô vừa sửa sẽ mất. Vẫn thoát?")) back(); };
+  window.addEventListener("beforeunload", (e) => { if (dirty()) e.preventDefault(); });
+  const NAME = { qty: "Số lượng đặt", set_size: "Số pcs trong 1 set / đôi", price_cny: "Giá nhập", ship_cny: "Ship nội địa Trung", pack_cny: "Phí thay thùng, gia cố", other_cny: "Phí khác", rate: "Tỷ giá tệ", freight_est: "Cước tạm tính", qty_recv: "Số lượng thực nhận", freight_real: "Cước thật", claim_qty: "Số nhận bù", refund_cny: "Tiền được hoàn" };
+  function check(o) {
+    for (const k of NUMS) if (isNaN(num(f[k])) && num(f[k]) !== null) return `${NAME[k]}: "${f[k]}" chưa phải là số. Viết như 1.000 hoặc 5,2.`;
+    if (!o.order_date) return "Chưa chọn ngày đặt."; if (!(o.qty > 0)) return "Số lượng đặt phải lớn hơn 0.";
+    if (mode === "edit") {
+      if (!o.buyer) return "Chưa chọn bên mua hộ."; if (!o.shipper) return "Chưa chọn bên vận chuyển.";
+      if (!o.sell_unit) return "Chưa chọn khi bán thì bán theo pcs hay theo set."; if (needSize() && !(o.set_size > 0)) return "Chưa nhập 1 set (đôi) gồm mấy pcs.";
+      if (o.price_cny == null) return "Chưa nhập giá nhập."; if (!(o.rate > 0)) return "Chưa nhập tỷ giá tệ."; if (o.rate < 1000 || o.rate > 10000) return `Tỷ giá tệ ${D(o.rate)} trông không đúng (thường khoảng 3.500 đến 4.200). Kiểm tra lại.`;
+      if (o.eta && o.eta < o.order_date) return "Ngày dự kiến về đang trước ngày đặt.";
+    } else {
+      if (!o.recv_date) return "Chưa chọn ngày về."; if (o.recv_date > today) return "Ngày về chưa tới."; if (o.recv_date < o.order_date) return `Ngày về đang trước ngày đặt (${dmy(o.order_date)}).`;
+      if (!(o.qty_recv > 0)) return "Chưa nhập số lượng thực nhận."; if (o.claim_done && o.claim_kind === "hoan_tien" && !(o.refund_cny > 0)) return "Chưa nhập số tiền được hoàn.";
+      if (o.refund_cny > calc(o).cny) return "Tiền được hoàn đang lớn hơn tiền hàng.";
+    }
+    return "";
+  }
+  const EDIT_F = ["code", "attr", "order_date", "eta", "buyer", "shipper", "reason", "channel", "link", "note", "qty", "unit", "sell_unit", "set_size", "sell_note", "price_cny", "ship_cny", "pack_cny", "other_cny", "rate", "freight_est"];
+  const RECV_F = ["status", "recv_date", "qty_recv", "freight_real", "freight_ref", "freight_date", "claim_kind", "claim_done", "claim_qty", "refund_cny", "claim_note"];
+  // Chỉ ghi khi đơn chưa bị người khác sửa từ lúc mở.
+  async function patch(o, v) {
+    const { data, error } = await sb.from("po_orders").update(v).eq("id", o.id).eq("updated_at", o.updated_at).select();
+    if (error) throw error; if (!data || !data.length) throw new Error("Đơn này vừa được người khác sửa. Tải lại trang để xem bản mới rồi sửa tiếp.");
+    const i = ORD.findIndex((x) => x.id === o.id); if (i >= 0) ORD[i] = data[0]; return data[0];
+  }
+  async function save(cho) {
+    if (saving) return; const o = parsed(); msg = check(o); if (msg) return paintMsg();
+    const ks = mode === "recv" ? RECV_F : EDIT_F, v = {}; ks.forEach((k) => { v[k] = o[k] === "" && /_date$|^eta$/.test(k) ? null : o[k]; });
+    ["ship_cny", "pack_cny", "other_cny", "freight_est", "claim_qty", "refund_cny"].forEach((k) => { if (k in v && v[k] == null) v[k] = 0; });
+    if (mode === "edit") { v.code = item(f.code).code; if (!needSize()) v.set_size = null; if (!cur) v.status = cho ? "cho_dat" : "da_dat"; }
+    saving = true; paint();
+    try {
+      if (cur) await patch(cur, v); else { const { error } = await sb.from("po_orders").insert(v); if (error) throw error; }
+      const m = mode; back(); Shell.toast(m === "recv" ? `Đã lưu nhận hàng ${o.code}.` : `Đã lưu đơn ${v.code}.`); load();
+    } catch (e) { saving = false; msg = errMsg(e); paint(); paintMsg(); }
+  }
+  function paintMsg() { const e = $("#mhMsg") || $("#itMsg"); if (e) { e.textContent = msg; e.scrollIntoView({ block: "center" }); } }
+  async function setStatus(o, st, text) { try { const was = o.status, n = await patch(o, { status: st }); paint(); Shell.toast(text, { undo: () => setStatus(n, was, "Đã hoàn tác.") }); } catch (e) { Shell.toast(errMsg(e), { err: true }); } }
+  async function saveItem() {
+    if (saving) return; const n = newItem, code = (itemEdit ? n.code || "" : f.code).trim(), was = itemEdit;
+    msg = !code ? "Chưa nhập mã sản phẩm." : !(n.name_vi || "").trim() ? "Chưa nhập tên tiếng Việt." : !(n.name_en || "").trim() ? "Chưa nhập tên tiếng Anh." : ""; if (msg) return paintMsg();
+    const v = {}; ["name_vi", "name_en", "wh", "cat", "finder", "tester", "pos_code"].forEach((k) => { v[k] = (n[k] || "").trim(); });
+    saving = true; paint();
+    const { error } = was && was !== "new" ? await sb.from("po_items").update(v).eq("code", was) : await sb.from("po_items").insert({ code, ...v });
+    saving = false; if (error) { msg = errMsg(error); paint(); return paintMsg(); }
+    const r = await sb.rpc("po_items_list"); if (!r.error) ITEMS = r.data || [];
+    if (!item(code)) ITEMS.unshift({ code, ...v, pos: "chua_co" });
+    msg = ""; newItem = {}; itemEdit = null; if (f) f.code = code; paint(); Shell.toast(`Đã lưu mã ${code}.`);
+  }
+    function exportXls() {
+    if (!window.XLSX) return Shell.toast("Chưa tải xong phần xuất Excel, đợi vài giây rồi bấm lại.", { err: true });
+    const day = (s) => s ? new Date(s + "T00:00:00") : "";
+    const rows = shown().map((o) => { const i = item(o.code) || {}, c = calc(o); return { "Ngày đặt hàng": day(o.order_date), "Trạng thái": ST[o.status][0], "Lý do nhập": o.reason, "Mã sản phẩm": o.code, "Tên tiếng Việt": i.name_vi, "Tên tiếng Anh": i.name_en, "Số lượng đặt": +o.qty, "Màu, size, thuộc tính": o.attr, "ĐVT": UN[o.unit], "Bán theo": UN[o.sell_unit], "Số pcs / set": o.set_size, "Giá nhập (tệ)": +o.price_cny, "Ship nội địa Trung (tệ)": +o.ship_cny, "Phí thay thùng, gia cố (tệ)": +o.pack_cny, "Phí khác (tệ)": +o.other_cny, "Tỷ giá tệ": +o.rate, "Tiền hàng đến kho TQ": Math.round(c.goods), "Tiền VCH Philippin": c.freight, "Tiền được hoàn (tệ)": c.refund, "Tổng thanh toán": +o.total_vnd, "Đơn giá (VND)": +o.unit_cost, "Giá vốn theo đơn vị bán": +o.sell_cost, "Bên mua hộ": o.buyer, "ĐVVC": o.shipper, "Kênh bán": o.channel, "Dự kiến về": day(o.eta), "Ngày về hàng": day(o.recv_date), "Số lượng nhập kho": o.qty_recv, "File cước": o.freight_ref, "Khiếu nại": o.claim_kind ? CK[o.claim_kind] : "", "Link": o.link, "Ghi chú": o.note }; });
+    const ws = XLSX.utils.json_to_sheet(rows, { cellDates: true, dateNF: "dd/mm/yyyy" }), wb = XLSX.utils.book_new(); XLSX.utils.book_append_sheet(wb, ws, "Dat hang"); XLSX.writeFile(wb, `dat-hang-${today}.xlsx`);
+  }
+
+  document.addEventListener("click", async (e) => {
+    const t = e.target.closest("button,summary"); if (!t) return; const d = t.dataset, by = (id) => ORD.find((o) => String(o.id) === String(id));
+    if ("tab" in d) { tab = d.tab; flt.q = ""; flt.n = 50; itemEdit = null; msg = ""; return paint(); }
+    if ("reload" in d) { loading = true; return load(); }
+    if ("new" in d) return open("edit"); if ("back" in d) return leave();
+    if (d.edit) return open("edit", by(d.edit)); if (d.copy) return open("edit", by(d.copy), true); if (d.recv) return open("recv", by(d.recv));
+    if (d.ordered) return setStatus(by(d.ordered), "da_dat", "Đã chuyển sang Đã đặt."); if (d.reopen) return setStatus(by(d.reopen), "cho_dat", "Đã mở lại đơn, đang ở Chờ đặt."); if (d.cancel) return setStatus(by(d.cancel), "huy", "Đã huỷ đơn. Đơn vẫn nằm trong mục Đã huỷ.");
+    if ("st" in d) { flt.st = d.st; flt.n = 50; return paint(); } if ("late" in d) { flt.st = "han"; flt.mon = flt.buyer = flt.q = ""; return paint(); }
+    if ("kn" in d) { flt.kn = d.kn; return paint(); } if ("pos" in d) { flt.pos = d.pos; return paint(); } if ("morerows" in d) { flt.n += 100; return paint(); }
+    if ("clear" in d) { Object.assign(flt, { q: "", st: "", buyer: "", mon: "" }); return paint(); } if ("xls" in d) return exportXls();
+    if ("newitem" in d) { itemEdit = "new"; newItem = {}; msg = ""; return paint(); } if ("itemx" in d) { itemEdit = null; msg = ""; return paint(); }
+    if (d.edititem) { itemEdit = d.edititem; newItem = { ...item(d.edititem) }; msg = ""; paint(); return window.scrollTo(0, 0); }
+    if (d.link) { const i = item(d.link), { error } = await sb.from("po_items").update({ pos_code: i.pos_ma }).eq("code", i.code); if (error) return Shell.toast(errMsg(error), { err: true }); Shell.toast(`Đã nối ${i.code} với mã ${i.pos_ma} trên POS.`); return load(); }
+    if (d.use) { if (mode === "edit") { f.code = d.use; newItem = {}; msg = ""; return paint(); } itemEdit = null; flt.q = d.use; return paint(); }
+    if ("saveitem" in d) return saveItem();
+    if (t.tagName === "SUMMARY" && t.parentElement.id === "mhLog") { e.preventDefault(); if (LOG) { LOG = null; return paint(); } LOG = "load"; paint(); const { data, error } = await sb.from("po_log").select("*").eq("tbl", "po_orders").eq("ref", String(cur.id)).order("at", { ascending: false }).limit(100); LOG = error ? errMsg(error) : data; return paint(); }
+  });
+  let findT;
+  document.addEventListener("input", (e) => {
+    const t = e.target, k = t.dataset.f; if (t.id === "mhQ") { flt.q = t.value; flt.n = 50; return paint(); }
+    if (!k || k[0] === "_") return;
+    if (k.startsWith("i_")) { newItem[k.slice(2)] = t.value; if (mode === "edit" || itemEdit === "new") $("#mhNear").innerHTML = nearHtml(nears(itemEdit ? newItem.code || "" : f.code, newItem)); return; }
+    f[k] = t.value; const s = $("#mhSum"); if (msg) { msg = ""; const m = $("#mhMsg"); if (m) m.textContent = ""; }
+    if (k === "code") { clearTimeout(findT); const c = t.value.trim(); if (item(c)) return paint(); findT = setTimeout(async () => { if (!f || f.code.trim() !== c) return; paint(); if (!c) return; const { data } = await sb.rpc("po_pos_find", { p_code: c }); if (data && data.name && f && f.code.trim() === c && !item(c) && !newItem.name_en) { newItem.name_en = data.name; paint(); } }, 500); return; }
+    if (s) s.innerHTML = sums(parsed());
+  });
+  document.addEventListener("change", (e) => {
+    const t = e.target, k = t.dataset.f; if (t.dataset.flt) { flt[t.dataset.flt] = t.value; flt.n = 50; return paint(); }
+    if (!k || k[0] === "_" || k.startsWith("i_") || k === "code") return; f[k] = t.value; if (msg) { msg = ""; const m = $("#mhMsg"); if (m) m.textContent = ""; }
+    if (k === "order_date" && t.value && !cur) f.eta = addD(t.value, 31);
+    if (k === "unit") { f.sell_unit = t.value === "pcs" ? "pcs" : ""; if (t.value === "pair") f.set_size = "2"; else if (t.value === "pcs") f.set_size = ""; }
+    if (k === "sell_unit" && t.value === "pair") f.set_size = "2";
+    // Vẽ lại sau khi trình duyệt chuyển ô xong, để không mất con trỏ hay cú bấm nút.
+    if (["unit", "sell_unit", "claim_kind", "claim_done", "order_date"].includes(k)) paint(); else if (k === "qty_recv") setTimeout(paint, 180);
+  });
+  document.addEventListener("submit", (e) => { if (e.target.id !== "mhForm") return; e.preventDefault(); if (mode === "edit" && !item(f.code)) { if (!f.code.trim()) return; return saveItem(); } save(e.submitter && e.submitter.value === "cho"); });
+
+  paint();
+  await load();
+})();
+</script>
+</body>
+</html>
