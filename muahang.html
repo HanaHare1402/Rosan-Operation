@@ -75,6 +75,7 @@
     cho: "Tổng tiền (hàng + cước) của các đơn Đã đặt nhưng chưa nhận hàng, tính trên mọi tháng.",
     han: "Đơn Đã đặt mà hôm nay đã qua ngày dự kiến về.",
     thang: "Tổng tiền các đơn có ngày đặt trong tháng này, không tính đơn Chờ đặt và Đã huỷ. So với cùng số ngày đầu của tháng trước.",
+    ve: "Đơn đã về: ngày về thật. Đơn chưa về: ngày dự kiến, do kế toán nhập; đơn chưa nhập thì web tự lấy ngày đặt + 31 ngày.",
     kn: "Đơn đã về có khiếu nại chưa đánh dấu xong.",
     ban: "Bên nhận tạo form đặt hàng theo đơn vị này. Mua theo set mà bán theo pcs thì giá vốn được chia lại theo pcs.",
     ty: "Lấy tỷ giá nhân dân tệ mới nhất trên trang Tỷ giá, không có thì lấy của đơn gần nhất. Sửa được cho từng đơn.",
@@ -102,7 +103,7 @@
   // ---------- dữ liệu ----------
   let ORD = [], ITEMS = [], RATE = null, err = "", loading = true;
   let tab = "don", mode = "list", cur = null, f = null, msg = "", saving = false, newItem = null, itemEdit = null, LOG = null, found = null, declare = false, imp = null;
-  const flt = { q: "", st: "", buyer: "", mon: "", pos: "", kn: "mo", n: 50 };
+  const flt = { q: "", st: "", buyer: "", mon: "", pos: "", kn: "mo", n: 50, dk: "dat", from: "", to: "", sk: "", sd: 1 };
   const item = (c) => ITEMS.find((i) => i.code.toUpperCase() === String(c || "").trim().toUpperCase());
   async function all(t) { const out = []; for (let a = 0; ; a += 1000) { const { data, error } = await sb.from(t).select("*").order("order_date", { ascending: false }).order("id", { ascending: false }).range(a, a + 999); if (error) throw error; out.push(...data); if (data.length < 1000) return out; } }
   async function load() {
@@ -136,11 +137,18 @@
     if (id) { const e = document.getElementById(id); if (e && e !== document.activeElement) { e.focus(); try { if (pos != null) e.setSelectionRange(pos, pos); } catch (x) {} } }
   }
 
+  // Ngày về: đơn đã về là ngày về thật; chưa về là ngày dự kiến; đơn huỷ không có.
+  const backDay = (o) => o.status === "da_ve" ? o.recv_date : o.status === "huy" ? null : o.eta;
+  const dayOf = (k, o) => k === "ve" ? backDay(o) : o.order_date;
   function shown() {
     const q = nrm(flt.q);
-    return ORD.filter((o) => { const i = item(o.code) || {};
+    const L = ORD.filter((o) => { const i = item(o.code) || {};
       return (!flt.st || (flt.st === "han" ? late(o) > 0 : o.status === flt.st)) && (!flt.buyer || o.buyer === flt.buyer || o.shipper === flt.buyer) && (!flt.mon || o.order_date.slice(0, 7) === flt.mon)
+        && (!(flt.from || flt.to) || (dayOf(flt.dk, o) && (!flt.from || dayOf(flt.dk, o) >= flt.from) && (!flt.to || dayOf(flt.dk, o) <= flt.to)))
         && (!q || nrm(o.code + " " + i.name_vi + " " + i.name_en).includes(q)); });
+    // Đơn không có ngày luôn nằm cuối, dù xếp chiều nào.
+    if (flt.sk) L.sort((a, b) => { const x = dayOf(flt.sk, a), y = dayOf(flt.sk, b); return !x || !y ? (x ? -1 : y ? 1 : 0) : x === y ? 0 : (x < y ? -1 : 1) * flt.sd; });
+    return L;
   }
   function vList() {
     const wait = ORD.filter((o) => o.status === "da_dat"), lt = ORD.filter((o) => late(o) > 0), sum = (a) => a.reduce((s, o) => s + (+o.total_vnd || 0), 0);
@@ -153,9 +161,11 @@
       ${kpi("m-gp", "Khiếu nại đang xử lý " + tip(DEF.kn), M(op.length), op.length ? `thiếu ${M(miss)} sản phẩm` : "không có khiếu nại mở")}</div>`;
     const L = shown(), mons = [...new Set(ORD.map((o) => o.order_date.slice(0, 7)))].sort().reverse(), parties = [...new Set(ORD.flatMap((o) => [o.buyer, o.shipper]).filter(Boolean))].sort();
     const next = (o) => o.status === "cho_dat" ? `<button type="button" class="btn ghost sm" data-ordered="${o.id}">Đánh dấu đã đặt</button>` : o.status === "da_dat" ? `<button type="button" class="btn ghost sm" data-recv="${o.id}">Nhận hàng</button>` : o.status === "da_ve" ? `<button type="button" class="btn ghost sm" data-recv="${o.id}">${claimOpen(o) ? "Xử lý khiếu nại" : "Xem"}</button>` : `<button type="button" class="btn ghost sm" data-reopen="${o.id}">Mở lại</button>`;
+    const sth = (k, l, t) => { const on = flt.sk === k; return `<th class="l"${on ? ` aria-sort="${flt.sd > 0 ? "ascending" : "descending"}"` : ""}><button type="button" class="thbtn" data-sortd="${k}" style="min-height:32px;white-space:nowrap" title="Bấm để sắp xếp">${l}<span class="sarr" aria-hidden="true">${on ? (flt.sd > 0 ? "↑" : "↓") : "↕"}</span></button>${t ? " " + tip(t) : ""}</th>`; };
+    const w7 = addD(today, 7), m1 = today.slice(0, 8) + "01", m2 = addD(addD(m1, 32).slice(0, 8) + "01", -1), is7 = flt.dk === "ve" && flt.st === "da_dat" && flt.from === today && flt.to === w7, isM = flt.dk === "ve" && flt.from === m1 && flt.to === m2;
     const row = (o) => { const i = item(o.code) || {}, d = o.status === "da_ve" ? o.qty_recv - o.qty : 0, l = late(o);
-      return `<tr><td class="l" style="white-space:normal;min-width:190px"><b class="mono">${esc(o.code)}</b> · ${esc(i.name_vi)}<div class="sub2">${o.status === "cho_dat" ? "Tạo" : "Đặt"} ${dmy(o.order_date)}${o.eta && o.status === "da_dat" ? " · dự kiến về " + dmy(o.eta) : ""}</div></td>
-        <td class="l">${esc(o.buyer || "–")} · ${esc(o.shipper || "–")}</td><td>${o.status === "da_ve" && d ? `${D(o.qty_recv)} / ${D(o.qty)}` : D(o.qty)} ${UN[o.unit]}<div class="sub2">${o.sell_checked === false ? "chưa chọn cách bán" : esc(sellTxt(o))}</div></td>
+      return `<tr><td class="l" style="white-space:normal;min-width:190px"><b class="mono">${esc(o.code)}</b> · ${esc(i.name_vi)}<div class="sub2">${esc(o.buyer || "–")} mua · ${esc(o.shipper || "–")} chở</div></td>
+        <td class="l">${dmy(o.order_date)}</td><td class="l">${backDay(o) ? `${dmy(backDay(o))}<div class="sub2">${o.status === "da_ve" ? "đã về" : "dự kiến"}</div>` : "–"}</td><td>${o.status === "da_ve" && d ? `${D(o.qty_recv)} / ${D(o.qty)}` : D(o.qty)} ${UN[o.unit]}<div class="sub2">${o.sell_checked === false ? "chưa chọn cách bán" : esc(sellTxt(o))}</div></td>
         <td>${M(o.total_vnd)}<div class="sub2">${M(o.unit_cost)} / ${UN[o.unit]}</div>${o.sell_unit !== o.unit ? `<div class="sub2">${M(o.sell_cost)} / ${UN[o.sell_unit]}</div>` : ""}</td>
         <td class="l">${l ? pill([`Quá hạn ${l} ngày`, "p-bad"]) : pill(ST[o.status])}${d ? " " + pill(d < 0 ? [`Về thiếu ${D(-d)}`, "p-warn"] : [`Về thừa ${D(d)}`, "p-info"]) : ""}${i.pos === "chua_co" && o.status !== "huy" ? `<div style="margin-top:4px">${pill(["Mã chưa có trên POS", "p-warn"])}</div>` : ""}</td>
         <td class="l"><div style="display:flex;gap:6px;align-items:center">${next(o)}${o.status !== "huy" ? `<details class="more"><summary aria-label="Thao tác khác với đơn ${esc(o.code)}">⋯</summary><div class="menu"><button type="button" data-edit="${o.id}">Sửa đơn</button><button type="button" data-copy="${o.id}">Đặt lại mã này</button>${o.status !== "da_ve" ? `<button type="button" class="danger" data-cancel="${o.id}">Huỷ đơn</button>` : ""}</div></details>` : ""}</div></td></tr>`; };
@@ -165,9 +175,13 @@
         <div class="seg" role="group" aria-label="Trạng thái">${[["", "Tất cả"], ["cho_dat", "Chờ đặt"], ["da_dat", "Đã đặt"], ["han", "Quá hạn"], ["da_ve", "Đã về"], ["huy", "Đã huỷ"]].map(([k, l]) => `<button type="button" data-st="${k}" class="${flt.st === k ? "on" : ""}" aria-pressed="${flt.st === k}">${l}</button>`).join("")}</div>
         <select data-flt="buyer" id="mhB" aria-label="Bên mua hộ, vận chuyển"><option value="">Mọi bên mua hộ</option>${parties.map((x) => `<option${flt.buyer === x ? " selected" : ""}>${esc(x)}</option>`).join("")}</select>
         <select data-flt="mon" id="mhM" aria-label="Tháng đặt"><option value="">Mọi tháng</option>${mons.map((x) => `<option value="${x}"${flt.mon === x ? " selected" : ""}>Tháng ${x.slice(5)}/${x.slice(0, 4)}</option>`).join("")}</select></div>
+      <div class="tools"><select data-flt="dk" id="mhDk" aria-label="Lọc theo ngày nào"><option value="dat">Lọc theo ngày đặt</option><option value="ve"${flt.dk === "ve" ? " selected" : ""}>Lọc theo ngày về</option></select>
+        <span style="display:inline-flex;gap:8px;align-items:center;flex-wrap:wrap"><input type="date" id="mhFrom" data-flt="from" aria-label="Từ ngày" value="${flt.from}"><span class="muted">đến</span><input type="date" id="mhTo" data-flt="to" aria-label="Đến ngày" value="${flt.to}"></span>
+        <button type="button" class="btn ghost sm" data-quick="7" aria-pressed="${is7}"${is7 ? ' style="border-color:var(--accent);color:var(--accent-ink)"' : ""}>${is7 ? "✓ " : ""}Về trong 7 ngày tới</button><button type="button" class="btn ghost sm" data-quick="m" aria-pressed="${isM}"${isM ? ' style="border-color:var(--accent);color:var(--accent-ink)"' : ""}>${isM ? "✓ " : ""}Về trong tháng này</button>${flt.from || flt.to ? '<button type="button" class="lnk" data-quick="x">Bỏ lọc ngày</button>' : ""}</div>
+      ${flt.from && flt.to && flt.from > flt.to ? '<div class="msg neg" role="alert">“Từ ngày” đang sau “đến ngày”. Đổi lại để thấy đơn.</div>' : ""}
       ${!ORD.length ? Shell.empty("box", "Chưa có đơn đặt hàng", "Bấm tạo đơn để nhập đơn đầu tiên. Mã mới chưa có trên POS vẫn đặt được.", '<button type="button" class="btn sm" data-new>+ Tạo đơn đặt hàng</button><button type="button" class="btn ghost sm" data-imp>Nhập từ Excel</button>')
         : !L.length ? Shell.empty("filter", "Không có đơn khớp bộ lọc", "Thử bỏ bớt bộ lọc hoặc tìm từ khác.", '<button type="button" class="btn ghost sm" data-clear>Bỏ bộ lọc</button>')
-        : `<div class="tw"><table><thead><tr><th class="l">Sản phẩm</th><th class="l">Mua hộ · vận chuyển</th><th>Số lượng ${tip(DEF.ban)}</th><th>Tổng tiền (đ) ${tip(DEF.cost)}</th><th class="l">Trạng thái</th><th class="l">Việc tiếp theo</th></tr></thead><tbody>${L.slice(0, flt.n).map(row).join("")}</tbody></table></div>
+        : `<div class="tw"><table><thead><tr><th class="l">Sản phẩm</th>${sth("dat", "Ngày đặt")}${sth("ve", "Ngày về", DEF.ve)}<th>Số lượng ${tip(DEF.ban)}</th><th>Tổng tiền (đ) ${tip(DEF.cost)}</th><th class="l">Trạng thái</th><th class="l">Việc tiếp theo</th></tr></thead><tbody>${L.slice(0, flt.n).map(row).join("")}</tbody></table></div>
         <div class="formrow"><span class="muted">Hiện ${M(Math.min(flt.n, L.length))} / ${M(L.length)} đơn</span>${L.length > flt.n ? '<button type="button" class="btn ghost sm" data-moreRows>Xem thêm</button>' : ""}</div>`}</div>`;
   }
 
@@ -483,9 +497,12 @@
     if ("new" in d) return open("edit"); if ("back" in d) return leave();
     if (d.edit) return open("edit", by(d.edit)); if (d.copy) return open("edit", by(d.copy), true); if (d.recv) return open("recv", by(d.recv));
     if (d.ordered) return setStatus(by(d.ordered), "da_dat", "Đã chuyển sang Đã đặt."); if (d.reopen) return setStatus(by(d.reopen), "cho_dat", "Đã mở lại đơn, đang ở Chờ đặt."); if (d.cancel) return setStatus(by(d.cancel), "huy", "Đã huỷ đơn. Đơn vẫn nằm trong mục Đã huỷ.");
-    if ("st" in d) { flt.st = d.st; flt.n = 50; return paint(); } if ("late" in d) { flt.st = "han"; flt.mon = flt.buyer = flt.q = ""; return paint(); }
+    if ("st" in d) { flt.st = d.st; flt.n = 50; return paint(); } if ("late" in d) { flt.st = "han"; flt.mon = flt.buyer = flt.q = flt.from = flt.to = ""; return paint(); }
+    if (d.sortd) { if (flt.sk !== d.sortd) { flt.sk = d.sortd; flt.sd = d.sortd === "ve" ? 1 : -1; } else flt.sd = -flt.sd; flt.n = 50; return paint(); }
+    if (d.quick) { const m1 = today.slice(0, 8) + "01"; flt.n = 50; if (d.quick === "x") { flt.from = flt.to = ""; return paint(); }
+      Object.assign(flt, { dk: "ve", mon: "", sk: "ve", sd: 1 }, d.quick === "7" ? { st: "da_dat", from: today, to: addD(today, 7) } : { st: "", from: m1, to: addD(addD(m1, 32).slice(0, 8) + "01", -1) }); return paint(); }
     if ("kn" in d) { flt.kn = d.kn; return paint(); } if ("pos" in d) { flt.pos = d.pos; return paint(); } if ("morerows" in d) { flt.n += 100; return paint(); }
-    if ("clear" in d) { Object.assign(flt, { q: "", st: "", buyer: "", mon: "" }); return paint(); } if ("xls" in d) return exportXls();
+    if ("clear" in d) { Object.assign(flt, { q: "", st: "", buyer: "", mon: "", from: "", to: "" }); return paint(); } if ("xls" in d) return exportXls();
     if ("newitem" in d) { itemEdit = "new"; newItem = {}; msg = ""; return paint(); } if ("itemx" in d) { itemEdit = null; msg = ""; return paint(); }
     if (d.edititem) { itemEdit = d.edititem; newItem = { ...item(d.edititem) }; msg = ""; paint(); return window.scrollTo(0, 0); }
     if (d.link) { const i = item(d.link), { error } = await sb.from("po_items").update({ pos_code: i.pos_ma }).eq("code", i.code); if (error) return Shell.toast(errMsg(error), { err: true }); Shell.toast(`Đã nối ${i.code} với mã ${i.pos_ma} trên POS.`); return load(); }
