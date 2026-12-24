@@ -276,6 +276,7 @@
   // Giá vốn: giá kế toán tải lên theo tháng, không có thì giá nhập gần nhất trên file nhập hàng (khớp mã / tên / mã tự khớp).
   const applyCostTo = (x) => { x.cost = x.cost0; const fc = costFor(x, today.slice(0, 7)); if (fc != null) x.cost = fc; };
   function applyCost([cmr, pur, pal, ppn, aco]) {
+    if (SEE_COST && aco && aco.error) Shell.toast("Chưa tải được bảng tự khớp mã giá vốn, một số mã có thể đang hiện thiếu giá vốn. Tải lại trang sau ít phút.", { err: true });
     // Giá vốn theo tháng kế toán tải lên (Báo cáo → Giá vốn): ưu tiên hơn giá nhập gần nhất. Chưa chạy SQL thì bỏ qua.
     CM = new Map(); ((cmr && !cmr.error && cmr.data) || []).forEach((x) => { const k = x.sku_key; if (!CM.has(k)) CM.set(k, []); CM.get(k).push([String(x.month).slice(0, 7), +x.cost_vnd]); });
     PUR = null;

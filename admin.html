@@ -1043,7 +1043,7 @@
   }
   async function loadCosts() {
     const { data, error } = await costOverview();
-    if (error) { $("#costRows").innerHTML = `<tr><td colspan="8" class="l neg">${esc(error.message)}. Kiểm tra đã chạy SQL 20261025060000_cost_match.sql chưa.</td></tr>`; return; }
+    if (error) { $("#costRows").innerHTML = `<tr><td colspan="8" class="l neg">${/timeout|canceling statement/i.test(error.message) ? "Máy chủ xử lý quá lâu nên chưa tải được bảng giá vốn. Tải lại trang sau ít phút." : esc(error.message) + ". Kiểm tra đã chạy SQL 20261025060000_cost_match.sql chưa."}</td></tr>`; return; }
     // Thứ tự như cũ: chưa có giá vốn lên đầu, rồi bán nhiều trước.
     costList = data.sort((a, b) => (b.cost_code == null) - (a.cost_code == null) || (+b.sold_30d || 0) - (+a.sold_30d || 0)); renderCosts();
   }
