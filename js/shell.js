@@ -606,3 +606,15 @@
 
   window.Shell = { render, icon, badge, settings, counts: CNT, empty, toast, fixHeads, online: ONLINE, signedImages: signed, FB_CAT, FB_ST };
 })();
+
+// Ô ngày: trình duyệt báo "đổi" sau từng phím số, trang vẽ lại ngay thì con trỏ nhảy và năm thành 0002.
+// Đang gõ thì giữ lại, tới khi rời ô, bấm Enter hoặc gửi form mới báo cho trang. Chọn trên lịch vẫn báo ngay.
+(() => {
+  let typed = null, wait = null, own = false;
+  const flush = () => { const t = wait; wait = null; if (!t || !t.isConnected) return; own = true; try { t.dispatchEvent(new Event("change", { bubbles: true })); } finally { own = false; } };
+  window.addEventListener("keydown", (e) => { const t = e.target; if (!t || t.type !== "date" || e.key === "Tab") return; if (e.key === "Enter") flush(); else typed = t; }, true);
+  window.addEventListener("change", (e) => { if (own || e.target !== typed || e.target.type !== "date") return; e.stopImmediatePropagation(); wait = typed; }, true);
+  // Chờ một nhịp để không mất cú bấm nút ngay sau đó.
+  window.addEventListener("focusout", (e) => { if (e.target !== typed) return; typed = null; if (wait) setTimeout(flush, 180); }, true);
+  window.addEventListener("submit", flush, true);
+})();
