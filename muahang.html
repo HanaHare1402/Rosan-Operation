@@ -101,7 +101,7 @@
 
   // ---------- dữ liệu ----------
   let ORD = [], ITEMS = [], RATE = null, err = "", loading = true;
-  let tab = "don", mode = "list", cur = null, f = null, msg = "", saving = false, newItem = null, itemEdit = null, LOG = null;
+  let tab = "don", mode = "list", cur = null, f = null, msg = "", saving = false, newItem = null, itemEdit = null, LOG = null, found = null, declare = false;
   const flt = { q: "", st: "", buyer: "", mon: "", pos: "", kn: "mo", n: 50 };
   const item = (c) => ITEMS.find((i) => i.code.toUpperCase() === String(c || "").trim().toUpperCase());
   async function all(t) { const out = []; for (let a = 0; ; a += 1000) { const { data, error } = await sb.from(t).select("*").order("order_date", { ascending: false }).order("id", { ascending: false }).range(a, a + 999); if (error) throw error; out.push(...data); if (data.length < 1000) return out; } }
@@ -186,13 +186,13 @@
   const needSize = () => f.unit !== "pcs" || (f.sell_unit && f.sell_unit !== "pcs");
 
   function vEdit() {
-    const it = item(f.code), code = f.code.trim(), near = !it && code ? nears(code, newItem) : [];
+    const it = item(f.code), near = declare ? nears(newItem.code || "", newItem) : [];
     const units = Object.entries(UN), sells = f.unit === "pair" ? ["pcs", "pair"] : f.unit === "set" ? ["pcs", "set"] : ["pcs", "set", "pair"];
     const pos = it && it.pos === "chua_co" ? `<div class="msg warn"><b>Mã này chưa có trên POS.</b> Vẫn đặt hàng được. Khi tạo sản phẩm trên POS, dùng đúng mã <b>${esc(it.code)}</b> để web tự nối.</div>` : "";
     return crumb(cur ? `${f.code} · Sửa đơn` : "Tạo đơn đặt hàng") + `<form class="card" id="mhForm" novalidate><div class="cardhead"><div><h2>${cur ? "Sửa đơn đặt hàng" : "Tạo đơn đặt hàng"}</h2></div></div>
-      ${sec("1. Sản phẩm")}${form(inp("code", "Mã sản phẩm *", f.code, { list: "mhCodes", max: 60 }) + (it ? inp("_vi", "Tên tiếng Việt", it.name_vi, { ro: 1 }) + inp("_en", "Tên tiếng Anh", it.name_en, { ro: 1 }) + inp("attr", "Màu / size / thuộc tính", f.attr) : ""))}
-      <datalist id="mhCodes">${ITEMS.map((i) => `<option value="${esc(i.code)}">${esc(i.name_vi)}</option>`).join("")}</datalist>${pos}
-      ${!it && code ? `<div class="msg warn"><b>Chưa có mã ${esc(code)}.</b> Khai báo mã mới ngay bên dưới, không cần rời khỏi đơn.</div>${itemForm(newItem, near)}` : ""}
+      ${sec("1. Sản phẩm")}${form(inp("code", "Mã hoặc tên sản phẩm *", f.code, { max: 120, h: it ? "" : "gõ mã, tên tiếng Anh hoặc tiếng Việt rồi chọn trong danh sách" }) + (it ? inp("_vi", "Tên tiếng Việt", it.name_vi, { ro: 1 }) + inp("_en", "Tên tiếng Anh", it.name_en, { ro: 1 }) + inp("attr", "Màu / size / thuộc tính", f.attr) : ""))}
+      ${pos}
+      ${it ? "" : declare ? `<div class="msg muted">Chỉ khai báo khi sản phẩm <b>chưa có</b> trong danh sách tìm. <button type="button" class="lnk" data-undeclare>Quay lại danh sách tìm</button></div>${itemForm(newItem, near)}` : `<div id="mhFind">${findHtml()}</div>`}
       ${!it ? "" : `${sec("2. Đặt hàng")}${form(inp("order_date", "Ngày đặt *", f.order_date, { type: "date" }) + sel("buyer", "Bên mua hộ *", f.buyer, [["", "Chọn"], ...pick(f.buyer, PARTY)]) + sel("shipper", "Bên vận chuyển *", f.shipper, [["", "Chọn"], ...pick(f.shipper, PARTY)]) + inp("eta", "Dự kiến về", f.eta, { type: "date", h: "tự gợi ý sau 31 ngày" }) + sel("reason", "Lý do nhập", f.reason, [["", "Chưa chọn"], ...pick(f.reason, REASON)]) + sel("channel", "Kênh bán", f.channel, [["", "Tất cả"], ...pick(f.channel, ["Facebook", "Shopee", "TikTok"])]) + inp("link", "Link mua hàng", f.link) + inp("note", "Ghi chú", f.note))}
       ${sec("3. Mua và bán theo đơn vị nào")}${form(inp("qty", "Số lượng đặt *", f.qty, { num: 1 }) + sel("unit", "Đơn vị mua *", f.unit, units) + sel("sell_unit", "Khi bán: bán theo *", f.sell_unit, [["", "Chọn"], ...sells.map((k) => [k, UL[k]])], { tip: DEF.ban }) + (needSize() ? inp("set_size", `1 ${UN[f.unit !== "pcs" ? f.unit : f.sell_unit]} gồm mấy pcs *`, f.set_size, { num: 1 }) : "") + inp("sell_note", "Dặn team bán hàng", f.sell_note, { h: "VD: mỗi khách tối thiểu 2 set" }))}
       <div class="msg muted">Cách bán này hiện ở <b>Cảnh báo → Hàng sắp về</b> cho marketing và vận hành, không kèm giá.</div>
@@ -200,6 +200,31 @@
       ${sec("5. Web tự tính")}<div id="mhSum">${sums(parsed())}</div>
       <div id="mhMsg" class="msg neg" role="alert">${esc(msg)}</div>
       <div class="formrow"><button type="submit" class="btn" ${saving ? "disabled" : ""}>${saving ? "Đang lưu…" : cur ? "Lưu thay đổi" : "Lưu đơn đã đặt"}</button>${cur ? "" : `<button type="submit" class="btn ghost" value="cho" ${saving ? "disabled" : ""}>Lưu, chờ đặt</button>`}<button type="button" class="btn ghost" data-back>Thoát</button></div>`}</form>${cur ? vLog() : ""}`;
+  }
+  // Danh sách tìm: mã đã khai báo và mọi sản phẩm đang có trên POS.
+  function findHtml() {
+    const q = f.code.trim(); if (!q) return "";
+    if (!found) return '<div class="muted" role="status" style="margin-top:10px"><span class="spin"></span>Đang tìm sản phẩm…</div>';
+    if (found.err) return `<div class="msg neg">${esc(found.err)}</div>`;
+    const add = `<button type="button" class="btn ghost sm" data-declare>+ Khai báo sản phẩm mới</button>`;
+    return found.length ? `<div class="aclist" style="position:static;margin-top:10px;box-shadow:none" role="group" aria-label="Sản phẩm tìm thấy">${found.map((x, i) => `<button type="button" class="acit" data-pickp="${i}" style="display:block;width:100%;border:0;background:none;text-align:left;font-family:inherit"><b>${esc(x.code)} · ${esc(x.name_vi || x.name_en)}</b><span>${esc(x.name_vi ? x.name_en : "chưa có tên tiếng Việt")}${x.dm ? "" : " · đang có trên POS"}</span></button>`).join("")}</div><div class="formrow"><span class="muted">Không thấy đúng sản phẩm?</span>${add}</div>`
+      : `<div class="msg warn"><b>Không thấy sản phẩm nào khớp “${esc(q)}”.</b> Kiểm tra lại cách viết. Nếu là hàng mới, chưa tạo trên POS thì khai báo để đặt hàng.</div><div class="formrow">${add}</div>`;
+  }
+  async function find(c) {
+    const { data, error } = await sb.rpc("po_search", { p_q: c }); if (!f || mode !== "edit" || f.code.trim() !== c) return;
+    if (error && /po_search|schema cache|could not find/i.test(error.message)) { const q = nrm(c); found = ITEMS.filter((i) => nrm(i.code + " " + i.name_vi + " " + i.name_en).includes(q)).slice(0, 8).map((i) => ({ ...i, dm: true })); if (!found.length) found = { err: "Chưa tìm được sản phẩm trên POS. Admin cần chạy file SQL 20261226030000_mua_hang_tim_san_pham.sql." }; }
+    else found = error ? { err: errMsg(error) } : data || [];
+    const e = $("#mhFind"); if (e) e.innerHTML = findHtml();
+  }
+  // Chọn sản phẩm: đã có trên POS mà chưa có trong danh mục mua hàng thì web tự thêm, không phải khai báo.
+  async function pickP(x) {
+    if (!x || saving) return;
+    if (!item(x.code)) {
+      saving = true; const v = { code: x.code.trim(), name_en: (x.name_en || x.code).trim(), name_vi: (x.name_vi || x.name_en || x.code).trim() }, { error } = await sb.from("po_items").insert(v); saving = false;
+      if (error && !/po_items_(pkey|code_u)/.test(error.message)) return Shell.toast(errMsg(error), { err: true });
+      ITEMS.unshift({ wh: "", cat: "", finder: "", tester: "", pos_code: "", ...v, pos: "da_noi" });
+    }
+    if (!f) return; f.code = item(x.code).code; found = null; msg = ""; paint(); const q = $("#f_attr"); if (q) q.focus();
   }
   function vRecv() {
     const o = parsed(), i = item(f.code) || {}, d = o.qty_recv == null ? null : o.qty_recv - o.qty, k = f.claim_kind;
@@ -235,7 +260,7 @@
   const nearHtml = (near) => near.length ? `Có mã gần giống: ${near.map((i) => `<b>${esc(i.code)} · ${esc(i.name_vi)}</b> <button type="button" class="lnk" data-use="${esc(i.code)}">dùng mã này</button>`).join(" ")}` : "";
   function itemForm(n, near) {
     const e = itemEdit, x = (k, l, o) => inp("i_" + k, l, n[k] || "", o), dl = (id, k) => `<datalist id="${id}">${[...new Set(ITEMS.map((i) => i[k]).filter(Boolean))].map((v) => `<option value="${esc(v)}">`).join("")}</datalist>`;
-    return `<div class="editor"><div class="edtitle">${e && e !== "new" ? "Sửa mã " + esc(e) : "Khai báo mã mới"}</div>${form((e ? inp("i_code", "Mã sản phẩm *", n.code || "", { max: 60, ro: e !== "new" }) : "") + x("name_vi", "Tên tiếng Việt *", { max: 200 }) + x("name_en", "Tên tiếng Anh *", { max: 200, h: "đặt giống tên sẽ tạo trên POS" }) + x("wh", "Kho", { list: "dlW" }) + x("cat", "Phân loại", { list: "dlC" }) + x("finder", "Nhân viên tìm", { list: "dlF" }) + x("tester", "Nhân viên test", { list: "dlT" }) + (e && e !== "new" ? x("pos_code", "Mã trên POS (nếu khác)", { h: "để trống nếu POS dùng đúng mã này" }) : ""))}${dl("dlW", "wh")}${dl("dlC", "cat")}${dl("dlF", "finder")}${dl("dlT", "tester")}
+    return `<div class="editor"><div class="edtitle">${e && e !== "new" ? "Sửa mã " + esc(e) : "Khai báo mã mới"}</div>${form(inp("i_code", "Mã sản phẩm *", n.code || "", { max: 60, ro: e && e !== "new", h: e && e !== "new" ? "" : "dùng đúng mã sẽ tạo trên POS" }) + x("name_vi", "Tên tiếng Việt *", { max: 200 }) + x("name_en", "Tên tiếng Anh *", { max: 200, h: "đặt giống tên sẽ tạo trên POS" }) + x("wh", "Kho", { list: "dlW" }) + x("cat", "Phân loại", { list: "dlC" }) + x("finder", "Nhân viên tìm", { list: "dlF" }) + x("tester", "Nhân viên test", { list: "dlT" }) + (e && e !== "new" ? x("pos_code", "Mã trên POS (nếu khác)", { h: "để trống nếu POS dùng đúng mã này" }) : ""))}${dl("dlW", "wh")}${dl("dlC", "cat")}${dl("dlF", "finder")}${dl("dlT", "tester")}
       <div class="msg muted" id="mhNear">${nearHtml(near || [])}</div>${mode === "list" || !item(f && f.code) ? `<div class="msg neg" role="alert" id="itMsg">${esc(msg)}</div>` : ""}
       <div class="formrow"><button type="button" class="btn sm" data-saveitem ${saving ? "disabled" : ""}>${saving ? "Đang lưu…" : e ? "Lưu mã" : "Lưu mã và tiếp tục đặt hàng"}</button><button type="button" class="btn ghost sm" ${e ? "data-itemx" : "data-back"}>Thoát</button></div></div>`;
   }
@@ -251,9 +276,9 @@
 
   // ---------- thao tác ----------
   const blank = () => ({ code: "", attr: "", order_date: today, eta: addD(today, 31), buyer: "", shipper: "", reason: "", channel: "", link: "", note: "", status: "da_dat", qty: "", unit: "pcs", sell_unit: "pcs", set_size: "", sell_note: "", price_cny: "", ship_cny: "0", pack_cny: "0", other_cny: "0", rate: S({ r: RATE || (ORD[0] || {}).rate }, "r"), freight_est: "0", claim_kind: "", claim_done: false });
-  const back = () => { mode = "list"; cur = f = newItem = itemEdit = LOG = null; msg = ""; saving = false; paint(); };
+  const back = () => { mode = "list"; cur = f = newItem = itemEdit = LOG = found = null; declare = false; msg = ""; saving = false; paint(); };
   let base = "";
-  function open(m, o, copy) { flt.n = 50; mode = m; msg = ""; LOG = null; cur = copy ? null : o || null; f = o ? toForm(o) : blank(); newItem = {}; itemEdit = null;
+  function open(m, o, copy) { flt.n = 50; mode = m; msg = ""; LOG = null; cur = copy ? null : o || null; f = o ? toForm(o) : blank(); newItem = {}; itemEdit = null; found = null; declare = false;
     if (copy) { const b = blank(); f = { ...b, ...Object.fromEntries(["code", "attr", "buyer", "shipper", "channel", "link", "unit", "sell_unit", "set_size", "sell_note", "price_cny"].map((k) => [k, f[k] == null ? "" : f[k]])), reason: "Nhập lại" }; }
     if (m === "recv" && o.status !== "da_ve") { f.status = "da_ve"; f.recv_date = today; }
     base = JSON.stringify(f); paint(); window.scrollTo(0, 0); }
@@ -298,7 +323,7 @@
   function paintMsg() { const e = $("#mhMsg") || $("#itMsg"); if (e) { e.textContent = msg; e.scrollIntoView({ block: "center" }); } }
   async function setStatus(o, st, text) { try { const was = o.status, n = await patch(o, { status: st }); paint(); Shell.toast(text, { undo: () => setStatus(n, was, "Đã hoàn tác.") }); } catch (e) { Shell.toast(errMsg(e), { err: true }); } }
   async function saveItem() {
-    if (saving) return; const n = newItem, code = (itemEdit ? n.code || "" : f.code).trim(), was = itemEdit;
+    if (saving) return; const n = newItem, code = (n.code || "").trim(), was = itemEdit;
     msg = !code ? "Chưa nhập mã sản phẩm." : !(n.name_vi || "").trim() ? "Chưa nhập tên tiếng Việt." : !(n.name_en || "").trim() ? "Chưa nhập tên tiếng Anh." : ""; if (msg) return paintMsg();
     const v = {}; ["name_vi", "name_en", "wh", "cat", "finder", "tester", "pos_code"].forEach((k) => { v[k] = (n[k] || "").trim(); });
     saving = true; paint();
@@ -306,7 +331,7 @@
     saving = false; if (error) { msg = errMsg(error); paint(); return paintMsg(); }
     const r = await sb.rpc("po_items_list"); if (!r.error) ITEMS = r.data || [];
     if (!item(code)) ITEMS.unshift({ code, ...v, pos: "chua_co" });
-    msg = ""; newItem = {}; itemEdit = null; if (f) f.code = code; paint(); Shell.toast(`Đã lưu mã ${code}.`);
+    msg = ""; newItem = {}; itemEdit = null; declare = false; found = null; if (f) f.code = code; paint(); Shell.toast(`Đã lưu mã ${code}.`);
   }
     function exportXls() {
     if (!window.XLSX) return Shell.toast("Chưa tải xong phần xuất Excel, đợi vài giây rồi bấm lại.", { err: true });
@@ -328,7 +353,9 @@
     if ("newitem" in d) { itemEdit = "new"; newItem = {}; msg = ""; return paint(); } if ("itemx" in d) { itemEdit = null; msg = ""; return paint(); }
     if (d.edititem) { itemEdit = d.edititem; newItem = { ...item(d.edititem) }; msg = ""; paint(); return window.scrollTo(0, 0); }
     if (d.link) { const i = item(d.link), { error } = await sb.from("po_items").update({ pos_code: i.pos_ma }).eq("code", i.code); if (error) return Shell.toast(errMsg(error), { err: true }); Shell.toast(`Đã nối ${i.code} với mã ${i.pos_ma} trên POS.`); return load(); }
-    if (d.use) { if (mode === "edit") { f.code = d.use; newItem = {}; msg = ""; return paint(); } itemEdit = null; flt.q = d.use; return paint(); }
+    if (d.use) { if (mode === "edit") { f.code = d.use; newItem = {}; declare = false; msg = ""; return paint(); } itemEdit = null; flt.q = d.use; return paint(); }
+    if (d.pickp) return pickP(found[+d.pickp]); if ("undeclare" in d) { declare = false; msg = ""; paint(); return find(f.code.trim()); }
+    if ("declare" in d) { const q = f.code.trim(); declare = true; msg = ""; newItem = /\s/.test(q) ? (/[^\x00-\x7f]/.test(q) ? { name_vi: q } : { name_en: q }) : { code: q }; paint(); const e = $("#f_i_code"); if (e) e.focus(); return; }
     if ("saveitem" in d) return saveItem();
     if (t.tagName === "SUMMARY" && t.parentElement.id === "mhLog") { e.preventDefault(); if (LOG) { LOG = null; return paint(); } LOG = "load"; paint(); const { data, error } = await sb.from("po_log").select("*").eq("tbl", "po_orders").eq("ref", String(cur.id)).order("at", { ascending: false }).limit(100); LOG = error ? errMsg(error) : data; return paint(); }
   });
@@ -336,9 +363,9 @@
   document.addEventListener("input", (e) => {
     const t = e.target, k = t.dataset.f; if (t.id === "mhQ") { flt.q = t.value; flt.n = 50; return paint(); }
     if (!k || k[0] === "_") return;
-    if (k.startsWith("i_")) { newItem[k.slice(2)] = t.value; if (mode === "edit" || itemEdit === "new") $("#mhNear").innerHTML = nearHtml(nears(itemEdit ? newItem.code || "" : f.code, newItem)); return; }
+    if (k.startsWith("i_")) { newItem[k.slice(2)] = t.value; if (mode === "edit" || itemEdit === "new") $("#mhNear").innerHTML = nearHtml(nears(newItem.code || "", newItem)); return; }
     f[k] = t.value; const s = $("#mhSum"); if (msg) { msg = ""; const m = $("#mhMsg"); if (m) m.textContent = ""; }
-    if (k === "code") { clearTimeout(findT); const c = t.value.trim(); if (item(c)) return paint(); findT = setTimeout(async () => { if (!f || f.code.trim() !== c) return; paint(); if (!c) return; const { data } = await sb.rpc("po_pos_find", { p_code: c }); if (data && data.name && f && f.code.trim() === c && !item(c) && !newItem.name_en) { newItem.name_en = data.name; paint(); } }, 500); return; }
+    if (k === "code") { clearTimeout(findT); const c = t.value.trim(); found = null; declare = false; paint(); if (c && !item(c)) findT = setTimeout(() => find(c), 300); return; }
     if (s) s.innerHTML = sums(parsed());
   });
   document.addEventListener("change", (e) => {
@@ -350,7 +377,7 @@
     // Vẽ lại sau khi trình duyệt chuyển ô xong, để không mất con trỏ hay cú bấm nút.
     if (["unit", "sell_unit", "claim_kind", "claim_done", "order_date"].includes(k)) paint(); else if (k === "qty_recv") setTimeout(paint, 180);
   });
-  document.addEventListener("submit", (e) => { if (e.target.id !== "mhForm") return; e.preventDefault(); if (mode === "edit" && !item(f.code)) { if (!f.code.trim()) return; return saveItem(); } save(e.submitter && e.submitter.value === "cho"); });
+  document.addEventListener("submit", (e) => { if (e.target.id !== "mhForm") return; e.preventDefault(); if (mode === "edit" && !item(f.code)) { if (declare) return saveItem(); if (Array.isArray(found)) { const x = found.find((y) => y.exact) || (found.length === 1 && found[0]); if (x) pickP(x); } return; } save(e.submitter && e.submitter.value === "cho"); });
 
   paint();
   await load();
