@@ -101,7 +101,7 @@
 
   // ---------- dữ liệu ----------
   let ORD = [], ITEMS = [], RATE = null, err = "", loading = true;
-  let tab = "don", mode = "list", cur = null, f = null, msg = "", saving = false, newItem = null, itemEdit = null, LOG = null, found = null, declare = false;
+  let tab = "don", mode = "list", cur = null, f = null, msg = "", saving = false, newItem = null, itemEdit = null, LOG = null, found = null, declare = false, imp = null;
   const flt = { q: "", st: "", buyer: "", mon: "", pos: "", kn: "mo", n: 50 };
   const item = (c) => ITEMS.find((i) => i.code.toUpperCase() === String(c || "").trim().toUpperCase());
   async function all(t) { const out = []; for (let a = 0; ; a += 1000) { const { data, error } = await sb.from(t).select("*").order("order_date", { ascending: false }).order("id", { ascending: false }).range(a, a + 999); if (error) throw error; out.push(...data); if (data.length < 1000) return out; } }
@@ -132,7 +132,7 @@
     $("#tabs").style.display = mode === "list" ? "" : "none";
     if (loading) return;
     $("#view").innerHTML = err ? `<div class="card">${Shell.empty("alert", "Chưa mở được phần Mua hàng", esc(err), '<button type="button" class="btn ghost sm" data-reload>Tải lại</button>')}</div>`
-      : mode === "edit" ? vEdit() : mode === "recv" ? vRecv() : tab === "kn" ? vClaims() : tab === "dm" ? vItems() : vList();
+      : mode === "edit" ? vEdit() : mode === "recv" ? vRecv() : mode === "imp" ? vImp() : tab === "kn" ? vClaims() : tab === "dm" ? vItems() : vList();
     if (id) { const e = document.getElementById(id); if (e && e !== document.activeElement) { e.focus(); try { if (pos != null) e.setSelectionRange(pos, pos); } catch (x) {} } }
   }
 
@@ -155,17 +155,17 @@
     const next = (o) => o.status === "cho_dat" ? `<button type="button" class="btn ghost sm" data-ordered="${o.id}">Đánh dấu đã đặt</button>` : o.status === "da_dat" ? `<button type="button" class="btn ghost sm" data-recv="${o.id}">Nhận hàng</button>` : o.status === "da_ve" ? `<button type="button" class="btn ghost sm" data-recv="${o.id}">${claimOpen(o) ? "Xử lý khiếu nại" : "Xem"}</button>` : `<button type="button" class="btn ghost sm" data-reopen="${o.id}">Mở lại</button>`;
     const row = (o) => { const i = item(o.code) || {}, d = o.status === "da_ve" ? o.qty_recv - o.qty : 0, l = late(o);
       return `<tr><td class="l" style="white-space:normal;min-width:190px"><b class="mono">${esc(o.code)}</b> · ${esc(i.name_vi)}<div class="sub2">${o.status === "cho_dat" ? "Tạo" : "Đặt"} ${dmy(o.order_date)}${o.eta && o.status === "da_dat" ? " · dự kiến về " + dmy(o.eta) : ""}</div></td>
-        <td class="l">${esc(o.buyer || "–")} · ${esc(o.shipper || "–")}</td><td>${o.status === "da_ve" && d ? `${D(o.qty_recv)} / ${D(o.qty)}` : D(o.qty)} ${UN[o.unit]}<div class="sub2">${esc(sellTxt(o))}</div></td>
+        <td class="l">${esc(o.buyer || "–")} · ${esc(o.shipper || "–")}</td><td>${o.status === "da_ve" && d ? `${D(o.qty_recv)} / ${D(o.qty)}` : D(o.qty)} ${UN[o.unit]}<div class="sub2">${o.sell_checked === false ? "chưa chọn cách bán" : esc(sellTxt(o))}</div></td>
         <td>${M(o.total_vnd)}<div class="sub2">${M(o.unit_cost)} / ${UN[o.unit]}</div>${o.sell_unit !== o.unit ? `<div class="sub2">${M(o.sell_cost)} / ${UN[o.sell_unit]}</div>` : ""}</td>
         <td class="l">${l ? pill([`Quá hạn ${l} ngày`, "p-bad"]) : pill(ST[o.status])}${d ? " " + pill(d < 0 ? [`Về thiếu ${D(-d)}`, "p-warn"] : [`Về thừa ${D(d)}`, "p-info"]) : ""}${i.pos === "chua_co" && o.status !== "huy" ? `<div style="margin-top:4px">${pill(["Mã chưa có trên POS", "p-warn"])}</div>` : ""}</td>
         <td class="l"><div style="display:flex;gap:6px;align-items:center">${next(o)}${o.status !== "huy" ? `<details class="more"><summary aria-label="Thao tác khác với đơn ${esc(o.code)}">⋯</summary><div class="menu"><button type="button" data-edit="${o.id}">Sửa đơn</button><button type="button" data-copy="${o.id}">Đặt lại mã này</button>${o.status !== "da_ve" ? `<button type="button" class="danger" data-cancel="${o.id}">Huỷ đơn</button>` : ""}</div></details>` : ""}</div></td></tr>`; };
-    return top + `<div class="card"><div class="cardhead"><div><h2>Đơn đặt hàng</h2></div><div class="page-actions">${L.length ? '<button type="button" class="btn ghost sm" data-xls>Xuất Excel</button>' : ""}<button type="button" class="btn sm" data-new>+ Tạo đơn đặt hàng</button></div></div>
+    return top + `<div class="card"><div class="cardhead"><div><h2>Đơn đặt hàng</h2></div><div class="page-actions">${L.length ? '<button type="button" class="btn ghost sm" data-xls>Xuất Excel</button>' : ""}<button type="button" class="btn ghost sm" data-imp>Nhập từ Excel</button><button type="button" class="btn sm" data-new>+ Tạo đơn đặt hàng</button></div></div>
       <div class="msg muted">Đang chạy song song với Google Sheet: giá ở đây <b>chưa</b> chuyển sang Giá vốn và <b>không</b> cộng tồn kho.</div>
       <div class="tools"><input type="search" id="mhQ" placeholder="Tìm mã, tên sản phẩm" aria-label="Tìm mã, tên sản phẩm" value="${esc(flt.q)}">
         <div class="seg" role="group" aria-label="Trạng thái">${[["", "Tất cả"], ["cho_dat", "Chờ đặt"], ["da_dat", "Đã đặt"], ["han", "Quá hạn"], ["da_ve", "Đã về"], ["huy", "Đã huỷ"]].map(([k, l]) => `<button type="button" data-st="${k}" class="${flt.st === k ? "on" : ""}" aria-pressed="${flt.st === k}">${l}</button>`).join("")}</div>
         <select data-flt="buyer" id="mhB" aria-label="Bên mua hộ, vận chuyển"><option value="">Mọi bên mua hộ</option>${parties.map((x) => `<option${flt.buyer === x ? " selected" : ""}>${esc(x)}</option>`).join("")}</select>
         <select data-flt="mon" id="mhM" aria-label="Tháng đặt"><option value="">Mọi tháng</option>${mons.map((x) => `<option value="${x}"${flt.mon === x ? " selected" : ""}>Tháng ${x.slice(5)}/${x.slice(0, 4)}</option>`).join("")}</select></div>
-      ${!ORD.length ? Shell.empty("box", "Chưa có đơn đặt hàng", "Bấm tạo đơn để nhập đơn đầu tiên. Mã mới chưa có trên POS vẫn đặt được.", '<button type="button" class="btn sm" data-new>+ Tạo đơn đặt hàng</button>')
+      ${!ORD.length ? Shell.empty("box", "Chưa có đơn đặt hàng", "Bấm tạo đơn để nhập đơn đầu tiên. Mã mới chưa có trên POS vẫn đặt được.", '<button type="button" class="btn sm" data-new>+ Tạo đơn đặt hàng</button><button type="button" class="btn ghost sm" data-imp>Nhập từ Excel</button>')
         : !L.length ? Shell.empty("filter", "Không có đơn khớp bộ lọc", "Thử bỏ bớt bộ lọc hoặc tìm từ khác.", '<button type="button" class="btn ghost sm" data-clear>Bỏ bộ lọc</button>')
         : `<div class="tw"><table><thead><tr><th class="l">Sản phẩm</th><th class="l">Mua hộ · vận chuyển</th><th>Số lượng ${tip(DEF.ban)}</th><th>Tổng tiền (đ) ${tip(DEF.cost)}</th><th class="l">Trạng thái</th><th class="l">Việc tiếp theo</th></tr></thead><tbody>${L.slice(0, flt.n).map(row).join("")}</tbody></table></div>
         <div class="formrow"><span class="muted">Hiện ${M(Math.min(flt.n, L.length))} / ${M(L.length)} đơn</span>${L.length > flt.n ? '<button type="button" class="btn ghost sm" data-moreRows>Xem thêm</button>' : ""}</div>`}</div>`;
@@ -274,16 +274,150 @@
         : Shell.empty("box", ITEMS.length ? "Không có mã khớp bộ lọc" : "Chưa có mã hàng", ITEMS.length ? "Thử bỏ bớt bộ lọc hoặc tìm từ khác." : "Mã được thêm ở đây hoặc khai báo ngay khi tạo đơn đặt hàng.", "")}</div>`;
   }
 
+  // ---------- nhập từ Excel ----------
+  const hn = (v) => nrm(v).replace(/[^a-z0-9]+/g, " ").trim();
+  // Tên cột trong file (đã bỏ dấu, viết thường). Nhận cả file "Xuất Excel" của trang này.
+  const COL = {
+    date: ["ngay dat hang", "ngay dat"], finder: ["nhan vien tim"], tester: ["nhan vien test"], win: ["trang thai win nhap", "ly do nhap"], code: ["ma san pham", "ma sp"], vi: ["ten san pham tieng viet", "ten tieng viet"], en: ["ten san pham tieng anh", "ten tieng anh"],
+    qty: ["so luong dat"], attr: ["mau size thuoc tinh", "thuoc tinh"], unit: ["dvt", "don vi tinh"], price: ["gia nhap te"], ship: ["gia vch noi dia trung te", "ship noi dia trung te"], pack: ["phi thay thung gia co te"], other: ["phi khac te"],
+    goods: ["tien hang den kho trung quoc", "tien hang den kho tq"], freight: ["tien vch philippin", "tien vch philippines"], buyer: ["ncc", "ben mua ho"], shipper: ["dvvc", "ben van chuyen"], channel: ["kenh ban"], recv: ["ngay ve hang", "ngay ve"], got: ["so luong nhap kho", "so luong thuc nhan"],
+    total: ["tong thanh toan"], link: ["link"], st: ["trang thai"], claim: ["khieu nai"], note: ["ghi chu"], ref: ["file cuoc"], refDate: ["tg xac nhan tien cuoc"], rate: ["ty gia te"], sell: ["ban theo"], size: ["so pcs set"], eta: ["du kien ve"],
+  };
+  const xnum = (v) => { if (typeof v === "number") return v; const x = String(v == null ? "" : v).trim(); if (!x) return null; const p = x.split("+").map((y) => num(y)); return p.some((y) => y == null || isNaN(y)) ? NaN : p.reduce((a, b) => a + b, 0); };
+  function xday(v) {
+    if (v instanceof Date) return isoD(v);
+    if (typeof v === "number") { if (v < 40000 || v > 60000) return null; const d = XLSX.SSF.parse_date_code(v); return `${d.y}-${pad(d.m)}-${pad(d.d)}`; }
+    const m = String(v || "").replace(/\s/g, "").match(/^(\d{1,2})[/.-](\d{1,2})[/.-](\d{4})$/); if (!m || +m[2] > 12 || +m[1] > 31) return null;
+    const s = `${m[3]}-${pad(m[2])}-${pad(m[1])}`; return isoD(new Date(+m[3], +m[2] - 1, +m[1])) === s ? s : null;
+  }
+  const txt = (v) => String(v == null ? "" : v).trim();
+  function impParse(wb) {
+    const read = (n) => XLSX.utils.sheet_to_json(wb.Sheets[n], { header: 1, raw: true, defval: "", blankrows: true });
+    let ws = null, rows, head, col;
+    for (const n of wb.SheetNames) {
+      const R = read(n), h = R.slice(0, 10).findIndex((x) => { const H = x.map(hn); return COL.date.some((k) => H.includes(k)) && COL.code.some((k) => H.includes(k)) && COL.qty.some((k) => H.includes(k)); });
+      if (h >= 0) { ws = wb.Sheets[n]; rows = R; head = h; break; }
+    }
+    if (!ws) throw new Error("Không thấy bảng đặt hàng trong file. Cần một trang tính có các cột Ngày đặt hàng, Mã sản phẩm, Số lượng đặt.");
+    const H = rows[head].map(hn); col = {}; Object.entries(COL).forEach(([k, a]) => { for (const x of a) { const i = H.indexOf(x); if (i >= 0) { col[k] = i; break; } } });
+    if (col.en == null && col.vi != null && !Object.values(col).includes(col.vi + 1)) col.en = col.vi + 1;   // tiêu đề cột tên tiếng Anh bị ghi đè
+    const miss = [["price", "Giá nhập (tệ)"], ["st", "Trạng thái"], ["unit", "ĐVT"]].filter(([k]) => col[k] == null).map((x) => x[1]); if (miss.length) throw new Error("File thiếu cột: " + miss.join(", ") + ".");
+    // Ô gộp: dòng dưới lấy giá trị của dòng đầu. Cột tiền hàng gộp thì chia theo tiền tệ của từng dòng.
+    const share = {};
+    (ws["!merges"] || []).forEach((m) => { if (m.s.c !== m.e.c || m.s.r <= head) return; const c = m.s.c;
+      if (c === col.goods) { for (let i = m.s.r; i <= m.e.r; i++) share[i] = [m.s.r, m.e.r]; return; }
+      if ([col.date, col.code, col.buyer, col.shipper, col.st, col.win].includes(c)) for (let i = m.s.r + 1; i <= m.e.r; i++) if (rows[i]) rows[i][c] = rows[m.s.r][c]; });
+    // Danh mục mã và bảng khiếu nại trong cùng file (nếu có).
+    const info = {}, KN = {};
+    wb.SheetNames.forEach((n) => { if (wb.Sheets[n] === ws) return; const R = read(n), h = R.slice(0, 5).findIndex((x) => x.map(hn).includes("ma san pham") || x.map(hn).includes("ma sp")); if (h < 0) return;
+      const X = R[h].map(hn), at = (...k) => X.findIndex((y) => k.includes(y)), cc = at("ma san pham", "ma sp");
+      if (at("phan loai") >= 0) R.slice(h + 1).forEach((x) => { const k = txt(x[cc]).toUpperCase(); if (k && !info[k]) info[k] = { vi: txt(x[at("ten san pham tieng viet")]), en: txt(x[at("ten san pham tieng anh")]), wh: txt(x[at("kho")]), cat: txt(x[at("phan loai")]), finder: txt(x[at("nhan vien tim")]), tester: txt(x[at("nhan vien test")]) }; });
+      else if (/khieu nai/.test(hn(n))) R.slice(h + 1).forEach((x) => { const k = txt(x[cc]).toUpperCase(), day = x.slice(0, cc).map(xday).find(Boolean); if (k && day) (KN[k] = KN[k] || []).push({ day, money: xnum(x[cc + 3]), end: xday(x[cc + 5]), done: /done/i.test(txt(x[cc + 4])), note: x.slice(cc + 7).map(txt).filter(Boolean).join(" · ") }); });
+    });
+    const out = [], bad = [], warn = [], seen = {}; let skip = 0, fileTotal = 0;
+    const cny = (x) => (xnum(x[col.qty]) || 0) * (xnum(x[col.price]) || 0) + (xnum(x[col.ship]) || 0);
+    rows.forEach((x, i) => {
+      if (i <= head) return; const g = (k) => col[k] == null ? "" : x[col[k]], code = txt(g("code")), n = i + 1, qty = xnum(g("qty"));
+      if (!code && !qty) return; const W = [], win = txt(g("win")), sst = hn(g("st")), huy = /^huy/.test(hn(win)) || /huy/.test(sst);
+      if (!qty && huy) { skip++; return; }
+      const no = (m) => bad.push([n, code || txt(g("en")), m]);
+      if (!code) return no("Thiếu mã sản phẩm."); if (code.length > 60) return no("Mã dài quá 60 ký tự.");
+      const date = xday(g("date")); if (!date) return no(txt(g("date")) ? `Ngày đặt "${txt(g("date"))}" không đọc được.` : "Chưa có ngày đặt hàng."); if (!(qty > 0)) return no("Thiếu số lượng đặt.");
+      let status = /\bve\b/.test(sst) ? "da_ve" : huy ? "huy" : /cho/.test(sst) || /cho nhap/.test(hn(win)) ? "cho_dat" : sst ? "da_dat" : xday(g("recv")) && xnum(g("got")) > 0 ? "da_ve" : "cho_dat";
+      if (!sst && status !== "huy") W.push(`file để trống trạng thái, web coi là ${ST[status][0]}`);
+      let price = xnum(g("price")), ship = xnum(g("ship")), goods = xnum(g("goods")), fr = xnum(g("freight")), rate = xnum(g("rate")); const fileRate = rate > 0 ? rate : null;
+      if (isNaN(ship)) return no(`Ship nội địa "${txt(g("ship"))}" không phải số.`); if (isNaN(goods) || isNaN(fr)) return no("Tiền hàng hoặc tiền vận chuyển không phải số.");
+      ship = ship || 0; const extra = (xnum(g("pack")) || 0) + (xnum(g("other")) || 0);
+      if (share[i]) { const [a, b] = share[i]; let s = 0; for (let j = a; j <= b; j++) s += cny(rows[j]); goods = xnum(rows[a][col.goods]) * (s ? cny(x) / s : 0); W.push("tiền hàng gộp chung nhiều dòng, web chia theo giá tệ"); }
+      const ref = fileRate || (out.length ? out[out.length - 1].rate : 3900);
+      if (price == null || isNaN(price) || price > 5000) { if (!(goods > 0)) return no("Giá nhập (tệ) trống hoặc không phải số."); price = Math.max(0, +((goods / ref - ship) / qty).toFixed(4)); W.push(`giá tệ trong file không dùng được, web tính ngược từ tiền hàng ra ${D(price)} tệ`); }
+      const c = qty * price + ship + extra;
+      if (goods > 0 && c > 0) { rate = goods / c; for (let k = 0; k <= 8; k++) { const y = +rate.toFixed(k); if (Math.abs(c * y - goods) < 0.5) { rate = y; break; } } if (rate < 3300 || rate > 4400) W.push(`tỷ giá tính ra ${D(rate)}, khác thường: kiểm tra giá tệ`); }
+      else if (fileRate) { rate = fileRate; if (c > 0 && status !== "huy") W.push("file chưa có tiền hàng, web tính theo tỷ giá"); } else if (status === "huy") rate = ref; else return no("Thiếu cả tiền hàng và tỷ giá.");
+      const u = hn(g("unit")), unit = /set|bo/.test(u) ? "set" : /pair|doi/.test(u) ? "pair" : "pcs", attr = txt(g("attr"));
+      const o = { i: n, code, name_vi: txt(g("vi")), name_en: txt(g("en")), attr, order_date: date, eta: xday(g("eta")) || addD(date, 31), buyer: txt(g("buyer")), shipper: txt(g("shipper")), reason: win ? win[0].toUpperCase() + win.slice(1).toLowerCase() : "", channel: txt(g("channel")), link: txt(g("link")), note: txt(g("note")), status, qty, unit, price_cny: price, ship_cny: ship, pack_cny: xnum(g("pack")) || 0, other_cny: xnum(g("other")) || 0, rate, freight_est: fr || 0, freight_ref: txt(g("ref")), freight_date: xday(g("refDate")), claim_kind: "", claim_done: false, claim_qty: 0, refund_cny: 0, claim_note: "", recv_date: null, qty_recv: null, freight_real: null };
+      const K = code.toUpperCase(), f0 = info[K] || {}; o.name_vi = f0.vi || o.name_vi; o.name_en = f0.en || o.name_en; o.wh = f0.wh || ""; o.cat = f0.cat || ""; o.finder = f0.finder || txt(g("finder")); o.tester = f0.tester || txt(g("tester"));
+      if (!o.name_en && !o.name_vi) W.push("file không có tên: lấy tên trên POS, không có thì tạm dùng mã");
+      const sl = hn(g("sell")); if (sl) { o.sell_unit = /set|bo/.test(sl) ? "set" : /pair|doi/.test(sl) ? "pair" : "pcs"; const z = xnum(g("size")); if (z > 0) o.set_size = z; }
+      if (status === "da_ve") {
+        o.recv_date = xday(g("recv")); o.qty_recv = xnum(g("got")) > 0 ? xnum(g("got")) : null; if (fr != null) o.freight_real = fr;
+        const t = []; if (!o.recv_date) { o.recv_date = addD(date, 31) > today ? today : addD(date, 31); t.push("ngày về"); } if (!o.qty_recv) { o.qty_recv = qty; t.push("số thực nhận"); }
+        if (t.length) { const s = `thiếu ${t.join(" và ")}, web tạm lấy ${[t.includes("ngày về") && "ngày đặt + 31 ngày", t.includes("số thực nhận") && "số lượng đặt"].filter(Boolean).join(", ")}`; W.push(s); o.note = (o.note ? o.note + " · " : "") + "File gốc " + s; }
+        if (o.recv_date < date) return no(`Ngày về ${dmy(o.recv_date)} trước ngày đặt ${dmy(date)}.`);
+        o._cl = hn(g("claim"));
+      }
+      const kk = K + "|" + date; seen[kk] = (seen[kk] || 0) + 1; o.src_key = kk + "|" + seen[kk]; o._t = Math.round((goods || c * rate) + (fr || 0)); fileTotal += o._t;
+      o._w = W; out.push(o);
+    });
+    // Bảng khiếu nại: mỗi dòng gắn với lô cùng mã có ngày về gần nhất (trong 31 ngày).
+    const byCode = {}; out.forEach((o) => { if (o.status === "da_ve") (byCode[o.code.toUpperCase()] = byCode[o.code.toUpperCase()] || []).push(o); });
+    Object.entries(KN).forEach(([k, L]) => L.forEach((y) => { const near = (byCode[k] || []).map((o) => [Math.abs(days(y.day, o.recv_date)), o]).filter((q) => q[0] <= 31).sort((p, q) => p[0] - q[0])[0]; if (near) (near[1]._kn = near[1]._kn || []).push(y); }));
+    out.forEach((o) => {
+      const cl = o._cl || "", kn = o._kn || [], money = kn.reduce((a, y) => a + (y.money > 0 ? y.money : 0), 0), W = o._w;
+      o.claim_kind = /hoan/.test(cl) ? "hoan_tien" : /bu/.test(cl) ? "phat_bu" : /kien/.test(cl) ? "con_kien" : cl ? "dang_xu_ly" : money ? "hoan_tien" : "";
+      if (o.claim_kind) {
+        if (o.claim_kind === "hoan_tien") o.refund_cny = Math.min(+money.toFixed(2), o.qty * o.price_cny + o.ship_cny + o.pack_cny + o.other_cny); o.claim_note = kn.map((y) => y.note).filter(Boolean).join(" | ").slice(0, 300);
+        o.claim_done = o.claim_kind === "hoan_tien" ? money > 0 && kn.every((y) => y.done || y.end) : o.claim_kind !== "dang_xu_ly" && o.qty_recv >= o.qty;
+        if (!o.claim_done) W.push(o.claim_kind === "hoan_tien" ? "có khiếu nại hoàn tiền nhưng không thấy số tiền, để ở Đang chờ" : "khiếu nại chưa rõ kết quả, để ở Đang chờ");
+      }
+      if (W.length) warn.push([o.i, o.code, W.join("; ")]); delete o._w; delete o._kn; delete o._cl;
+    });
+    if (!out.length && !bad.length) throw new Error("File không có dòng đặt hàng nào.");
+    return { rows: out, bad, warn, skip, fileTotal };
+  }
+  async function impRead(file) {
+    imp = { name: file.name, busy: "Đang đọc file…" }; paint();
+    await new Promise((r) => setTimeout(r, 30));
+    try {
+      if (!window.XLSX) throw new Error("Chưa tải xong phần đọc Excel, đợi vài giây rồi chọn lại file.");
+      if (!/\.xls[xm]?$/i.test(file.name)) throw new Error("Chỉ nhận file Excel (.xlsx). Trên Google Sheet: Tệp → Tải xuống → Microsoft Excel.");
+      let wb; try { wb = XLSX.read(await file.arrayBuffer(), { type: "array" }); } catch (e) { throw new Error("Không mở được file này. Tải lại file từ Google Sheet rồi thử lại."); }
+      imp = { ...imp, ...impParse(wb) }; await impRun(true);
+    } catch (e) { imp = { err: errMsg(e) }; paint(); }
+  }
+  async function impRun(dry) {
+    const I = imp; if (!I || !I.rows || (I.busy && !dry)) return; const res = []; I.err = "";
+    for (let a = 0; a < I.rows.length; a += 100) {
+      I.busy = `${dry ? "Đang kiểm tra, chưa lưu gì" : "Đang lưu"}: ${M(a)} / ${M(I.rows.length)} đơn`; I.pc = a / I.rows.length; paint();
+      const { data, error } = await sb.rpc("po_import", { p_rows: I.rows.slice(a, a + 100).map(({ _t, ...o }) => o), p_dry: dry });
+      if (error) { I.busy = ""; I.err = (/po_import|schema cache|could not find/i.test(error.message) ? "Database chưa có phần nhập Excel. Admin cần chạy file SQL 20261226040000_mua_hang_nhap_excel.sql trước." : errMsg(error)) + (dry ? "" : ` Đã lưu ${M(a)} đơn đầu; bấm nhập lại để làm tiếp, không bị trùng.`); if (dry) I.rows = null; return paint(); }
+      res.push(...data);
+    }
+    I.busy = ""; I[dry ? "res" : "fin"] = res; if (!dry) { loading = false; await load(); } else paint();
+    if (!dry) window.scrollTo(0, 0);
+  }
+  const KQ = { moi: "Đơn mới", sua: "Cập nhật", nhu_cu: "Không đổi", giu: "Đã sửa trên web, giữ nguyên", trung: "Đã nhập tay trên web, bỏ qua", loi: "Lỗi, không nhập" };
+  function vImp() {
+    const I = imp || {}, R = I.fin || I.res, by = {}; (I.rows || []).forEach((o) => { by[o.i] = o; });
+    let body = `<div class="formrow" style="margin-top:0"><button type="button" class="btn" data-pickfile ${I.busy ? "disabled" : ""}>${I.rows ? "Chọn file khác" : "Chọn file Excel"}</button><input type="file" id="impFile" accept=".xlsx,.xls,.xlsm" hidden>${I.name ? `<span class="muted">${esc(I.name)}</span>` : ""}</div>`;
+    if (!I.rows && !I.busy) body += `<div class="msg muted">Dùng thẳng file đặt hàng đang có: mở Google Sheet, chọn <b>Tệp → Tải xuống → Microsoft Excel (.xlsx)</b>, rồi chọn file đó ở đây. Web cho xem trước, bấm xác nhận mới lưu.<br>Tải lại file mới hơn lúc nào cũng được: đơn cũ được cập nhật, không bị trùng. Đơn đã sửa tay trên web thì giữ bản trên web.</div>`;
+    if (I.err) body += `<div class="msg neg" role="alert">${esc(I.err)}</div>`;
+    if (I.busy) body += `<div class="msg muted" role="status"><span class="spin"></span>${esc(I.busy)}<div class="mix" style="margin:8px 0 0"><span style="width:${Math.round((I.pc || 0) * 100)}%;background:var(--accent)"></span></div></div>`;
+    if (R && !I.busy) {
+      const n = (k) => R.filter((x) => x.kq === k).length, bad = [...I.bad, ...R.filter((x) => x.kq === "loi").map((x) => [x.i, (by[x.i] || {}).code, x.msg])].sort((a, b) => a[0] - b[0]), go = n("moi") + n("sua");
+      const miss = (I.rows || []).filter((o) => o.sell_unit == null && ["da_dat", "cho_dat"].includes(o.status)).length;
+      const cells = [["moi", n("moi")], ["sua", n("sua")], ["nhu_cu", n("nhu_cu")], ["giu", n("giu")], ["trung", n("trung")], ["loi", bad.length]].filter(([k, v]) => v || k === "moi" || k === "loi");
+      const tbl = (t, L, c) => { const show = L.slice(0, I.n || 15); return L.length ? `${sec(`${t} · ${M(L.length)} dòng`)}<div class="tw"><table><thead><tr><th class="l">Dòng</th><th class="l">Mã</th><th class="l">${c}</th></tr></thead><tbody>${show.map((x) => `<tr><td class="l">${x[0]}</td><td class="l mono">${esc(x[1] || "–")}</td><td class="l" style="white-space:normal">${esc(x[2])}</td></tr>`).join("")}</tbody></table></div>${L.length > show.length ? `<div class="formrow"><button type="button" class="btn ghost sm" data-impmore>Xem đủ ${M(L.length)} dòng</button></div>` : ""}` : ""; };
+      body += `<div class="msg ${I.fin ? "pos" : "warn"}" role="status">${I.fin ? `<b>Đã nhập xong:</b> ${M(n("moi"))} đơn mới, ${M(n("sua"))} đơn cập nhật.` : `<b>Đây là bản xem trước, chưa lưu gì.</b> ${go ? `Bấm “Nhập ${M(go)} đơn” để lưu.` : "Không có đơn nào cần nhập."}`}</div>
+        <div class="tw"><table><tbody>${cells.map(([k, v]) => `<tr><td class="l" style="white-space:normal">${KQ[k]}</td><td><b>${M(v)}</b></td></tr>`).join("")}${I.skip ? `<tr><td class="l" style="white-space:normal">Dòng huỷ chưa có số lượng, bỏ qua</td><td><b>${M(I.skip)}</b></td></tr>` : ""}<tr><td class="l" style="white-space:normal">Tổng tiền hàng và cước theo file (đ)</td><td><b>${M(I.fileTotal)}</b></td></tr></tbody></table></div>
+        ${miss && !I.fin ? `<div class="msg muted"><b>${M(miss)} đơn chưa về</b> không có cột “Bán theo” trong file. Web chưa báo các đơn này cho marketing; bấm <b>⋯ → Sửa đơn</b> để chọn bán theo set hay pcs.</div>` : ""}
+        <div class="formrow">${I.fin ? '<button type="button" class="btn" data-back>Xem danh sách đơn</button>' : go ? `<button type="button" class="btn" data-impgo>Nhập ${M(go)} đơn</button>` : ""}${I.fin ? "" : '<button type="button" class="btn ghost" data-back>Thoát</button>'}</div>
+        ${tbl("Cần sửa trong file rồi tải lại", bad, "Lý do")}${tbl("Nhập được, nên kiểm tra", I.warn, "Web đã xử lý thế nào")}`;
+    }
+    return crumb("Nhập từ Excel") + `<div class="card"><div class="cardhead"><div><h2>Nhập đơn đặt hàng từ Excel</h2></div></div>${body}</div>`;
+  }
+
   // ---------- thao tác ----------
   const blank = () => ({ code: "", attr: "", order_date: today, eta: addD(today, 31), buyer: "", shipper: "", reason: "", channel: "", link: "", note: "", status: "da_dat", qty: "", unit: "pcs", sell_unit: "pcs", set_size: "", sell_note: "", price_cny: "", ship_cny: "0", pack_cny: "0", other_cny: "0", rate: S({ r: RATE || (ORD[0] || {}).rate }, "r"), freight_est: "0", claim_kind: "", claim_done: false });
-  const back = () => { mode = "list"; cur = f = newItem = itemEdit = LOG = found = null; declare = false; msg = ""; saving = false; paint(); };
+  const back = () => { mode = "list"; cur = f = newItem = itemEdit = LOG = found = imp = null; declare = false; msg = ""; saving = false; paint(); };
   let base = "";
   function open(m, o, copy) { flt.n = 50; mode = m; msg = ""; LOG = null; cur = copy ? null : o || null; f = o ? toForm(o) : blank(); newItem = {}; itemEdit = null; found = null; declare = false;
     if (copy) { const b = blank(); f = { ...b, ...Object.fromEntries(["code", "attr", "buyer", "shipper", "channel", "link", "unit", "sell_unit", "set_size", "sell_note", "price_cny"].map((k) => [k, f[k] == null ? "" : f[k]])), reason: "Nhập lại" }; }
+    if (m === "edit" && o && o.sell_checked === false) f.sell_unit = "";   // đơn nhập từ Excel: bắt buộc chọn cách bán khi sửa
     if (m === "recv" && o.status !== "da_ve") { f.status = "da_ve"; f.recv_date = today; }
     base = JSON.stringify(f); paint(); window.scrollTo(0, 0); }
-  const dirty = () => mode !== "list" && f && (JSON.stringify(f) !== base || (newItem && Object.values(newItem).some(Boolean)));
-  const leave = () => { if (!dirty() || confirm("Đơn đang nhập chưa lưu. Thoát thì các ô vừa sửa sẽ mất. Vẫn thoát?")) back(); };
+  const dirty = () => (mode === "imp" && imp && imp.busy) || mode !== "list" && f && (JSON.stringify(f) !== base || (newItem && Object.values(newItem).some(Boolean)));
+  const leave = () => { if (imp && imp.busy) return; if (!dirty() || confirm("Đơn đang nhập chưa lưu. Thoát thì các ô vừa sửa sẽ mất. Vẫn thoát?")) back(); };
   window.addEventListener("beforeunload", (e) => { if (dirty()) e.preventDefault(); });
   const NAME = { qty: "Số lượng đặt", set_size: "Số pcs trong 1 set / đôi", price_cny: "Giá nhập", ship_cny: "Ship nội địa Trung", pack_cny: "Phí thay thùng, gia cố", other_cny: "Phí khác", rate: "Tỷ giá tệ", freight_est: "Cước tạm tính", qty_recv: "Số lượng thực nhận", freight_real: "Cước thật", claim_qty: "Số nhận bù", refund_cny: "Tiền được hoàn" };
   function check(o) {
@@ -311,7 +445,7 @@
   }
   async function save(cho) {
     if (saving) return; const o = parsed(); msg = check(o); if (msg) return paintMsg();
-    const ks = mode === "recv" ? RECV_F : EDIT_F, v = {}; ks.forEach((k) => { v[k] = o[k] === "" && /_date$|^eta$/.test(k) ? null : o[k]; });
+    const ks = mode === "recv" ? RECV_F : EDIT_F, v = mode === "edit" ? { sell_checked: true } : {}; ks.forEach((k) => { v[k] = o[k] === "" && /_date$|^eta$/.test(k) ? null : o[k]; });
     ["ship_cny", "pack_cny", "other_cny", "freight_est", "claim_qty", "refund_cny"].forEach((k) => { if (k in v && v[k] == null) v[k] = 0; });
     if (mode === "edit") { v.code = item(f.code).code; if (!needSize()) v.set_size = null; if (!cur) v.status = cho ? "cho_dat" : "da_dat"; }
     saving = true; paint();
@@ -343,6 +477,8 @@
   document.addEventListener("click", async (e) => {
     const t = e.target.closest("button,summary"); if (!t) return; const d = t.dataset, by = (id) => ORD.find((o) => String(o.id) === String(id));
     if ("tab" in d) { tab = d.tab; flt.q = ""; flt.n = 50; itemEdit = null; msg = ""; return paint(); }
+    if ("pickfile" in d) return $("#impFile").click();
+    if ("imp" in d) { mode = "imp"; imp = {}; msg = ""; paint(); return window.scrollTo(0, 0); } if ("impgo" in d) return impRun(false); if ("impmore" in d) { imp.n = 1e5; return paint(); }
     if ("reload" in d) { loading = true; return load(); }
     if ("new" in d) return open("edit"); if ("back" in d) return leave();
     if (d.edit) return open("edit", by(d.edit)); if (d.copy) return open("edit", by(d.copy), true); if (d.recv) return open("recv", by(d.recv));
@@ -369,6 +505,7 @@
     if (s) s.innerHTML = sums(parsed());
   });
   document.addEventListener("change", (e) => {
+    if (e.target.id === "impFile") { const x = e.target.files[0]; if (x) impRead(x); return; }
     const t = e.target, k = t.dataset.f; if (t.dataset.flt) { flt[t.dataset.flt] = t.value; flt.n = 50; return paint(); }
     if (!k || k[0] === "_" || k.startsWith("i_") || k === "code") return; f[k] = t.value; if (msg) { msg = ""; const m = $("#mhMsg"); if (m) m.textContent = ""; }
     if (k === "order_date" && t.value && !cur) f.eta = addD(t.value, 31);
