@@ -3668,6 +3668,15 @@ window.I18N_EN = {
 "cho từng người. Đã duyệt thì KPI % và hệ số được": "for each person. Once approved, KPI % and the coefficient are",
 "để tính lương, việc của người đó trong tháng không ai sửa được nữa (kể cả quản lý). Cần sửa thì bấm": "for payroll, and nobody (managers included) can edit that person's tasks for the month. To change anything, click",
 ", sửa xong duyệt lại.": ", edit, then approve again.",
+"Mua hàng": "Purchasing",
+"Đơn đặt hàng": "Purchase orders",
+"Danh mục mã hàng": "Item list",
+"+ Tạo đơn đặt hàng": "+ New purchase order",
+"Hàng sắp về · cách bán": "Incoming goods · how to sell",
+"Chép tin nhắn cho team": "Copy message for the team",
+"Đánh dấu đã báo": "Mark as informed",
+"Tạo form bán theo": "Create order form by",
+"Hàng sắp về chưa báo team": "Incoming goods, team not informed",
 "Vào duyệt KPI": "Go to KPI approval",
 "Duyệt được khi hết tháng": "Can be approved after the month ends"
 };
