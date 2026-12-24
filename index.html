@@ -1657,7 +1657,7 @@ function fbCard(){
     ${accErr.length?`<div class="msg warn">${N(accErr.length)} tài khoản chưa lấy được: ${accErr.slice(0,3).map(a=>esc((a.name||a.id)+': '+a.last_error)).join('; ')}</div>`:''}
     ${body}
     ${fbCheck()}
-    ${rules?`<details class="fbrules" style="margin-top:10px"><summary class="lnk">Quy tắc tên đã lưu (${N(FB.names.length)})</summary>${tbl('<th class="l">Tên trong chiến dịch</th><th class="l">Gán cho</th><th><span class="sr-only">Thao tác</span></th>',rules)}</details>`:''}
+    ${rules?`<details class="fbrules" id="fbRules" style="margin-top:10px" ${FB.rOpen?'open':''}><summary class="lnk">Quy tắc tên đã lưu (${N(FB.names.length)})</summary>${tbl('<th class="l">Tên trong chiến dịch</th><th class="l">Gán cho</th><th><span class="sr-only">Thao tác</span></th>',rules)}</details>`:''}
     ${fbToks()}</div>`;
 }
 // Token theo BM (chỉ admin): mỗi Business Manager một token, cất trong Vault - web chỉ thấy 4 ký tự cuối.
@@ -1704,7 +1704,7 @@ function fbCheck(){const c=FB.chk;if(!c||!c.accounts)return '';
     <tbody>${rows||'<tr><td class="l muted" colspan="6">Chưa có tài khoản quảng cáo nào.</td></tr>'}</tbody>
     ${acc.length?`<tfoot><tr><td class="l"><b>Tổng</b></td><td><b>${[...tot.entries()].filter(e=>e[1]).map(([k,v])=>U(v)+' '+cur(k)).join(' + ')||'0'}</b></td><td colspan="4"></td></tr></tfoot>`:''}</table></div>
     <p class="hint keep" style="margin:6px 0 0">Phần đã gán quy ra USD: <b>${U(+c.gan_usd)} $</b> · chi phí kênh Facebook web đang ghi: <b>${U(+c.web_usd)} $</b> ${ok?'<span class="pill p-good">Khớp</span>':`<span class="pill p-warn">Lệch ${U(Math.abs(diff))} $</span> Bấm <b>Lấy ngay</b> để web ghi lại.`}</p></details>`}
-document.addEventListener('toggle',e=>{if(e.target&&e.target.id==='fbChk')FB.open=e.target.open},true);
+document.addEventListener('toggle',e=>{if(e.target&&e.target.id==='fbChk')FB.open=e.target.open;if(e.target&&e.target.id==='fbRules')FB.rOpen=e.target.open},true);
 // Giữ lựa chọn đang gõ khi trang vẽ lại.
 ['input','change'].forEach(ev=>document.addEventListener(ev,e=>{const el=e.target;if(!el.classList||!(el.classList.contains('fbS')||el.classList.contains('fbP')))return;const tr=el.closest('tr');if(!tr)return;
   const key=tr.dataset.fbn?(tr.dataset.fbn==='staff'?'s:':'p:')+tr.dataset.k:tr.dataset.fbc;if(!key)return;const m=FB.map[key]||(FB.map[key]={});if(el.classList.contains('fbS'))m.s=el.value;else m.p=el.value}));
@@ -1725,12 +1725,13 @@ async function fbSaveName(tr){
   const [f,t]=fbRange();try{await Auth.callFn('fb-ads',{action:'apply',from:f,to:t})}catch(x){FB.busy='';FB.msgCls='neg';FB.msg='Đã lưu gán nhưng chưa ghi lại chi phí: '+esc(x.message);return render()}
   delete FB.map[(kind==='staff'?'s:':'p:')+k];FB.busy='';FB.msgCls='pos';FB.msg=`Đã gán tên “${esc(name)}” cho ${kind==='staff'?'nhân sự '+esc((CAT.staff.find(s=>s.id===staff)||{}).name||''):'sản phẩm '+esc(pn)}. Mọi chiến dịch có tên này đã vào bảng chi phí ads.`;await fbAfter()}
 async function fbDelName(key){
-  if(FB.arm!==key){FB.arm=key;render();setTimeout(()=>{if(FB.arm===key){FB.arm=null;render()}},5000);return}
+  if(FB.arm!==key){FB.arm=key;FB.rOpen=true;render();setTimeout(()=>{if(FB.arm===key){FB.arm=null;render()}},10000);return}
   FB.arm=null;const [kind,...rest]=key.split('|');FB.busy='Đang xoá…';render();
   const r=await sbc.rpc('fb_name_del',{p_kind:kind,p_k:rest.join('|')});
   if(r.error){FB.busy='';FB.msgCls='neg';FB.msg='Chưa xoá được: '+esc(r.error.message);return render()}
-  const [f,t]=fbRange();try{await Auth.callFn('fb-ads',{action:'apply',from:f,to:t})}catch(x){}
-  FB.busy='';FB.msgCls='pos';FB.msg='Đã xoá quy tắc tên. Chiến dịch có tên đó quay lại danh sách chưa gán.';await fbAfter()}
+  const [f,t]=fbRange();let er='';try{await Auth.callFn('fb-ads',{action:'apply',from:f,to:t})}catch(x){er=x.message||String(x)}
+  FB.busy='';FB.msgCls=er?'warn':'pos';FB.msg=er?'Đã xoá quy tắc tên nhưng chưa ghi lại được chi phí của tháng: '+esc(er)+'. Bấm “Lấy ngay” để ghi lại.':'Đã xoá quy tắc tên và ghi lại chi phí của tháng. Chiến dịch có tên đó quay lại danh sách chưa gán, trừ khi web tự nhận ra nhân sự khác theo tên.';await fbAfter()
+  const m=document.querySelector('#fbSync');if(m)m.scrollIntoView({block:'center'})}
 async function fbSaveMap(id,skip){
   const tr=document.querySelector(`tr[data-fbc="${CSS.escape(id)}"]`);const s=tr&&tr.querySelector('.fbS').value,pv=tr&&tr.querySelector('.fbP').value.trim();
   FB.map[id]={s,p:pv};let pkeyV=null,pname=null;
