@@ -216,63 +216,11 @@
   const dmy = (d) => (d ? d.slice(8, 10) + "/" + d.slice(5, 7) + "/" + d.slice(0, 4) : "");
   function costs(r, ms) { const k = ms.join(","); if (r._k !== k) { r._k = k; r._s = ms.map((m) => !!(r.file && r.file.m.has(m))); r._c = ms.map((m) => valFor(r, m)); } return r._c; }
 
-  // ---------- So với Mua hàng (chỉ xem, không đổi giá vốn) ----------
-  const CAN_SO = ME.role === "admin" || ME.role === "ke_toan";
-  let VIEW = CAN_SO && location.hash === "#so" ? "so" : "bang", SO = { m: curMonth, fl: "lech", q: "", n: 60, rows: null, err: "", wait: false };
-  const Q2 = new Intl.NumberFormat("vi-VN", { maximumFractionDigits: 2 }), Q = (v) => Q2.format(+v || 0), UNIT = { pcs: "pcs", set: "set", pair: "đôi" };
-  const sgn = (v) => (v > 0 ? "+ " : v < 0 ? "− " : "") + M(Math.abs(v));
-  const SG = { khop: ["✓ Khớp", "p-good"], lech: ["Lệch giá", "p-bad"], phan: ["Nhiều phần, nhiều cỡ", "p-warn"], thieu: ["Mua hàng chưa có giá", "p-warn"], moi: ["Chỉ Mua hàng có giá", "p-info"], khong: ["Cả hai chưa có giá", "p-mute"] };
-  // Xếp loại một mã và nói vì sao lệch.
-  function soWhy(x) {
-    const s = x.s, w = x.w; if (!s && !w) return ["khong", "chưa có ở cả hai nơi, đang bán mà không tính giá vốn"]; if (!w) return ["thieu", `giá đang dùng nhập ngày ${dmy(s.d)}, không có đơn đặt hàng tương ứng`];
-    if (w.multi) return ["phan", w.parts.map((p) => `${p.a || "phần không ghi tên"} ${M(p.v)}`).join(" · ") + `, cộng lại ${M(w.parts.reduce((a, p) => a + p.v, 0))}`];
-    if (!s) return ["moi", `hàng về ${dmy(w.d)}`]; if (Math.abs(w.v / s.v - 1) <= 0.01) return ["khop", ""];
-    const gap = (new Date(s.d) - new Date(w.d)) / 864e5; if (gap > 3) return ["lech", `Mua hàng thiếu lô về ngày ${dmy(s.d)}`]; if (gap < -3) return ["lech", `Mua hàng có lô mới hơn, về ngày ${dmy(w.d)}`];
-    const r = w.v > s.v ? w.v / s.v : s.v / w.v, k = Math.round(r); if (k >= 2 && Math.abs(r / k - 1) < 0.04) return ["lech", `khác đơn vị: Mua hàng tính 1 ${UNIT[w.su] || w.su}, giá đang dùng ${w.v > s.v ? `chia tiếp cho ${k}` : `gấp ${k} lần`}`];
-    const asOrd = (w.tot + w.rf) / w.qty, bits = []; if (w.recv !== w.qty) bits.push(`chia theo số thực nhận (đặt ${Q(w.qty)}, nhận ${Q(w.recv)})`); if (w.rf > 0) bits.push("đã trừ tiền hoàn");
-    if (bits.length && Math.abs(asOrd / s.v - 1) <= 0.01) return ["lech", "Mua hàng " + bits.join(", ")];
-    return ["lech", `giá đang dùng không bằng tổng tiền ÷ số lượng: ${M(w.tot)} ÷ ${Q(w.recv)} = ${M(w.v)}`];
-  }
-  const soDelta = (x) => x.c1 - x.c0;
-  async function loadSo() {
-    SO.wait = true; SO.err = ""; paint(); const m = SO.m, e = mEnd(m), { data, error } = await sb.rpc("po_cost_compare", { p_from: m + "-01", p_to: e < today ? e : today }); if (SO.m !== m) return; SO.wait = false;
-    if (error) { SO.rows = null; SO.err = /schema cache|could not find|does not exist/i.test(error.message) ? "Database chưa có phần so giá vốn. Admin cần chạy file SQL 20261226060000_so_gia_von.sql trước." : /timeout|canceling/i.test(error.message) ? "Máy chủ đang bận, chưa tính xong. Đợi một phút rồi bấm Thử lại." : error.message; }
-    else { SO.at = new Date(); SO.rows = (data && data.rows || []).map((x) => { ["q", "c", "c0", "c1", "lose", "add"].forEach((k) => { x[k] = +x[k] || 0; }); const [g, t] = soWhy(x); return Object.assign(x, { g, t }); }).sort((a, b) => Math.abs(soDelta(b)) - Math.abs(soDelta(a)) || b.c - a.c || String(a.code).localeCompare(b.code)); }
-    paint();
-  }
-  function soRows() { const q = low(SO.q), F = { lech: ["lech", "phan"], thieu: ["thieu", "khong", "moi"], khop: ["khop"] }[SO.fl]; return SO.rows.filter((x) => (!F || F.includes(x.g)) && (!q || low(x.code).includes(q) || low(x.name).includes(q))); }
-  const viewBar = () => CAN_SO ? `<div class="tools" style="margin-bottom:14px"><div class="seg" role="group" aria-label="Phần của Giá vốn">${[["bang", "Bảng giá vốn"], ["so", "So với Mua hàng"]].map(([k, l]) => `<button type="button" data-view="${k}" class="${VIEW === k ? "on" : ""}" aria-pressed="${VIEW === k}">${l}</button>`).join("")}</div></div>` : "";
-  function vSo() {
-    const ms = [...Array(6)].map((_, i) => mAdd(curMonth, -i)), pick = `<label class="sr-only" for="soM">Tháng bán hàng</label><select id="soM">${ms.map((m) => `<option value="${m}"${m === SO.m ? " selected" : ""}>${mLabel(m)}</option>`).join("")}</select>`;
-    if (SO.err) return `<div class="card">${Shell.empty("alert", "Chưa so được giá vốn", esc(SO.err), '<button type="button" class="btn ghost sm" data-soload>Thử lại</button>')}</div>`;
-    if (SO.wait || !SO.rows) return '<div class="card"><p class="muted" role="status"><span class="spin"></span>Đang so giá từng mã với Mua hàng…</p><div class="skel" style="height:160px;margin-top:12px"></div></div>';
-    const R = SO.rows, cnt = (...g) => R.filter((x) => g.includes(x.g)).length, sum = (k, L = R) => L.reduce((a, x) => a + x[k], 0), d = sum("c1") - sum("c0"), c = sum("c"), both = cnt("khop", "lech", "phan"), nl = cnt("lech"), np = cnt("phan"), nt = cnt("thieu"), nk = R.filter((x) => x.g === "khong" && x.sold).length, sale = mLabel(SO.m).toLowerCase();
-    const kpis = `<div class="kpis kpis4"><div class="kpi primary"><div class="l">Khớp ${tip("Giá hai bên lệch từ 1% trở xuống. Mỗi mã so giá của lần nhập gần nhất tính đến cuối kỳ.")}</div><div class="v">${N(cnt("khop"))} mã</div><div class="n">${both ? pct(cnt("khop") / both) : "–"} số mã có giá ở cả hai bên</div></div>
-      <div class="kpi"><div class="l">Lệch ${tip("Hai bên cùng có giá nhưng lệch trên 1%, hoặc một lần đặt gồm nhiều phần, nhiều cỡ dưới cùng một mã nên chưa biết lấy giá nào.")}</div><div class="v${nl + np ? " neg" : ""}">${N(nl + np)} mã</div><div class="n">${np ? `gồm ${N(np)} mã nhiều phần, nhiều cỡ` : "cần xem lại"}</div></div>
-      <div class="kpi"><div class="l">Mua hàng chưa có giá ${tip("Báo cáo đang có giá vốn cho mã này, nhưng Mua hàng không có đơn đã về nào. Chuyển ngay thì các mã này mất giá vốn và lãi bị tính cao lên.")}</div><div class="v${nt ? " neg" : ""}">${N(nt)} mã</div><div class="n">${sum("lose") ? `đang tính ${M(sum("lose"))} đ giá vốn ${sale}` : `không ảnh hưởng ${sale}`}</div></div>
-      <div class="kpi"><div class="l">Nếu chuyển, giá vốn ${sale} ${tip("Tính lại giá vốn các đơn đã giao, tạo trong tháng này, theo giá Mua hàng tại ngày tạo đơn rồi trừ giá vốn đang dùng. Không tính mã nhiều phần và mã Mua hàng chưa có giá.")}</div><div class="v">${sgn(d)}</div><div class="n">${Math.abs(d) < 1 ? "không đổi" : `<span class="delta ${d > 0 ? "bad" : "good"}">${d > 0 ? "▲ lãi giảm" : "▼ lãi tăng"}</span> ${c ? `${pct(d / c)} giá vốn đang dùng` : ""}`}</div></div></div>`;
-    const V = soRows(), tab = (k, l, n) => `<button type="button" data-sofl="${k}" class="${SO.fl === k ? "on" : ""}" aria-pressed="${SO.fl === k}">${l} · ${N(n)}</button>`;
-    const body = V.slice(0, SO.n).map((x) => { const s = x.s, w = x.w, dv = s && w && !w.multi ? w.v - s.v : null, dd = soDelta(x), g = SG[x.g];
-      return `<tr><td class="l" style="white-space:normal;min-width:170px"><b class="mono">${esc(x.code)}</b>${x.name ? " · " + esc(x.name) : ""}</td><td>${s ? `${M(s.v)}<div class="sub2">${s.gs ? "Google Sheet" : "file tải tay"}, ${dmy(s.d)}</div>` : "–"}</td><td>${w ? `${w.multi ? "chưa rõ" : M(w.v)}<div class="sub2">hàng về ${dmy(w.d)}</div>` : "–"}</td>
-        <td>${dv == null ? "–" : x.g === "khop" ? (Math.abs(dv) < 0.5 ? "0" : sgn(dv)) : `<b>${sgn(dv)}</b><div class="sub2">${dv > 0 ? "▲ cao hơn" : "▼ thấp hơn"} ${pct(dv / s.v)}</div>`}</td><td class="l" style="white-space:normal;min-width:190px"><span class="pill ${g[1]}">${g[0]}</span>${x.t ? `<div class="sub2">${esc(x.t)}</div>` : ""}</td>
-        <td>${x.sold ? `${N(x.q)} sp<div class="sub2">${x.g === "phan" || x.g === "khong" ? "chưa tính được" : x.g === "thieu" ? `đang tính ${M(x.lose)} đ` : x.add > 0 && !x.c0 ? `thêm ${M(x.add)} đ giá vốn` : Math.abs(dd) < 1 ? "giá vốn không đổi" : `giá vốn ${sgn(dd)} đ`}</div>` : '<span class="muted">chưa giao đơn nào</span>'}</td></tr>`; }).join("");
-    return kpis + `<div class="card"><div class="cardhead"><div><h2>So từng mã, ảnh hưởng nhiều xếp trước</h2></div><div class="page-actions"><button type="button" class="btn ghost sm" data-soxls ${V.length ? "" : "disabled"}>Xuất Excel</button></div></div>
-      <div class="msg muted">Màn này chỉ để xem. <b>Báo cáo vẫn dùng giá vốn như cũ</b>, chưa có số nào thay đổi.${nk ? ` Có ${N(nk)} mã đã giao hàng trong ${sale} mà cả hai bên đều chưa có giá, xem ở mục Thiếu giá.` : ""}</div>
-      <div class="tools"><div class="seg" role="group" aria-label="Lọc">${tab("lech", "Lệch", nl + np)}${tab("thieu", "Thiếu giá", cnt("thieu", "khong", "moi"))}${tab("khop", "Khớp", cnt("khop"))}${tab("all", "Tất cả", R.length)}</div>${pick}<input type="search" id="soQ" placeholder="Tìm mã hoặc tên" value="${esc(SO.q)}" aria-label="Tìm mã hoặc tên"></div>
-      ${V.length ? `<div class="tw"><table><thead><tr><th class="l">Sản phẩm</th><th>Giá đang dùng (đ)</th><th>Giá Mua hàng (đ)</th><th>Lệch (đ)</th><th class="l">Vì sao</th><th>Đã giao ${sale}</th></tr></thead><tbody>${body}</tbody></table></div>${V.length > SO.n ? `<div class="formrow"><button type="button" class="btn ghost sm" data-somore>Xem thêm (còn ${N(V.length - SO.n)} mã)</button></div>` : ""}` : Shell.empty(SO.q ? "filter" : "check", SO.q ? "Không có mã khớp từ khoá" : "Không có mã nào ở mục này", SO.q ? "Thử tìm từ khác." : "", "")}</div>`;
-  }
-  function soXls() {
-    if (!window.XLSX) return Shell.toast("Đang tải bộ ghi Excel, thử lại sau vài giây.", { err: true });
-    const rows = soRows().map((x) => ({ "Mã sản phẩm": x.code, "Tên": x.name, "Giá đang dùng": x.s ? x.s.v : "", "Ngày nhập (đang dùng)": x.s ? dmy(x.s.d) : "", "Giá Mua hàng": x.w && !x.w.multi ? x.w.v : "", "Ngày hàng về (Mua hàng)": x.w ? dmy(x.w.d) : "", "Lệch": x.s && x.w && !x.w.multi ? Math.round((x.w.v - x.s.v) * 100) / 100 : "", "Xếp loại": SG[x.g][0].replace("✓ ", ""), "Vì sao": x.t, [`Số lượng đã giao ${mLabel(SO.m)}`]: x.q, "Giá vốn đang tính": Math.round(x.c), "Giá vốn thay đổi nếu chuyển": Math.round(soDelta(x)) }));
-    const ws = XLSX.utils.json_to_sheet(rows); ws["!cols"] = Object.keys(rows[0]).map((k) => ({ wch: k === "Tên" ? 36 : k === "Vì sao" ? 60 : 18 })); const wb = XLSX.utils.book_new(); XLSX.utils.book_append_sheet(wb, ws, "So gia von"); XLSX.writeFile(wb, `so-gia-von-${SO.m}.xlsx`);
-  }
-  function setView(v) { if (VIEW === v) return; VIEW = v; ED = null; history.replaceState(null, "", v === "so" ? "#so" : location.pathname + location.search); if (v === "so") { if (SO.rows) paint(); else loadSo(); } else if (loadedAt) paint(); else if (!loading) load(); else paint(); }
-
   // ---------- vẽ ----------
   function fresh() {
-    const so = VIEW === "so", at = so ? SO.at : loadedAt; $("#fresh").innerHTML = (so ? SO.wait : loading) ? '<span class="muted">Đang tải…</span>' : at ? `<span class="muted">Cập nhật ${pad(at.getHours())}:${pad(at.getMinutes())}</span><button type="button" class="ibtn sm" id="reload" aria-label="Tải lại" title="Tải lại">${Shell.icon("refresh")}</button>` : "";
+    $("#fresh").innerHTML = loading ? '<span class="muted">Đang tải…</span>' : loadedAt ? `<span class="muted">Cập nhật ${pad(loadedAt.getHours())}:${pad(loadedAt.getMinutes())}</span><button type="button" class="ibtn sm" id="reload" aria-label="Tải lại" title="Tải lại">${Shell.icon("refresh")}</button>` : "";
   }
-  function paint() { fresh(); const a = document.activeElement, id = a && a.id, pos = a && a.selectionStart; $("#view").innerHTML = viewBar() + (VIEW === "so" ? vSo() : view()); if (id && $("#" + id)) { const el = $("#" + id); el.focus(); if (pos != null && el.setSelectionRange) try { el.setSelectionRange(pos, pos); } catch (e) {} } }
+  function paint() { fresh(); const a = document.activeElement, id = a && a.id, pos = a && a.selectionStart; $("#view").innerHTML = view(); if (id && $("#" + id)) { const el = $("#" + id); el.focus(); if (pos != null && el.setSelectionRange) try { el.setSelectionRange(pos, pos); } catch (e) {} } }
 
   function view() {
     if (loading && !loadedAt) return `<div class="kpis kpis4">${'<div class="kpi"><div class="skel" style="height:12px;width:55%"></div><div class="skel" style="height:26px;width:70%;margin-top:10px"></div></div>'.repeat(4)}</div><div class="card"><p class="muted" role="status">Đang tải giá vốn…</p><div class="skel" style="height:220px"></div></div>`;
@@ -483,8 +431,6 @@
     if (b.id === "edSave") return edSave(false);
     if (b.id === "edDel") return edSave(true);
     if (b.id === "edX") { ED = null; return paint(); }
-    if (b.dataset.view) return setView(b.dataset.view); if ("soload" in b.dataset || (b.id === "reload" && VIEW === "so")) return loadSo();
-    if (b.dataset.sofl) { SO.fl = b.dataset.sofl; SO.n = 60; return paint(); } if ("somore" in b.dataset) { SO.n += 150; return paint(); } if ("soxls" in b.dataset) return soXls();
     if (b.id === "reload" || b.id === "reload2") return load();
     if (b.dataset.kind) { S.kind = b.dataset.kind; store.set("kind", S.kind); S.show = 150; return paint(); }
     if (b.id === "gvMore") { S.show += 150; return paint(); }
@@ -497,7 +443,6 @@
   document.addEventListener("change", (e) => {
     const t = e.target;
     if (t.id === "gvPer") { S.per = t.value; store.set("per", S.per); return paint(); }
-    if (t.id === "soM") { SO.m = t.value; SO.n = 60; return loadSo(); }
     if (t.id === "gvGrp") { S.grp = t.value; S.show = 150; return paint(); }
     if (t.id === "gvFile" && t.files && t.files[0]) return readFile(t.files[0]);
     if (t.id === "impYear" && IMP) { IMP.year = +t.value; return paint(); }
@@ -508,9 +453,9 @@
     if (e.key === "Escape") { ED = null; paint(); }
   });
   let qt = null;
-  document.addEventListener("input", (e) => { if (e.target.id === "soQ") { SO.q = e.target.value; SO.n = 60; return paint(); } if (e.target.id === "gvQ") { clearTimeout(qt); const v = e.target.value; qt = setTimeout(() => { S.q = v; S.show = 150; paint(); }, 200); } });
+  document.addEventListener("input", (e) => { if (e.target.id === "gvQ") { clearTimeout(qt); const v = e.target.value; qt = setTimeout(() => { S.q = v; S.show = 150; paint(); }, 200); } });
 
-  if (VIEW === "so") { loading = false; await loadSo(); } else await load();
+  await load();
 })();
 </script>
 </body>
