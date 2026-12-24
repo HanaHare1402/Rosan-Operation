@@ -96,6 +96,7 @@
       costOverview(),
       fetchAll(() => sb.from("stock_vkey_name").select("k,canon").order("k")),   // Kho sách: mã → mã chính (cùng tên / gộp tay riêng)
     ]);
+    if (aco.error) Shell.toast("Chưa tải được bảng tự khớp mã giá vốn, một số mã có thể đang hiện thiếu giá vốn. Tải lại trang sau ít phút.", { err: true });
     CM_ERR = cm.error ? (/cost_monthly|relation|schema cache|does not exist/i.test(cm.error.message || "") ? "sql" : cm.error.message) : "";
     loading = false; loadedAt = new Date();
     const e = [w, r, p].find((x) => x.error);
