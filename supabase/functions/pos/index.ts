@@ -157,6 +157,73 @@ async function syncImages(sb: any, deadline: number) {
   return out;
 }
 
+// Xem POS tách combo (sản phẩm cha → sản phẩm con) thế nào: chỉ đọc, không ghi gì, chỉ trả thông tin sản phẩm (không có khách hàng).
+//   1) danh mục: sản phẩm cha trên POS và món con × số lượng (composite_products);
+//   2) đơn mới nhất: dòng hàng nào POS đánh dấu combo (is_composite) và có kèm món con (components) không;
+//      mã trông như combo ("A + B", "A x2") mà POS không khai báo món con thì đếm riêng.
+async function probeCombo(sb: any, deadline: number) {
+  const { data: shops, error } = await sb.from("pos_shops").select("*").eq("active", true).not("api_key_secret_id", "is", null);
+  if (error) throw error;
+  const like = (c: string) => /\+/.test(c) || /\S\s*[xX×]\s*\d+$/.test(c), arr = (v: any): any[] => (Array.isArray(v) ? v : []), s80 = (v: any) => (v == null ? "" : String(v).slice(0, 80));
+  const out: any[] = [], need = new Set<string>();
+  const part = (p: any) => {
+    const vid = String(p?.variation_id ?? p?.component_id ?? p?.id ?? ""); if (vid) need.add(vid);
+    const vi = p?.variation_info || p?.component || p?.variation || {};
+    return { vid, qty: Number(p?.quantity ?? p?.count ?? 1), code: s80(vi?.product_display_id ?? vi?.product?.display_id ?? vi?.display_id), name: s80(vi?.name ?? vi?.product?.name) };
+  };
+  await Promise.all(((shops || []) as Shop[]).filter((s) => s.pos_shop_id).map(async (shop) => {
+    const r: any = { shop: shop.name, catalog: { total: 0, with_parts: 0, partial: false, items: [] }, orders: { read: 0, lines: 0, composite: 0, with_parts: 0, like_combo: 0, like_not_composite: 0, item_keys: [], part_keys: [], samples: [], not_declared: {} }, errors: [] };
+    out.push(r);
+    const { data: key } = await sb.rpc("internal_get_pos_key", { p_shop: shop.id });
+    if (!key) { r.errors.push("Shop chưa có API key"); return; }
+    const base = `/shops/${encodeURIComponent(shop.pos_shop_id)}`;
+    try {
+      for (let page = 1, pages = 1; page <= pages; page++) {
+        if (Date.now() > deadline || page > 40) { r.catalog.partial = true; break; }
+        const b = await posGet(base + "/products/variations", key, { page_number: page, page_size: PAGE_SIZE, included_composite: "parent" });
+        const list = arr(b.data); pages = Number(b.total_pages) || pages;
+        for (const v of list) {
+          const ps = arr(v?.composite_products);
+          if (!v?.is_composite && !ps.length) continue;   // POS bỏ qua bộ lọc thì tự lọc
+          r.catalog.total++; if (ps.length) r.catalog.with_parts++;
+          if (r.catalog.items.length < 300) r.catalog.items.push({ code: s80(v?.product?.display_id), vcode: s80(v?.display_id), name: s80(v?.product?.name), parts: ps.map(part) });
+        }
+        if (!list.length) break;
+      }
+    } catch (e) { r.errors.push("Danh mục: " + String((e as Error).message || e).replace(/api_key=[^&\s)]*/g, "api_key=•••").slice(0, 200)); }
+    try {
+      const ik = new Set<string>(), pk = new Set<string>(), o = r.orders;
+      for (let page = 1; page <= 5 && Date.now() < deadline; page++) {
+        const list = arr((await posGet(base + "/orders", key, { page_number: page, page_size: PAGE_SIZE })).data);
+        for (const od of list) {
+          o.read++; const items = arr(od?.items); let keep = false;
+          for (const i of items) {
+            o.lines++; Object.keys(i || {}).forEach((k) => ik.add(k));
+            const code = String(i?.variation_info?.product_display_id ?? i?.variation_info?.display_id ?? ""), ps = arr(i?.components);
+            ps.forEach((p) => Object.keys(p || {}).forEach((k) => pk.add(k)));
+            if (i?.is_composite || ps.length) { o.composite++; keep = true; } if (ps.length) o.with_parts++;
+            if (like(code)) { o.like_combo++; if (!i?.is_composite && !ps.length) { o.like_not_composite++; o.not_declared[code.slice(0, 80)] = (o.not_declared[code.slice(0, 80)] || 0) + 1; } }
+          }
+          // Giữ đủ mọi dòng của đơn mẫu để biết POS có ghi thêm món con thành dòng riêng (tính hai lần) không.
+          if (keep && o.samples.length < 4) o.samples.push(items.map((i) => ({ code: s80(i?.variation_info?.product_display_id ?? i?.variation_info?.display_id), name: s80(i?.variation_info?.name), qty: i?.quantity, is_composite: !!i?.is_composite, parts: arr(i?.components).map(part) })));
+        }
+        if (list.length < PAGE_SIZE) break;
+      }
+      o.item_keys = [...ik].sort(); o.part_keys = [...pk].sort();
+      o.not_declared = Object.fromEntries(Object.entries(o.not_declared).sort((a: any, b: any) => b[1] - a[1]).slice(0, 40));
+    } catch (e) { r.errors.push("Đơn hàng: " + String((e as Error).message || e).replace(/api_key=[^&\s)]*/g, "api_key=•••").slice(0, 200)); }
+  }));
+  // Món con chỉ có mã biến thể: đổi sang mã sản phẩm theo danh mục đã lưu trên web.
+  const names = new Map<string, any>(), ids = [...need];
+  for (let i = 0; i < ids.length; i += 200) {
+    const { data } = await sb.from("pos_products").select("variation_id,code,name").in("variation_id", ids.slice(i, i + 200));
+    (data || []).forEach((x: any) => names.set(String(x.variation_id), x));
+  }
+  const fill = (p: any) => { const n = names.get(p.vid); if (n) { p.code = p.code || n.code; p.name = p.name || n.name; } if (p.code) delete p.vid; };
+  out.forEach((r) => { r.catalog.items.forEach((c: any) => c.parts.forEach(fill)); r.orders.samples.forEach((s: any) => s.forEach((i: any) => i.parts.forEach(fill))); });
+  return out;
+}
+
 // POS có thể trả giờ không kèm múi giờ; coi là UTC.
 function ts(v: unknown): string | null {
   if (v == null || v === "") return null;
@@ -459,6 +526,11 @@ async function handle(req: Request): Promise<Response> {
         } catch (e) { out[p] = { ok: false, error: String((e as Error).message || e).slice(0, 300) }; }
       }));
       return json({ ok: true, shop: shop.name, probe: out });
+    }
+
+    if (body.action === "probe_combo") {
+      if (!isAdmin) return json({ error: "Chỉ admin" }, 403);
+      return json({ ok: true, shops: await probeCombo(sb, Date.now() + 60_000) });
     }
 
     if (body.action === "sync") {
