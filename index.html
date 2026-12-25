@@ -9,7 +9,7 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Be+Vietnam+Pro:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap">
-<script src="js/i18n.js?v=20261227a"></script>
+<script src="js/i18n.js?v=20261227b"></script>
 <link rel="icon" type="image/png" href="img/favicon.png">
 <link rel="stylesheet" href="css/app.css?v=20261223f">
 </head>
@@ -1297,7 +1297,7 @@ async function loadShip(from,to,a,alive){
 }
 function ensureKP(){
   const key=JSON.stringify([F.proj,F.mkt,F.ch,F.range,F.from,F.to,F.cmp]);if(key===KP.key)return;
-  KP.key=key;KP.loading=true;KP.rows=[];KP.prev=null;
+  KP.key=key;KP.plArm='';KP.plWarn='';KP.loading=true;KP.rows=[];KP.prev=null;
   const [from,to]=rangeDates(),m=isoD(monthStart(from));
   // Lọc kênh / thị trường: lấy thêm doanh thu của mọi kênh để chia chi phí chung theo tỷ lệ (kênh đang xem chỉ gánh phần của mình).
   const flt=F.ch!=='all'||!!F.mkt,base={p_from:dayISO(from),p_to:dayISO(to),p_mode:'ads',p_project:F.proj||null};
@@ -1443,11 +1443,12 @@ V.kqkd=()=>{
   const plCh=F.ch!=='all'&&!F.ch.includes(',')&&F.ch!=='__none'?F.ch:'',chName=id=>(byId(CAT.channels,id)||{name:id}).name;KP.plCh=plCh;
   const o={};(KP.plRows||[]).forEach(x=>{if((x.channel||'')===plCh)o[x.item]=+x.amount_vnd||0});
   const byCh=new Map();(KP.plRows||[]).forEach(x=>{const c=x.channel||'';if(c!==plCh&&+x.amount_vnd)byCh.set(c,(byCh.get(c)||0)+(+x.amount_vnd))});
-  const chNote=byCh.size?`<p class="hint keep" style="margin:0 0 8px">Đã nhập ở chỗ khác trong tháng này: ${[...byCh].map(([c,v])=>`<b>${c?esc(chName(c)):'Cả công ty'}</b> ${M(v)}`).join(' · ')}. Muốn sửa số của kênh nào thì chọn kênh đó ở bộ lọc phía trên.</p>`:'';
+  // Số lưu ở nơi khác được cộng cùng số ở đây: nói rõ và có nút mở đúng chỗ để sửa.
+  const chNote=byCh.size?`<div class="msg warn" role="status"><b>Tháng này đã có số lưu ở chỗ khác:</b> ${[...byCh].map(([c,v])=>`${c?esc(chName(c)):'Cả công ty'} ${M(v)}`).join(' · ')}. Số nhập ở đây sẽ <b>cộng thêm</b>, không thay số đó. ${[...byCh].map(([c])=>`<button type="button" class="btn ghost sm" data-plgo="${esc(c)}">Sửa số của ${c?esc(chName(c)):'cả công ty'}</button>`).join(' ')}</div>`:'';
   const otherCard=`<form class="card" id="plForm" novalidate><div class="cardhead"><div><h2>Chi phí ngoài đơn hàng · tháng ${fmtM(KP.month)} · ${plCh?'kênh '+esc(chName(plCh)):'cả công ty'}</h2><p class="hint keep">${plCh?`Số cả tháng (đồng) của <b>riêng kênh ${esc(chName(plCh))}</b>: báo cáo của kênh này tính trọn, không chia với kênh khác.`:'Số cả tháng (đồng) của <b>cả công ty</b>: web chia cho từng kênh theo doanh thu. Nếu kế toán đã chia sẵn theo kênh, chọn kênh ở bộ lọc phía trên rồi nhập số của kênh đó.'} Báo cáo lấy theo số ngày của khoảng đang xem${ms<1?` (${P(ms,0)} tháng)`:''} và chia cho từng ${multiProj?'dự án':'team'} theo doanh thu.${CAN_KSET?'':' Chỉ admin và kế toán sửa được.'}</p></div></div>
     ${chNote}<div class="form">${PL_ITEMS.map(([k,l])=>`<label for="pl_${k}">${l.replace(/^[a-c]\. /,'')}<input id="pl_${k}" class="plnum" type="text" inputmode="numeric" autocomplete="off" value="${o[k]?N(Math.round(o[k])):''}" placeholder="VD 145.000.000" ${CAN_KSET?'':'disabled'}></label>`).join('')}</div>
     <p class="hint keep" style="margin:6px 0 0">Gõ số tiền đồng, không có số lẻ: 145000000 hoặc 145.000.000 đều được (dấu chấm / phẩy chỉ để ngăn cách hàng nghìn).</p>
-    ${CAN_KSET?`<div class="formrow"><button class="btn" type="submit">Lưu cho tháng ${fmtM(KP.month)}</button><span class="fmsg" id="plMsg"></span></div>`:''}</form>`;
+    ${CAN_KSET?`<div class="formrow"><button class="btn" type="submit">${KP.plWarn?'Vẫn lưu, cộng thêm':`Lưu cho tháng ${fmtM(KP.month)}`}</button><span class="fmsg${KP.plWarn?' neg':''}" id="plMsg" role="status">${KP.plWarn||''}</span></div>`:''}</form>`;
   // Ô số tóm tắt (đọc lướt) và cơ cấu chi phí: khoản nào chiếm nhiều nhất trên doanh số gửi đi.
   const mg=(v,b)=>b?`biên ${P(v/b)} trên doanh thu`:'chưa có doanh thu';
   const tile=(m,l,v,sub,neg)=>`<div class="kpi m-${m}"><div class="l">${l}</div><div class="v${neg?' neg':''}">${M(v)}</div><div class="n">${sub}</div></div>`;
@@ -1531,11 +1532,16 @@ async function sfSave(){
   Shell.toast('Đã lưu cước vận chuyển thực tế.');KP.key='';sfLoadFiles();render();
 }
 // Xuất Excel bảng KQKD: đọc thẳng từ bảng đang hiện.
+let PLGO=false; // vừa bấm “Sửa số của…”: tải xong thì kéo tới khung nhập
 async function savePL(){
   const rows=[],msg=$('#plMsg');
   // Tiền đồng không có số lẻ: dấu chấm / phẩy / khoảng trắng chỉ là ngăn cách hàng nghìn ("144,994,323" = 144.994.323 đ).
   for(const [k,l] of PL_ITEMS){const v=val('pl_'+k);if(/[^\d.,\s]/.test(v)){msg.className='fmsg neg';msg.textContent=`“${l.replace(/^[a-c]\. /,'')}”: chỉ gõ chữ số (VD 145000000 hoặc 145.000.000).`;$('#pl_'+k).focus();return}
     const n=+(v.replace(/\D/g,'')||0);rows.push({month:KP.month,item:k,channel:KP.plCh||'',amount_vnd:n,updated_at:new Date().toISOString()})}
+  // Cùng một khoản đã có ở chỗ khác: báo sẽ cộng hai lần, bấm lần nữa mới lưu.
+  const dup=rows.filter(r=>r.amount_vnd&&(KP.plRows||[]).some(x=>x.item===r.item&&(x.channel||'')!==r.channel&&+x.amount_vnd)),sig=JSON.stringify(rows.map(r=>[r.month,r.item,r.channel,r.amount_vnd]));
+  if(dup.length&&KP.plArm!==sig){KP.plArm=sig;KP.plWarn=`Chưa lưu: ${N(dup.length)} khoản đã có số ở chỗ khác, lưu ở đây thì báo cáo cộng cả hai. Muốn thay số cũ thì bấm nút “Sửa số của…” ở trên.`;render();return}
+  KP.plArm='';KP.plWarn='';
   msg.className='fmsg muted';msg.textContent='Đang lưu…';
   let {error}=await sbc.from('pl_other').upsert(rows,{onConflict:'month,item,channel'});
   // Database chưa có cột kênh: số chung cả công ty vẫn lưu kiểu cũ; số theo kênh thì cần chạy SQL trước.
@@ -2087,6 +2093,7 @@ function render(){
   $('#view').innerHTML=(catErr?`<div class="msg neg">Không đọc được danh mục: ${esc(catErr)}. Kiểm tra đã chạy đủ các file SQL trên Supabase chưa.</div>`:'')+V[view]();
   if(keep.__view===view){Object.keys(before).forEach(id=>{if(id==='__focus')return;const e=document.getElementById(id);if(e&&!['pq','oq','staffSel','kWhoSel','adStaff','adDay'].includes(id)&&!e.classList.contains('adName')&&!e.classList.contains('adUsd'))e.value=before[id]});const fe=before.__focus&&document.getElementById(before.__focus);if(fe){fe.focus();if(fe.type==='search'||fe.type==='text')try{fe.setSelectionRange(fe.value.length,fe.value.length)}catch(x){}}}
   keep={__view:view};
+  if(PLGO&&view==='kqkd'&&$('#plForm')){PLGO=false;$('#plForm').scrollIntoView({block:'start'});const f=$('#pl_test');if(f)f.focus({preventScroll:true})}
   Shell.badge('alertCnt',alerts().length);
 }
 function go(v){view=v;keep={};delArm=null;try{history.replaceState(null,'',hashFor(v))}catch(e){}if((['sanpham','nhansu','tongquan','team','kqkd'].includes(v)||(SEE_COST&&v==='canhbao'))&&!PRODS)loadProducts();render();window.scrollTo(0,0)}
@@ -2115,6 +2122,7 @@ document.addEventListener('click',e=>{
   const sfd=e.target.closest('[data-sfdel]');if(sfd){const f=sfd.dataset.sfdel;if(SF.arm!==f){SF.arm=f;render();return}SF.arm='';
     sbc.rpc('ship_fees_delete_file',{p_file:f}).then(({error})=>{if(error){SF.msg='Chưa xoá được: '+esc(error.message);SF.cls='neg'}else{SF.msg='';Shell.toast('Đã xoá cước của file '+f+'.')}KP.key='';sfLoadFiles();render()});return}
   if(SF.arm){SF.arm='';render()}
+  const pg=e.target.closest('[data-plgo]');if(pg){PLGO=true;setF('ch',pg.dataset.plgo||'all');return}
   if(e.target.closest('[data-shipretry]')){KP.key='';render();return}
   const kq=e.target.closest('[data-kqmode]');if(kq){kqMode=kq.dataset.kqmode;store.set('kqmode2',kqMode);render();return}
   const km=e.target.closest('[data-kmode]');if(km&&!RD_ONLY){kMode=km.dataset.kmode;store.set('kmode',kMode);kWho='';render();return}
