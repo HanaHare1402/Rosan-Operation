@@ -9,7 +9,7 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Be+Vietnam+Pro:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap">
-<script src="js/i18n.js?v=20261226b"></script>
+<script src="js/i18n.js?v=20261227a"></script>
 <link rel="icon" type="image/png" href="img/favicon.png">
 <link rel="stylesheet" href="css/app.css?v=20261223f">
 </head>
@@ -1282,6 +1282,19 @@ function staffDailyCard(staffId){
 // Lấy từ kpi_report (mỗi đơn tính cho sản phẩm chính): doanh số gửi đi, doanh thu đã giao, giá vốn, cước, phí, quảng cáo.
 const KP={key:'',rows:[],set:KDEF,month:'',other:{},loading:false,err:''};
 const PL_ITEMS=[['test','Chi phí test'],['qldn_vn','a. Chi phí quản lý doanh nghiệp Việt Nam'],['nguyen_lieu','b. Chi phí nguyên liệu'],['luong_vn','c. Chi phí lương Việt Nam'],['kho_phil','Chi phí vận hành kho Philippines'],['thu_nhap_khac','Thu nhập khác'],['chi_phi_khac','Chi phí khác (để trống = 5% NET)']];
+// Cước thật ghép theo từng đơn: tháng nhiều đơn mà hỏi một lần thì quá 8 giây, database ngắt. Chia đợt 7 ngày, 3 đợt cùng lúc, cộng lại đúng bằng hỏi một lần;
+// đợt nào vẫn lỗi thì chia đôi, còn 1 ngày thì thử thêm một lần. Lỗi hẳn thì báo lỗi, không thay bằng số ước tính.
+async function loadShip(from,to,a,alive){
+  const q=[],out=[];for(let d=from;d<to;d=addD(d,7))q.push([d,addD(d,7)<to?addD(d,7):to,0]);
+  let err=null;
+  const work=async()=>{while(q.length&&!err&&alive()){const [f,t,n]=q.shift();
+    const r=await rpcAll('ship_real_report',{...a,p_from:dayISO(f),p_to:dayISO(t)},['who','product_key']).catch(e=>({error:e}));
+    if(!r.error){for(const x of r.data||[])out.push(x);continue}
+    const days=Math.round((t-f)/864e5);
+    if(days>1){const m=addD(f,Math.ceil(days/2));q.unshift([f,m,0],[m,t,0])}else if(n<1)q.unshift([f,t,n+1]);else err=r.error}};
+  await Promise.all([work(),work(),work()]);
+  return err?{error:err}:{data:out};
+}
 function ensureKP(){
   const key=JSON.stringify([F.proj,F.mkt,F.ch,F.range,F.from,F.to,F.cmp]);if(key===KP.key)return;
   KP.key=key;KP.loading=true;KP.rows=[];KP.prev=null;
@@ -1293,10 +1306,10 @@ function ensureKP(){
   // Kỳ trước (khi bật so sánh) tải cùng lúc với kỳ này, không chờ kỳ này xong.
   const prevP=F.cmp?(()=>{const [pf,pt]=prevDates(),a={p_from:dayISO(pf),p_to:dayISO(pt)};return call({...base,...a,...(flt?{p_market:F.mkt||null,p_channel:F.ch==='all'?null:F.ch}:{})}).then(r=>Object.assign(r,{pf:a.p_from,pt:a.p_to}))})():null;
   // Cước vận chuyển thật (file của hãng) chỉ báo cáo KQKD cần: tải riêng, Tổng quan / Team / Nhân sự / Sản phẩm không phải chờ. KQKD chờ đủ mới hiện số (không hiện số ước tính rồi đổi).
-  KP.ship=null;KP.shipLoading=SEE_COST;
-  if(SEE_COST)rpcAll('ship_real_report',{p_from:dayISO(from),p_to:dayISO(to),p_project:F.proj||null,p_market:F.mkt||null,p_channel:F.ch==='all'?null:F.ch},['who','product_key']).catch(e=>({error:e})).then(sh=>{
+  KP.ship=null;KP.shipErr='';KP.shipLoading=SEE_COST;
+  if(SEE_COST)loadShip(from,to,{p_project:F.proj||null,p_market:F.mkt||null,p_channel:F.ch==='all'?null:F.ch},()=>key===KP.key).catch(e=>({error:e})).then(sh=>{
     if(key!==KP.key)return;
-    KP.ship=sh.error?null:(sh.data||[]).map(x=>({who:x.who||'~',pk:x.product_key,sOk:+x.ship_ok||0,sRet:+x.ship_ret||0,sProc:+x.ship_proc||0,nFee:+x.n_fee||0,mOk:+x.miss_ok||0,mRet:+x.miss_ret||0,mProc:+x.miss_proc||0}));
+    KP.shipErr=sh.error?(sh.error.message||'lỗi mạng'):'';KP.ship=sh.error?null:(sh.data||[]).map(x=>({who:x.who||'~',pk:x.product_key,sOk:+x.ship_ok||0,sRet:+x.ship_ret||0,sProc:+x.ship_proc||0,nFee:+x.n_fee||0,mOk:+x.miss_ok||0,mRet:+x.miss_ret||0,mProc:+x.miss_proc||0}));
     KP.shipLoading=false;if(view==='kqkd'&&!KP.loading)render();
   });
   Promise.all([main,getKSet(m),
@@ -1332,7 +1345,8 @@ function shipSum(keyFn){const m=new Map();(KP.ship||[]).forEach(r=>{const k=keyF
 function kqCalc(a,s,share,shareOwn,sh,avg){
   const c=kCalc(a,s),o=KP.other||{},own=KP.own||{},x=k=>((+o[k]||0)-(+own[k]||0))*share+(+own[k]||0)*(shareOwn||0);
   // Cước thật: đơn có trong file lấy đúng số của hãng, đơn chưa có tạm tính theo cước trung bình của các đơn đã có.
-  const real=avg!=null;if(real){sh=sh||{sOk:0,sRet:0,sProc:0,mOk:0,mRet:0,mProc:0};c.ship=sh.sOk+sh.sRet+sh.sProc+(sh.mOk+sh.mRet+sh.mProc)*avg}
+  // Chưa có cước thật: để trống và ghi rõ, không dùng mức cước / đơn của KPI (mức đó chỉ cho KPI nhân sự và Tổng quan).
+  const real=avg!=null;if(!real)c.ship=0;else{sh=sh||{sOk:0,sRet:0,sProc:0,mOk:0,mRet:0,mProc:0};c.ship=sh.sOk+sh.sRet+sh.sProc+(sh.mOk+sh.mRet+sh.mProc)*avg}
   const dvvc=c.ok*KQ.dvvc_pct/100,nemi=c.ok*KQ.nemi_pct/100;
   const shipOk=real?sh.sOk+sh.mOk*avg:c.n?c.ship*(a.okN||0)/c.n:0,shipRet=real?sh.sRet+sh.mRet*avg:c.n?c.ship*(a.retN||0)/c.n:0,shipProc=c.ship-shipOk-shipRet;
   const direct=c.ship+c.cogs+dvvc+nemi+c.plat+c.ads,gp3=c.ok-direct;
@@ -1398,30 +1412,30 @@ V.kqkd=()=>{
   const pq=new Map();if(byProd&&PRODS)PRODS.rows.forEach(r=>{if(r.g!=='ok')return;const k=pkey(r.name);const o=pq.get(k)||{q:0,c:0};o.q+=r.qty;o.c+=r.cogs||0;pq.set(k,o)});
   const qOf=c=>c[2]!=null?(pq.get(c[2])||{}).q:[...pq.values()].reduce((t,o)=>t+o.q,0);
   // Mỗi dòng: tên, giá trị, kiểu (sec = mục lớn, h = dòng đậm, ind = dòng con, pct = tỷ lệ), có tô cảnh báo khi chi phí ≥ 10% doanh thu.
+  const noSh=shipOn?'':' (chưa gồm cước vận chuyển)';
   const L=[
     ['Doanh số gửi đi (0)',a=>a.sent,'h'],['Số đơn đã gửi',a=>a.n,'ind','n'],
     ['I. Doanh thu (đơn đã giao)',a=>a.ok,'sec'],['Hoàn',a=>a.ret,'ind'],['Đang giao (chưa có kết quả)',a=>a.proc,'ind'],
-    ['II. Chi phí = 1 + 2 + 3 + 4 + 5'+(T.plat?' (+ phí sàn)':''),a=>a.direct,'sec','cost'],
-    [shipOn?'1. Chi phí vận chuyển (cước thật theo file của hãng)':'1. Chi phí vận chuyển (ước tính)',a=>a.ship,'h','cost'],['a. Đơn thành công',a=>a.shipOk,'ind'],['b. Đơn hoàn',a=>a.shipRet,'ind'],['c. Đơn đang xử lý',a=>a.shipProc,'ind'],
+    ['II. Chi phí = 1 + 2 + 3 + 4 + 5'+(T.plat?' (+ phí sàn)':'')+noSh,a=>a.direct,'sec','cost'],
+    ...(shipOn?[[shMiss>shT.nFee?`1. Chi phí vận chuyển (tạm tính theo cước trung bình của ${N(shT.nFee)} đơn có trong file)`:'1. Chi phí vận chuyển (cước thật theo file của hãng)',a=>a.ship,'h','cost'],['a. Đơn thành công',a=>a.shipOk,'ind'],['b. Đơn hoàn',a=>a.shipRet,'ind'],['c. Đơn đang xử lý',a=>a.shipProc,'ind']]:[['1. Chi phí vận chuyển (chưa có cước thật)',()=>NaN,'h','none']]),
     ['2. Giá vốn hàng đã giao',a=>a.cogs,'h','cost'],...(byProd?[['a. Số lượng hàng đã bán (đã giao)',(a,c)=>qOf(c)||0,'ind','n'],['b. Giá vốn 1 sản phẩm',(a,c)=>{const q=qOf(c);return q?a.cogs/q:0},'ind','unit']]:[]),
     ['3. Chi phí dịch vụ vận chuyển (1% doanh thu + VAT 12%)',a=>a.dvvc,'h','cost'],['4. Chi phí dịch vụ NEMI (1% doanh thu)',a=>a.nemi,'h','cost'],...(T.plat?[['Phí sàn (Shopee, TikTok)',a=>a.plat,'ind','cost']]:[]),['5. Chi phí marketing (quảng cáo)',a=>a.ads,'h','cost'],
-    ['III. Lợi nhuận gộp = I − II',a=>a.gp3,'sec','res'],['Biên lợi nhuận / doanh thu = III ÷ I − chi phí chung',a=>a.ok?a.gp3/a.ok-ovI:NaN,'ind','pct'],['Biên lợi nhuận / doanh số = III ÷ (0) − chi phí chung',a=>a.sent?a.gp3/a.sent-ovS:NaN,'ind','pct'],
+    ['III. Lợi nhuận gộp = I − II'+noSh,a=>a.gp3,'sec','res'],['Biên lợi nhuận / doanh thu = III ÷ I − chi phí chung',a=>a.ok?a.gp3/a.ok-ovI:NaN,'ind','pct'],['Biên lợi nhuận / doanh số = III ÷ (0) − chi phí chung',a=>a.sent?a.gp3/a.sent-ovS:NaN,'ind','pct'],
     ['6. Chi phí test',a=>a.test,'h','cost','co'],
     ['7. Chi phí Việt Nam',a=>a.vn,'h','cost','co'],['a. Quản lý doanh nghiệp',a=>a.qldn,'ind',null,'co'],['b. Nguyên liệu',a=>a.nl,'ind',null,'co'],['c. Lương',a=>a.luong,'ind',null,'co'],
     ['8. Chi phí vận hành kho Philippines',a=>a.kho,'h','cost','co'],
-    ['IV. NET = III − 6 − 7 − 8',a=>a.net,'sec','res','co'],
+    ['IV. NET = III − 6 − 7 − 8'+noSh,a=>a.net,'sec','res','co'],
     ['Thu nhập khác',a=>a.tnk,'h',null,'co'],[T.cpkAuto?'Chi phí khác (5% NET)':'Chi phí khác',a=>a.cpk,'h','cost','co'],
-    ['V. Lợi nhuận = IV + thu nhập khác − chi phí khác',a=>a.profit,'sec','res','co'],['Biên lợi nhuận = V ÷ doanh số gửi đi',a=>a.sent?a.profit/a.sent:NaN,'ind','pct','co']];
-  const val=(v,kind)=>kind==='pct'?(isFinite(v)?`<span class="${v<0?'neg':''}">${P(v)}</span>`:'<span class="muted">–</span>'):kind==='n'||kind==='unit'?(v?N(v):'<span class="muted">0</span>'):(v?`<span class="${kind==='res'&&v<0?'neg':''}">${M(v)}</span>`:'<span class="muted">0</span>');
+    ['V. Lợi nhuận = IV + thu nhập khác − chi phí khác'+noSh,a=>a.profit,'sec','res','co'],['Biên lợi nhuận = V ÷ doanh số gửi đi',a=>a.sent?a.profit/a.sent:NaN,'ind','pct','co']];
+  const val=(v,kind)=>kind==='none'?'<span class="muted">chưa có</span>':kind==='pct'?(isFinite(v)?`<span class="${v<0?'neg':''}">${P(v)}</span>`:'<span class="muted">–</span>'):kind==='n'||kind==='unit'?(v?N(v):'<span class="muted">0</span>'):(v?`<span class="${kind==='res'&&v<0?'neg':''}">${M(v)}</span>`:'<span class="muted">0</span>');
   // Cột "Tỷ lệ": so với doanh số gửi đi (như form gốc); khoản chi từ 10% trở lên có nhãn cảnh báo.
-  const pctDT=(v,kind)=>{if(kind==='pct'||kind==='n'||kind==='unit'||!T.sent)return '';const x=v/T.sent;if(!isFinite(x)||!v)return '<span class="muted">–</span>';return kind==='cost'&&x>=.1?`<span class="pill p-warn" title="Khoản chi lớn: từ 10% doanh số gửi đi">${P(x)}</span>`:`<span class="${x<0?'neg':'muted'}">${P(x)}</span>`};
+  const pctDT=(v,kind)=>{if(kind==='none'||kind==='pct'||kind==='n'||kind==='unit'||!T.sent)return '';const x=v/T.sent;if(!isFinite(x)||!v)return '<span class="muted">–</span>';return kind==='cost'&&x>=.1?`<span class="pill p-warn" title="Khoản chi lớn: từ 10% doanh số gửi đi">${P(x)}</span>`:`<span class="${x<0?'neg':'muted'}">${P(x)}</span>`};
   const secOf=lab=>{const m=lab.match(/^(I|II|III|IV|V)\./);return m?{I:'s1',II:'s2',III:'s3',IV:'s4',V:'s5'}[m[1]]:''};
   const body=L.map(([lab,f,cls,kind,co])=>`<tr class="${cls==='sec'?'sec '+secOf(lab):cls==='h'?'h':''}${kind==='res'?' res':''}"><td class="${cls==='ind'?'ind':''}">${lab}</td>${cols.map((c,i)=>`<td>${i&&byProd&&co?'<span class="muted">–</span>':val(f(c[1],c),kind)}</td>${i===0?`<td>${pctDT(f(T,c),kind)}</td>`:''}`).join('')}</tr>`).join('');
   const oldSql=KP.old?`<span class="pill p-bad">Chưa tách cước theo trạng thái đơn ${tipT('Dòng 1a, 1b chưa tách được cước theo đơn thành công / hoàn: cần chạy file SQL 20261027000000_pl_detail.sql trên Supabase.')}</span>`:'';
   const missing=T.miss?`<span class="pill p-warn">${N(T.miss)} đơn chưa có giá vốn ${tipT('Đơn đã giao có sản phẩm chưa khớp giá nhập, phần đó đang tính giá vốn bằng 0. Sửa ở Quản trị → Giá vốn.')}</span>${Auth.ADMIN_TABS.giavon.includes(ME.role)?'<a class="btn ghost sm" href="admin#giavon">Mở Giá vốn</a>':''}`:'';
   const noTest=T.sent&&!(+(KP.other||{}).test>0)?`<span class="pill p-warn">Chưa nhập chi phí test ${tipT('Dòng 6 lấy số thật của tháng, nhập ở ô “Chi phí ngoài đơn hàng” bên dưới. Chưa nhập nên đang bằng 0.')}</span>`:'';
-  const shipPill=!T.sent?'':!KP.ship?`<span class="pill p-warn">Cước vận chuyển đang ước tính ${tipT('Dòng 1 đang nhân số đơn với mức cước trong thông số KPI. Để lấy cước thật: admin chạy file SQL 20261210010000_kqkd_real.sql trên Supabase, rồi tải file cước của hãng ở mục “Cước vận chuyển thực tế” bên dưới.')}</span>`
-    :!shipOn?`<span class="pill p-warn">Cước vận chuyển đang ước tính: chưa có file cước của kỳ này ${tipT('Dòng 1 đang nhân số đơn với mức cước trong thông số KPI. Tải file cước của hãng vận chuyển ở mục “Cước vận chuyển thực tế” bên dưới để lấy số thật.')}</span>`
+  const shipPill=!T.sent||!shipOn?''
     :shMiss?`<span class="pill p-warn">${N(shMiss)} / ${N(shMiss+shT.nFee)} đơn chưa có cước trong file ${tipT('Các đơn này tạm tính theo cước trung bình của những đơn đã có ('+M(Math.round(avg))+' đ / đơn). Tải thêm file cước của hãng để đủ.')}</span>`
     :`<span class="pill p-good">Cước thật: đủ ${N(shT.nFee)} đơn</span>`;
   const noAds=T.sent&&!T.usd?`<span class="pill p-warn">Chưa có chi phí quảng cáo ${tipT('Kỳ này chưa ai nhập chi phí ads (màn Chi phí ads), nên dòng 6 đang bằng 0.')}</span>`:'';
@@ -1437,13 +1451,17 @@ V.kqkd=()=>{
   // Ô số tóm tắt (đọc lướt) và cơ cấu chi phí: khoản nào chiếm nhiều nhất trên doanh số gửi đi.
   const mg=(v,b)=>b?`biên ${P(v/b)} trên doanh thu`:'chưa có doanh thu';
   const tile=(m,l,v,sub,neg)=>`<div class="kpi m-${m}"><div class="l">${l}</div><div class="v${neg?' neg':''}">${M(v)}</div><div class="n">${sub}</div></div>`;
-  const tiles=`<div class="kpis kpis4">${tile('k_sent','Doanh số gửi đi',T.sent,`${N(T.n)} đơn`)}${tile('k_ok','Doanh thu (đã giao)',T.ok,T.sent?`${P(T.ok/T.sent)} doanh số gửi đi`:'')}${tile('gp','Lợi nhuận gộp (III)',T.gp3,mg(T.gp3,T.ok),T.gp3<0)}${tile('k_net','Lợi nhuận (V)',T.profit,mg(T.profit,T.ok),T.profit<0)}</div>`;
+  // Chưa có cước thật: nói rõ lợi nhuận chưa trừ cước. Tách hai trường hợp: tải lỗi (bấm thử lại) và chưa có file.
+  const shipNote=!T.sent||shipOn?'':KP.shipErr&&!/ship_real_report|schema cache|could not find/i.test(KP.shipErr)
+    ?`<div class="msg warn" role="alert"><b>Chưa tải được cước vận chuyển thật.</b> Các dòng chi phí và lợi nhuận bên dưới chưa trừ cước, nên lợi nhuận đang cao hơn thực tế. <button type="button" class="btn ghost sm" data-shipretry>Tải lại cước</button></div>`
+    :`<div class="msg warn" role="status"><b>Kỳ này chưa có file cước của hãng.</b> Các dòng chi phí và lợi nhuận bên dưới chưa trừ cước vận chuyển, nên lợi nhuận đang cao hơn thực tế. Tải file ở mục “Cước vận chuyển thực tế” bên dưới.</div>`;
+  const tiles=`<div class="kpis kpis4">${tile('k_sent','Doanh số gửi đi',T.sent,`${N(T.n)} đơn`)}${tile('k_ok','Doanh thu (đã giao)',T.ok,T.sent?`${P(T.ok/T.sent)} doanh số gửi đi`:'')}${tile('gp','Lợi nhuận gộp (III)',T.gp3,shipOn?mg(T.gp3,T.ok):'chưa trừ cước vận chuyển',T.gp3<0)}${tile('k_net','Lợi nhuận (V)',T.profit,shipOn?mg(T.profit,T.ok):'chưa trừ cước vận chuyển',T.profit<0)}</div>`;
   const CI=[['Giá vốn',T.cogs],['Quảng cáo',T.ads],['Vận chuyển',T.ship],['Phí DV vận chuyển',T.dvvc],['Phí NEMI',T.nemi],['Phí sàn',T.plat],['Test',T.test],['Chi phí Việt Nam',T.vn],['Kho Philippines',T.kho],['Chi phí khác',T.cpk]].filter(x=>x[1]>0).sort((a,b)=>b[1]-a[1]);
   const cmax=Math.max(1,...CI.map(x=>x[1])),csum=CI.reduce((t,x)=>t+x[1],0);
   const costCard=CI.length?`<div class="card c-amber"><div class="cardhead"><div><h2>Cơ cấu chi phí ${tipT('Từng khoản chi trong khoảng đang xem, xếp từ lớn đến nhỏ. % là so với doanh số gửi đi; thanh dài nhất là khoản chi lớn nhất.')}</h2></div><div class="muted">Tổng chi ${M(csum)}${T.sent?` · ${P(csum/T.sent)} doanh số gửi đi`:''}</div></div>
     <div class="costbars">${CI.map(([l,v],i)=>`<div class="cb${i===0?' top':''}"><span class="cl">${l}</span><span class="ct"><i style="width:${(v/cmax*100).toFixed(1)}%"></i></span><span class="cv">${M(v)}</span><span class="cp">${T.sent?P(v/T.sent):'–'}</span></div>`).join('')}</div></div>`:'';
   const modeSeg=`<div class="seg" role="group" aria-label="Cột của báo cáo">${[...(multiProj?[['proj','Theo dự án']]:[]),['team','Theo team'],['prod','Theo sản phẩm']].map(([k,l])=>`<button type="button" data-kqmode="${k}" class="${(kqMode===k||(k==='team'&&kqMode==='proj'&&!multiProj))?'on':''}" aria-pressed="${kqMode===k||(k==='team'&&kqMode==='proj'&&!multiProj)}">${l}</button>`).join('')}</div>`;
-  return `${tiles}${kqFbNote(s.usd_vnd)}${costCard}<div class="card pl c-green"><div class="cardhead"><div><h2>Báo cáo kết quả kinh doanh · ${esc(rangeLabel())}</h2></div><div class="page-actions">${modeSeg}${exportBtn('tPL')}</div></div>
+  return `${shipNote}${tiles}${kqFbNote(s.usd_vnd)}${costCard}<div class="card pl c-green"><div class="cardhead"><div><h2>Báo cáo kết quả kinh doanh · ${esc(rangeLabel())}</h2></div><div class="page-actions">${modeSeg}${exportBtn('tPL')}</div></div>
     ${(()=>{const fl=F.ch!=='all'||F.mkt;const nf=fl&&KP.noFlt?`<span class="pill p-warn">Chưa lọc theo kênh / thị trường ${tipT('Báo cáo đang hiện số của mọi kênh. Admin chạy file SQL 20261111000000_kqkd_filters.sql trên Supabase để lọc được.')}</span>`:'';
       const sh=fl&&!KP.noFlt&&KP.allOk?`<span class="pill p-info">Chi phí chung chia theo doanh thu: ${P(T0.ok/KP.allOk)} ${tipT('Chi phí nhập cho “Cả công ty” được chia theo tỷ lệ doanh thu đã giao của phần đang lọc trên toàn công ty. Chi phí nhập riêng cho kênh đang xem thì tính trọn, không chia.')}</span>`:'';
       return oldSql||missing||noAds||noTest||shipPill||nf||sh?`<div class="warnrow">${nf}${oldSql}${missing}${noAds}${noTest}${shipPill}${sh}</div>`:''})()}
@@ -1484,7 +1502,7 @@ function shipCard(){
   return `<div class="card c-blue" id="sf"><div class="cardhead"><div><h2>Cước vận chuyển thực tế ${tipT('Dòng “1. Chi phí vận chuyển” của báo cáo lấy cước thật từ các file này, ghép với đơn theo mã vận đơn. Mức cước / đơn trong thông số KPI chỉ dùng cho bảng KPI nhân sự.')}</h2><p class="hint keep">Tải file đối soát / bảng kê cước của hãng vận chuyển (J&amp;T, GPX…): cần cột <b>mã vận đơn</b> và cột <b>cước</b>. Tải lại file mới thì mã trùng được thay bằng số mới.</p></div></div>
     ${need?'<div class="msg warn" role="status">Chưa dùng được: admin chạy file SQL 20261210010000_kqkd_real.sql trên Supabase trước.</div>':''}
     ${CAN_KSET&&!SF.rows?`<div class="formrow"><label for="sfFile" class="muted">Chọn file cước (.xlsx, .csv)</label><input type="file" id="sfFile" accept=".xlsx,.xls,.csv" style="max-width:100%"></div>`:''}${CAN_KSET?'':'<p class="muted">Chỉ admin và kế toán tải được file cước.</p>'}
-    ${SF.msg?`<div class="msg ${SF.cls}" role="status">${SF.msg}</div>`:''}${prev}${SF.files===null&&!need?'<div class="skel" style="height:12px;margin-top:12px"></div>':list||(need?'':'<p class="muted" style="margin-top:12px">Chưa có file cước nào: báo cáo đang dùng mức cước ước tính.</p>')}</div>`;
+    ${SF.msg?`<div class="msg ${SF.cls}" role="status">${SF.msg}</div>`:''}${prev}${SF.files===null&&!need?'<div class="skel" style="height:12px;margin-top:12px"></div>':list||(need?'':'<p class="muted" style="margin-top:12px">Chưa có file cước nào: báo cáo chưa trừ cước vận chuyển.</p>')}</div>`;
 }
 function sfRead(file){
   SF.msg='';SF.cls='';
@@ -2097,6 +2115,7 @@ document.addEventListener('click',e=>{
   const sfd=e.target.closest('[data-sfdel]');if(sfd){const f=sfd.dataset.sfdel;if(SF.arm!==f){SF.arm=f;render();return}SF.arm='';
     sbc.rpc('ship_fees_delete_file',{p_file:f}).then(({error})=>{if(error){SF.msg='Chưa xoá được: '+esc(error.message);SF.cls='neg'}else{SF.msg='';Shell.toast('Đã xoá cước của file '+f+'.')}KP.key='';sfLoadFiles();render()});return}
   if(SF.arm){SF.arm='';render()}
+  if(e.target.closest('[data-shipretry]')){KP.key='';render();return}
   const kq=e.target.closest('[data-kqmode]');if(kq){kqMode=kq.dataset.kqmode;store.set('kqmode2',kqMode);render();return}
   const km=e.target.closest('[data-kmode]');if(km&&!RD_ONLY){kMode=km.dataset.kmode;store.set('kmode',kMode);kWho='';render();return}
   if(e.target.closest('#kSetBtn')){kSetOpen=!kSetOpen;render();return}
