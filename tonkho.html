@@ -9,7 +9,7 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Be+Vietnam+Pro:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap">
-<script src="js/i18n.js?v=20261227b"></script>
+<script src="js/i18n.js?v=20261227c"></script>
 <link rel="icon" type="image/png" href="img/favicon.png">
 <link rel="stylesheet" href="css/app.css?v=20261223f">
 </head>
@@ -1004,8 +1004,8 @@
       if (m.transfer_id) { const k = m.transfer_id + "|" + m.product_key; if (seen.has(k)) return; seen.add(k);
         const pair = MOVES.filter((x) => x.transfer_id === m.transfer_id && x.product_key === m.product_key);
         const from = pair.find((x) => x.kind === "chuyen_di"), to = pair.find((x) => x.kind === "chuyen_den");
-        rows.push({ k: "chuyen", id: "t:" + m.transfer_id, day: m.day, kind: "Chuyển kho", wh: `${esc(whName(from ? from.wh_id : ""))} → ${esc(whName(to ? to.wh_id : ""))}`, code: m.code, name: m.name, qty: Q(Math.abs(m.qty)), who: m.created_by_name, note: m.note, at: m.created_at });
-      } else rows.push({ k: m.kind, id: "m:" + m.id, pos: !!m.source_id, day: m.day, kind: KIND[m.kind], wh: esc(whName(m.wh_id)), code: m.code, name: m.name, qty: (m.qty > 0 ? "+" : "−") + Q(Math.abs(m.qty)), who: m.created_by_name, note: m.note, at: m.created_at });
+        rows.push({ k: "chuyen", id: "t:" + m.transfer_id, day: m.day, kind: "Chuyển kho", wh: `${esc(whName(from ? from.wh_id : ""))} → ${esc(whName(to ? to.wh_id : ""))}`, late: !!(pair.length && pair.every((x) => asOf(x.wh_id) && x.day < asOf(x.wh_id))), code: m.code, name: m.name, qty: Q(Math.abs(m.qty)), who: m.created_by_name, note: m.note, at: m.created_at });
+      } else rows.push({ k: m.kind, id: "m:" + m.id, pos: !!m.source_id, day: m.day, kind: KIND[m.kind], wh: esc(whName(m.wh_id)), late: !!(asOf(m.wh_id) && m.day < asOf(m.wh_id)), code: m.code, name: m.name, qty: (m.qty > 0 ? "+" : "−") + Q(Math.abs(m.qty)), who: m.created_by_name, note: m.note, at: m.created_at });
     });
     // Lọc theo loại phiếu (kiểu POS: Nhập hàng / Chuyển kho / Điều chỉnh) và tìm theo mã, tên.
     const PF = [["all", "Tất cả", () => true], ["nhap", "Nhập kho", (r) => r.k === "nhap"], ["pos", "Nhập từ POS", (r) => r.pos], ["chuyen", "Chuyển kho", (r) => r.k === "chuyen"], ["dieu_chinh", "Điều chỉnh / kiểm lẻ", (r) => r.k === "dieu_chinh"]];
@@ -1020,7 +1020,7 @@
       ${form && !form.at ? vForm() : ""}${pbar}
       ${all0 && !view.length ? Shell.empty("inbox", "Không có phiếu khớp", "Thử bỏ bớt bộ lọc hoặc từ khoá.", "") : ""}
       ${view.length ? `<div class="tw" style="margin-top:4px"><table><thead><tr><th class="l">Ngày</th><th class="l">Loại</th><th class="l">Kho</th><th class="l">Sản phẩm</th><th>Số lượng</th><th class="l">Người tạo · ghi chú</th>${CAN_WRITE ? "<th></th>" : ""}</tr></thead><tbody>
-        ${view.map((r) => `<tr><td class="l">${fmtD(r.day)}</td><td class="l">${r.kind}${r.pos ? ' <span class="pill p-info">Từ POS</span>' : ""}</td><td class="l">${r.wh}</td><td class="l"><b>${esc(r.name || r.code)}</b><div class="sub2 mono">${esc(r.code)}</div></td><td>${r.qty}</td><td class="l muted" style="white-space:normal">${esc(r.who || "")}${r.note ? " · " + esc(r.note) : ""}</td>${CAN_WRITE ? `<td class="actions">${delBtn(r)}</td>` : ""}</tr>`).join("")}
+        ${view.map((r) => `<tr><td class="l">${fmtD(r.day)}</td><td class="l">${r.kind}${r.pos ? ' <span class="pill p-info">Từ POS</span>' : ""}${r.late ? ' <span class="pill p-mute" title="Ngày của phiếu trước mốc kiểm kho hiện tại nên không còn tính vào tồn">Trước mốc, không tính</span>' : ""}</td><td class="l">${r.wh}</td><td class="l"><b>${esc(r.name || r.code)}</b><div class="sub2 mono">${esc(r.code)}</div></td><td>${r.qty}</td><td class="l muted" style="white-space:normal">${esc(r.who || "")}${r.note ? " · " + esc(r.note) : ""}</td>${CAN_WRITE ? `<td class="actions">${delBtn(r)}</td>` : ""}</tr>`).join("")}
       </tbody></table></div><p class="hint keep" style="margin-top:8px">Hiện 300 phiếu gần nhất.</p>` : (form || all0 ? "" : Shell.empty("receipt", "Chưa có phiếu kho", "Phiếu nhập, chuyển kho, điều chỉnh sẽ hiện ở đây.", ""))}</div>`;
   }
   async function saveForm() {
@@ -1039,6 +1039,9 @@
       if (f.kind === "chuyen") { const cur = onHand(f.wh, pk(l.code)); if (cur != null && +l.qty > cur) return bad(`Dòng ${i + 1} (${esc(l.code)}): ${esc(whName(f.wh))} chỉ còn ${Q(cur)}, không chuyển ${Q(+l.qty)} được. Kiểm tra lại số, hoặc điều chỉnh tồn trước.`); }
       if (f.kind === "dieu_chinh" && onHand(f.wh, pk(l.code)) == null && !asOf(f.wh)) return bad(`${esc(whName(f.wh))} chưa kiểm kho: nhập số kiểm kho trước rồi mới điều chỉnh.`);
     }
+    // Điều chỉnh ghi ngày trước mốc kiểm kho thì không vào tồn: chặn và chỉ cách làm đúng.
+    const base0 = asOf(f.wh);
+    if (f.kind === "dieu_chinh" && f.at !== "kiem" && base0 && f.day < base0) return bad(`${esc(whName(f.wh))} đang tính tồn từ mốc kiểm kho đầu ngày ${fmtD(base0)}, nên phiếu điều chỉnh ngày ${fmtD(f.day)} sẽ không có tác dụng. Chọn ngày từ ${fmtD(base0)} trở đi. Nếu là số đếm cuối ngày ${fmtD(addDay(base0, -1))} thì vào tab Kiểm kho, bấm “Kiểm lẻ vài mã”.`);
     const dup = lines.find((l, i) => lines.findIndex((x) => pk(x.code) === pk(l.code)) !== i);
     if (dup) return bad(`Mã ${esc(dup.code)} bị nhập hai lần: gộp vào một dòng.`);
     const mk = (l, kind, wh, qty) => ({ day: f.day, wh_id: wh, kind, product_key: pk(l.code), code: l.code.trim(), name: l.name || null, qty, note: f.note || null, created_by_name: WHO });
