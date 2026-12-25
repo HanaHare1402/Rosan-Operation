@@ -764,7 +764,7 @@
       <td class="l mono">${s.api_key_hint ? "••••" + esc(s.api_key_hint) : '<span class="pill p-warn">Chưa có</span>'}</td>
       <td class="l">${progressCell(s)}</td>
       <td class="actions"><button class="lnk" data-act="sync">Đồng bộ</button><button class="lnk" data-act="test">Thử kết nối</button>
-        <details class="more"><summary aria-label="Thao tác khác">⋯</summary><div class="menu"><button data-act="editshop">Sửa shop</button><button data-act="key">Đặt API key</button><button data-act="sample">Xem đơn mẫu</button><button data-act="probe_stock">Xem phiếu nhập kho mẫu</button><button data-act="reset">Kéo lại từ mốc</button></div></details></td></tr>`).join("") || `<tr><td colspan="6">${Shell.empty("plug", "Chưa có shop nào", "Bấm “+ Thêm shop”, điền Shop ID trên POS, rồi đặt API key.")}</td></tr>`;
+        <details class="more"><summary aria-label="Thao tác khác">⋯</summary><div class="menu"><button data-act="editshop">Sửa shop</button><button data-act="key">Đặt API key</button><button data-act="sample">Xem đơn mẫu</button><button data-act="probe_stock">Xem phiếu nhập kho mẫu</button><button data-act="probe_combo">Xem combo trên POS</button><button data-act="reset">Kéo lại từ mốc</button></div></details></td></tr>`).join("") || `<tr><td colspan="6">${Shell.empty("plug", "Chưa có shop nào", "Bấm “+ Thêm shop”, điền Shop ID trên POS, rồi đặt API key.")}</td></tr>`;
     const cur = $("#kfShop").value;
     $("#kfShop").innerHTML = shops.map((s) => `<option value="${esc(s.id)}" ${s.id === cur ? "selected" : ""}>${esc(s.name)}${s.api_key_hint ? " (đã có key)" : ""}</option>`).join("");
     schedulePoll();
@@ -827,6 +827,20 @@
           <div class="formrow"><button class="btn sm" type="button" id="probeCopy">Sao chép</button><span class="fmsg" id="probeMsg"></span></div><pre class="raw" id="probeRaw">${esc(txt)}</pre>`);
         $("#probeCopy").onclick = async () => { try { await navigator.clipboard.writeText(txt); say($("#probeMsg"), "Đã sao chép.", "pos"); } catch (e) { say($("#probeMsg"), "Không sao chép được, hãy bôi đen khung dưới rồi Ctrl + C.", "neg"); } };
       } catch (err) { say($("#shopsMsg"), "Chưa hỏi được POS: " + esc(err.message), "neg"); }
+      return;
+    }
+    // Xem POS khai báo combo (sản phẩm cha → sản phẩm con) thế nào ở mọi shop: chỉ đọc.
+    if (act === "probe_combo") {
+      say($("#shopsMsg"), "Đang xem combo của mọi shop trên POS, có thể mất tới 1 phút…", "muted");
+      try {
+        const r = await Auth.callFn("pos", { action: "probe_combo" }); say($("#shopsMsg"), "", "");
+        if (!r.shops) throw new Error("Phần xem combo chưa cập nhật xong trên máy chủ, thử lại sau vài phút.");
+        const n = (v) => Number(v || 0).toLocaleString("vi-VN"), txt = JSON.stringify(r.shops, null, 1);
+        showOut("Combo trên POS", `<p class="hint">Web chỉ đọc, chưa ghi gì. Số đơn là các đơn mới nhất của mỗi shop. Bấm “Sao chép” rồi gửi cho người phát triển.</p>
+          <div class="tw"><table><thead><tr><th class="l">Shop</th><th>Combo POS khai báo</th><th>Có ghi món con</th><th>Dòng combo trong đơn</th><th>Dòng có kèm món con</th><th>Mã giống combo, POS chưa khai báo</th></tr></thead><tbody>${r.shops.map((x) => `<tr><td class="l" style="white-space:normal">${esc(x.shop)}${x.errors.length ? `<div class="sub2 neg">${esc(x.errors.join("; "))}</div>` : ""}</td><td>${n(x.catalog.total)}${x.catalog.partial ? "+" : ""}</td><td>${n(x.catalog.with_parts)}</td><td>${n(x.orders.composite)}<div class="sub2">trong ${n(x.orders.read)} đơn</div></td><td>${n(x.orders.with_parts)}</td><td>${n(x.orders.like_not_composite)}</td></tr>`).join("") || '<tr><td colspan="6" class="l muted">Chưa có shop nào đang bán và đã đặt API key.</td></tr>'}</tbody></table></div>
+          <div class="formrow"><button class="btn sm" type="button" id="probeCopy">Sao chép</button><span class="fmsg" id="probeMsg" role="status"></span></div><pre class="raw" id="probeRaw">${esc(txt)}</pre>`);
+        $("#probeCopy").onclick = async () => { try { await navigator.clipboard.writeText(txt); say($("#probeMsg"), "Đã sao chép.", "pos"); } catch (e) { say($("#probeMsg"), "Không sao chép được, hãy bôi đen khung dưới rồi Ctrl + C.", "neg"); } };
+      } catch (err) { say($("#shopsMsg"), "Chưa xem được combo trên POS: " + esc(err.message), "neg"); }
       return;
     }
     say($("#shopsMsg"), (act === "test" ? "Đang thử kết nối " : "Đang lấy đơn mẫu của ") + esc(s.name) + "…", "muted");
