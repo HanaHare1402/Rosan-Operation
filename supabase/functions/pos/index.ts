@@ -169,7 +169,7 @@ async function probeCombo(sb: any, deadline: number) {
   const part = (p: any) => {
     const vid = String(p?.variation_id ?? p?.component_id ?? p?.id ?? ""); if (vid) need.add(vid);
     const vi = p?.variation_info || p?.component || p?.variation || {};
-    return { vid, qty: Number(p?.quantity ?? p?.count ?? 1), code: s80(vi?.product_display_id ?? vi?.product?.display_id ?? vi?.display_id), name: s80(vi?.name ?? vi?.product?.name) };
+    return { vid, qty: Number(p?.quantity ?? p?.count ?? 1), ...(p?.item_quantity != null ? { item_qty: Number(p.item_quantity) } : {}), code: s80(vi?.product_display_id ?? vi?.product?.display_id ?? vi?.display_id), name: s80(vi?.name ?? vi?.product?.name) };
   };
   await Promise.all(((shops || []) as Shop[]).filter((s) => s.pos_shop_id).map(async (shop) => {
     const r: any = { shop: shop.name, catalog: { total: 0, with_parts: 0, partial: false, items: [] }, orders: { read: 0, lines: 0, composite: 0, with_parts: 0, like_combo: 0, like_not_composite: 0, item_keys: [], part_keys: [], samples: [], not_declared: {} }, errors: [] };
@@ -205,7 +205,9 @@ async function probeCombo(sb: any, deadline: number) {
             if (like(code)) { o.like_combo++; if (!i?.is_composite && !ps.length) { o.like_not_composite++; o.not_declared[code.slice(0, 80)] = (o.not_declared[code.slice(0, 80)] || 0) + 1; } }
           }
           // Giữ đủ mọi dòng của đơn mẫu để biết POS có ghi thêm món con thành dòng riêng (tính hai lần) không.
-          if (keep && o.samples.length < 4) o.samples.push(items.map((i) => ({ code: s80(i?.variation_info?.product_display_id ?? i?.variation_info?.display_id), name: s80(i?.variation_info?.name), qty: i?.quantity, is_composite: !!i?.is_composite, parts: arr(i?.components).map(part) })));
+          // Ưu tiên giữ đơn mua từ 2 combo trở lên: để biết POS ghi số lượng món con theo 1 combo hay đã nhân.
+          const many = items.some((i) => arr(i?.components).length && Number(i?.quantity) > 1);
+          if (keep && (many ? (o.multi = (o.multi || 0) + 1) <= 8 : (o.single = (o.single || 0) + 1) <= 4)) o.samples.push(items.map((i) => ({ code: s80(i?.variation_info?.product_display_id ?? i?.variation_info?.display_id), name: s80(i?.variation_info?.name), qty: i?.quantity, is_composite: !!i?.is_composite, parts: arr(i?.components).map(part) })));
         }
         if (list.length < PAGE_SIZE) break;
       }

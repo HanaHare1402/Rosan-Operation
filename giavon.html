@@ -71,10 +71,12 @@
     }
   }
 
-  const METHOD = "Ưu tiên số trong file giá vốn kế toán tải lên (nút “Tải file giá vốn”). Tháng chưa có giá trong file thì lấy giá gần nhất về thời gian giữa: giá nhập gần nhất (đơn giá VNĐ của lần nhập gần nhất tính đến ngày cuối tháng) và giá vốn đang áp dụng gần nhất (tháng gần nhất trước đó trong file), lấy từ dữ liệu nhập hàng ở Cài đặt → Giá vốn. Chưa có lần nhập nào trước đó thì lấy lần nhập sớm nhất. Combo = tổng giá vốn từng món × số lượng món trong combo. Ô có ▲ / ▼: giá đổi so với tháng liền trước (tăng là xấu, giảm là tốt).";
+  const METHOD = "Ưu tiên số trong file giá vốn kế toán tải lên (nút “Tải file giá vốn”). Tháng chưa có giá trong file thì lấy giá gần nhất về thời gian giữa: giá nhập gần nhất (đơn giá VNĐ của lần nhập gần nhất tính đến ngày cuối tháng) và giá vốn đang áp dụng gần nhất (tháng gần nhất trước đó trong file), lấy từ dữ liệu nhập hàng ở Cài đặt → Giá vốn. Chưa có lần nhập nào trước đó thì lấy lần nhập sớm nhất. Combo = tổng giá vốn từng món × số lượng món trong combo. Ô có ▲ / ▼: giá đổi so với tháng liền trước (tăng là xấu, giảm là tốt). Từ tháng 1/2027: giá vốn lấy từ trang Mua hàng, là giá của lô đã về gần nhất tính đến cuối tháng (gồm tiền hàng, phí và cước); file giá vốn chỉ còn dùng cho năm 2026 trở về trước.";
 
   // ---------- trạng thái ----------
   let loading = true, loadedAt = null, err = "", ROWS = [], minMonth = curMonth;
+  // Từ 01/2027 giá vốn lấy từ Mua hàng (hàm po_lot_prices, SQL 20261227010000). LOTS = null: database chưa chạy SQL, giữ cách cũ.
+  const P27 = "2027-01"; let LOTS = null; const is27 = (m) => !!LOTS && m >= P27;
   // Giá vốn kế toán tải lên từ file (bảng cost_monthly). CM_ERR: database chưa có bảng.
   let CM_ERR = "", HAS_FILE = false, IMP = null;
   // ED: ô giá đang sửa tay { r: dòng, m: "yyyy-mm", err, saving }. SHOWN: các dòng đang hiện trong bảng.
@@ -85,7 +87,7 @@
   // ---------- tải dữ liệu ----------
   async function load() {
     loading = true; err = ""; paint();
-    const [w, r, k, p, a, cm, ppn, aco, vn] = await Promise.all([
+    const [w, r, k, p, a, cm, ppn, aco, vn, lo] = await Promise.all([
       sb.from("warehouses").select("*").order("sort"),
       sb.rpc("stock_report_all"),
       sb.rpc("stock_kit_list_all"),
@@ -95,7 +97,9 @@
       fetchAll(() => sb.from("pos_products").select("variation_id,code,vcode,name").order("variation_id")),
       costOverview(),
       fetchAll(() => sb.from("stock_vkey_name").select("k,canon").order("k")),   // Kho sách: mã → mã chính (cùng tên / gộp tay riêng)
+      sb.rpc("po_lot_prices"),
     ]);
+    LOTS = lo && !lo.error && Array.isArray(lo.data) ? lo.data : null;
     if (aco.error) Shell.toast("Chưa tải được bảng tự khớp mã giá vốn, một số mã có thể đang hiện thiếu giá vốn. Tải lại trang sau ít phút.", { err: true });
     CM_ERR = cm.error ? (/cost_monthly|relation|schema cache|does not exist/i.test(cm.error.message || "") ? "sql" : cm.error.message) : "";
     loading = false; loadedAt = new Date();
@@ -124,6 +128,11 @@
       [byCode.get(k), byName.get(low(name)), byName.get(k), au && byCode.get(au), ...(PN.get(low(code)) || []).map((n) => byName.get(n))].forEach((l) => (l || []).forEach((x) => { if (!seen.has(x.id)) { seen.add(x.id); out.push(x); } }));
       return out.sort((x, y) => x.d < y.d ? -1 : x.d > y.d ? 1 : x.id - y.id);
     };
+    // Lô hàng đã về ở Mua hàng, khớp như hàm cost_po trên database: mã, mã gán tay, mã POS, tên tiếng Anh.
+    const lc = new Map(), le = new Map(), lp = new Map(); (LOTS || []).forEach((x, i) => { const v = { id: i, d: x.d, v: +x.v }; put(lc, low(x.code), v); put(le, low(x.en), v); put(lp, low(x.pk), v); });
+    const lhist = (code, name) => { const c0 = low(code), k = low(AL.get(c0) || code), out = new Map();
+      [lc.get(k), le.get(k), lp.get(c0), le.get(low(name)), ...(PN.get(c0) || []).map((n) => le.get(n))].forEach((l) => (l || []).forEach((x) => out.set(x.id, x)));
+      return [...out.values()].sort((x, y) => x.id - y.id); };   // hàm trả về đã xếp theo ngày về
     const at = (h, day) => { if (!h.length) return null; let v = null; for (const x of h) { if (x.d <= day) v = x.v; else break; } return v == null ? h[0].v : v; };
     const whName = new Map(whs.map((x) => [x.id, String(x.name || x.id).replace(/^kho\s+/i, "")]));
     const whName2 = (id) => { const n = whName.get(id) || id; return n.charAt(0).toUpperCase() + n.slice(1); };
@@ -151,7 +160,7 @@
     kits.forEach((x) => {
       const parts = (x.parts || []).filter((y) => y && y.code);
       if (!parts.length || (parts.length === 1 && +(parts[0].qty || 1) === 1 && low(parts[0].code) === low(x.code))) return;
-      const items = parts.map((y) => { const s = single(y.code); return { code: y.code, qty: +y.qty || 1, s, h: s ? null : hist(y.code, "") }; });
+      const items = parts.map((y) => { const s = single(y.code); return { code: y.code, qty: +y.qty || 1, s, h: s ? null : hist(y.code, ""), l: s ? null : lhist(y.code, "") }; });
       const grp = new Set(); items.forEach((y) => y.s && y.s.grp.forEach((g) => grp.add(g)));
       C.push({ key: "c:" + low(x.code), kind: "combo", code: x.code, grp,
         name: items.map((y) => (y.s && y.s.name ? y.s.name : y.code) + (y.qty !== 1 ? " × " + N(y.qty) : "")).join(" + "),
@@ -172,6 +181,7 @@
     all.forEach((o) => { if (o.file) return; const pc = pcOf(o) || (o.alt && o.alt[0]), f = pc && !usedF.has(low(pc)) ? F.get(low(pc)) : null; if (!f) return; usedF.add(low(pc)); useF(o, f); });
     usedF.forEach((k) => F.delete(k));
     F.forEach((f, k) => all.push({ key: "f:" + k, kind: isCombo(f.kind) ? "combo" : "don", code: f.sku, name: f.name || "", grp: new Set([f.grp || "Chưa rõ nhóm"]), file: f, h: [] }));
+    all.forEach((o) => { o.l = lhist(o.code, o.items ? "" : o.name); [...(o.alt || []), pcOf(o)].forEach((c) => { if (!o.l.length && c) o.l = lhist(c, o.name); }); });
     const ord = (o) => o.kind === "combo" ? 1 : 0;
     ROWS = all.sort((a, b) => ord(a) - ord(b) || cmp(a, b)).map((o) => Object.assign(o, { grpTxt: [...o.grp].join(", ") || "Chưa rõ kho" }));
   }
@@ -197,7 +207,13 @@
   // Combo: giá file của combo (tháng m, rồi tháng gần nhất trước đó); không có thì cộng giá từng món theo cách trên.
   function prevFile(r, m) { let pf = null; if (r.file) r.file.m.forEach((c, mm) => { if (mm < m && (!pf || mm > pf[0])) pf = [mm, c]; }); return pf; }
   function purOnly(h, m) { if (!h || !h.length) return null; const e = mEnd(m); let v = null; for (const x of h) { if (x.d <= e) v = x; else break; } return v; }
+  // Từ 01/2027: lô về gần nhất tính đến cuối tháng (chưa có lô nào trước đó thì lấy lô đầu tiên). Combo: mã có sẵn trong Mua hàng, không thì cộng từng món.
+  function val27(r, m) {
+    const v = (purOnly(r.l, m) || (r.l && r.l[0]) || {}).v; if (v != null || !r.items) return v == null ? null : v;
+    let t = 0; for (const y of r.items) { const c = val27(y.s || y, m); if (c == null) return null; t += c * y.qty; } return t;
+  }
   function valFor(r, m) {
+    if (is27(m)) return val27(r, m);
     if (r.file && r.file.m.has(m)) return r.file.m.get(m);
     const pf = prevFile(r, m);
     if (r.items) {
@@ -212,9 +228,9 @@
   }
   // r._s[j] = true khi số lấy đúng tháng đó trong file kế toán tải lên; còn lại là tạm tính (dấu ≈).
   // Lần nhập hàng gần nhất (theo ngày về hàng) của một mã: đơn giá VNĐ + ngày, lấy từ dữ liệu nhập hàng (gồm Google Sheet).
-  const lastPur = (r) => (r.h && r.h.length ? r.h[r.h.length - 1] : null);
+  const lastPur = (r) => { const h = is27(curMonth) ? r.l : r.h; return h && h.length ? h[h.length - 1] : null; };
   const dmy = (d) => (d ? d.slice(8, 10) + "/" + d.slice(5, 7) + "/" + d.slice(0, 4) : "");
-  function costs(r, ms) { const k = ms.join(","); if (r._k !== k) { r._k = k; r._s = ms.map((m) => !!(r.file && r.file.m.has(m))); r._c = ms.map((m) => valFor(r, m)); } return r._c; }
+  function costs(r, ms) { const k = ms.join(","); if (r._k !== k) { r._k = k; r._s = ms.map((m) => is27(m) || !!(r.file && r.file.m.has(m))); r._c = ms.map((m) => valFor(r, m)); } return r._c; }
 
   // ---------- vẽ ----------
   function fresh() {
@@ -245,10 +261,11 @@
       <div class="kpi primary"><div class="l">Mã hàng đang xem ${tip("Đơn lẻ: mã hàng trong kho. Combo: mã bán trên POS gồm nhiều món (khai báo ở Kho hàng → Combo, hoặc tự tách theo tên “A + B”, “A x2”).")}</div><div class="v">${N(rows.length)}</div><div class="n">${N(nDon)} đơn lẻ · ${N(nCombo)} combo</div></div>
       <div class="kpi"><div class="l">Tăng giá trong ${lm.toLowerCase()} ${tip("Số mã có giá vốn cuối tháng cao hơn tháng liền trước.")}</div><div class="v">${N(up)}</div><div class="n">${up ? '<span class="delta bad">▲ tăng so với tháng trước</span>' : '<span class="delta flat">không mã nào tăng</span>'}</div></div>
       <div class="kpi"><div class="l">Giảm giá trong ${lm.toLowerCase()} ${tip("Số mã có giá vốn cuối tháng thấp hơn tháng liền trước.")}</div><div class="v">${N(dn)}</div><div class="n">${dn ? '<span class="delta good">▼ giảm so với tháng trước</span>' : '<span class="delta flat">không mã nào giảm</span>'}</div></div>
-      <div class="kpi"><div class="l">Chưa có giá vốn ${tip("Mã không có giá trong file giá vốn đã tải lên và cũng chưa khớp được với dữ liệu nhập hàng (combo: thiếu giá ít nhất một món). Bổ sung vào file rồi tải lại, hoặc gán mã ở Cài đặt → Giá vốn.")}</div><div class="v">${N(miss)}</div><div class="n">${miss ? `<span class="pill p-warn">Cần bổ sung</span> <a class="lnk" href="admin#giavon">Mở Cài đặt → Giá vốn</a>` : '<span class="pill p-good">✓ Đủ giá vốn</span>'}</div></div></div>`;
+      <div class="kpi"><div class="l">Chưa có giá vốn ${tip("Mã không có giá trong file giá vốn đã tải lên và cũng chưa khớp được với dữ liệu nhập hàng (combo: thiếu giá ít nhất một món). Bổ sung vào file rồi tải lại, hoặc gán mã ở Cài đặt → Giá vốn. Từ tháng 1/2027: nhập đơn mua và nhận hàng ở trang Mua hàng.")}</div><div class="v">${N(miss)}</div><div class="n">${miss ? `<span class="pill p-warn">Cần bổ sung</span> <a class="lnk" href="admin#giavon">Mở Cài đặt → Giá vốn</a>` : '<span class="pill p-good">✓ Đủ giá vốn</span>'}</div></div></div>`;
 
     const title = `<div class="bctitle"><h2>Bảng giá vốn ${tip(METHOD)}</h2><p>Nhóm hàng: ${S.grp === "all" ? "Tất cả" : esc(S.grp)}, ${ms.length > 1 ? `từ ${mLabel(ms[0]).toLowerCase()} đến ${lm.toLowerCase()}` : lm.toLowerCase()}</p></div>`
       + (HAS_FILE ? `<p class="hint keep" style="margin:-4px 0 10px;text-align:center">Số thường: lấy từ file giá vốn kế toán tải lên. Số có dấu <b>≈</b>: tháng đó file chưa có giá, lấy giá gần nhất giữa giá nhập gần nhất và giá vốn đang áp dụng gần nhất (tháng trước trong file).</p>` : "");
+    const t27 = ms.some(is27) ? `<p class="hint keep" style="margin:-4px 0 10px;text-align:center">Từ tháng 1/2027, giá vốn lấy từ <a class="lnk" href="muahang">Mua hàng</a> (lô hàng đã về gần nhất), không sửa tay ở đây. Mã hiện “–”: Mua hàng chưa có lô nào đã về.</p>` : "";
     if (!rows.length) return bar + kpis + `<div class="card">${title}${Shell.empty("filter", "Không có mã nào khớp bộ lọc", "Thử bỏ bớt điều kiện lọc hoặc đổi từ khoá tìm.", '<button type="button" class="btn ghost sm" id="gvClear">Xoá lọc</button>')}</div>`;
 
     const W = [48, 96, 100, 180, 190, 120], MW = 104, tw = W.reduce((a, b) => a + b, 0) + MW * ms.length;
@@ -263,11 +280,11 @@
           const est = HAS_FILE && v != null && !r._s[j];
           const inner = `${v == null ? '<span class="muted" title="Chưa có giá vốn">–</span>' : est ? `<span class="muted" title="Tháng này file chưa có giá: lấy giá gần nhất giữa giá nhập gần nhất và giá vốn đang áp dụng gần nhất">≈ ${M(v)}</span>` : M(v)}${ch ? `<span class="blk"><span class="delta ${v > p ? "bad" : "good"}" title="${v > p ? "Tăng" : "Giảm"} ${M(Math.abs(v - p))} so với tháng trước">${v > p ? "▲" : "▼"} ${pct((v - p) / p)}</span></span>` : ""}`;
           const on = ED && ED.r === r && ED.m === ms[j];
-          return `<td${on ? ' style="background:var(--accent-soft)"' : ""}>${EDIT ? `<button type="button" class="gvcell" data-ed="${i}" data-m="${ms[j]}" aria-label="Sửa giá vốn ${esc(r.code)} ${mLabel(ms[j])}" title="Bấm để nhập / sửa giá vốn tháng này">${inner}</button>` : inner}</td>`; }).join("") + "</tr>";
+          return `<td${on ? ' style="background:var(--accent-soft)"' : ""}>${EDIT && !is27(ms[j]) ? `<button type="button" class="gvcell" data-ed="${i}" data-m="${ms[j]}" aria-label="Sửa giá vốn ${esc(r.code)} ${mLabel(ms[j])}" title="Bấm để nhập / sửa giá vốn tháng này">${inner}</button>` : inner}</td>`; }).join("") + "</tr>";
     }).join("");
     const more = rows.length > S.show ? `<div style="text-align:center;margin-top:10px"><button type="button" class="btn ghost sm" id="gvMore">Xem thêm ${N(Math.min(150, rows.length - S.show))} mã (còn ${N(rows.length - S.show)})</button></div>` : "";
-    const edHint = EDIT && !ED ? `<p class="hint keep" style="margin:-4px 0 10px;text-align:center">Muốn nhập giá vốn cho một sản phẩm: tìm SKU ở ô tìm kiếm, rồi bấm vào ô giá của tháng cần nhập.</p>` : "";
-    return bar + kpis + `<div class="card">${title}${edHint}${vEd()}<div class="tw rzbox"><table class="rztab" style="min-width:${tw}px;width:100%">${cg}${head}<tbody>${body}</tbody></table></div>${more}</div>`;
+    const edHint = EDIT && !ED && !ms.every(is27) ? `<p class="hint keep" style="margin:-4px 0 10px;text-align:center">Muốn nhập giá vốn cho một sản phẩm: tìm SKU ở ô tìm kiếm, rồi bấm vào ô giá của tháng cần nhập.</p>` : "";
+    return bar + kpis + `<div class="card">${title}${t27}${edHint}${vEd()}<div class="tw rzbox"><table class="rztab" style="min-width:${tw}px;width:100%">${cg}${head}<tbody>${body}</tbody></table></div>${more}</div>`;
   }
 
   // ---------- Nhập / sửa giá một ô ----------
@@ -402,6 +419,7 @@
     const recs = []; const by = ME.full_name || ME.email || "";
     IMP.rows.forEach((r) => IMP.mcols.forEach((x) => { const v = r.cs[x.m + "|" + (x.y || "")]; if (v != null) recs.push({ sku_key: low(r.sku), month: impMonth(x) + "-01", sku: r.sku, name: r.name || null, kind: r.kind || null, grp: r.grp || null, cost_vnd: Math.round(v * 100) / 100, updated_by_name: by, updated_at: new Date().toISOString() }); }));
     // Cùng SKU × tháng xuất hiện hai lần (hai cột cùng tháng) thì giữ bản sau.
+    if (recs.some((x) => is27(x.month.slice(0, 7)))) { IMP = { err: "File có tháng từ 01/2027. Từ tháng này giá vốn lấy từ Mua hàng, không nhận file nữa. Bỏ các cột đó rồi tải lại; chưa có gì được lưu." }; return paint(); }
     const uniq = [...new Map(recs.map((x) => [x.sku_key + "|" + x.month, x])).values()];
     IMP.saving = true; paint();
     for (let i = 0; i < uniq.length; i += 500) {
