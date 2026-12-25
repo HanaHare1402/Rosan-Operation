@@ -1627,6 +1627,7 @@ window.I18N_EN = {
 "Sửa số của cả công ty": "Edit whole-company figures",
 "Sửa số của {0}": "Edit {0} figures",
 "Chưa lưu: {0} khoản đã có số ở chỗ khác, lưu ở đây thì báo cáo cộng cả hai. Muốn thay số cũ thì bấm nút “Sửa số của…” ở trên.": "Not saved: {0} items already have figures elsewhere; saving here makes the report add both. To replace the old figures, use the “Edit … figures” button above.",
+"{0} đang tính tồn từ mốc kiểm kho đầu ngày {1}, nên phiếu điều chỉnh ngày {2} sẽ không có tác dụng. Chọn ngày từ {3} trở đi. Nếu là số đếm cuối ngày {4} thì vào tab Kiểm kho, bấm “Kiểm lẻ vài mã”.": "{0} counts stock from the stock count at the start of {1}, so an adjustment dated {2} has no effect. Choose {3} or later. If this is a count from the end of {4}, open the Stock count tab and use the single-item count button.",
 "1. Chi phí vận chuyển (chưa có cước thật)": "1. Shipping cost (no actual fee yet)",
 "1. Chi phí vận chuyển (tạm tính theo cước trung bình của {0} đơn có trong file)": "1. Shipping cost (estimated from the average fee of {0} orders in the file)",
 "II. Chi phí = 1 + 2 + 3 + 4 + 5 (chưa gồm cước vận chuyển)": "II. Costs = 1 + 2 + 3 + 4 + 5 (shipping not included)",
