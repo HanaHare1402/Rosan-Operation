@@ -9,7 +9,7 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Be+Vietnam+Pro:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap">
-<script src="js/i18n.js?v=20261227e"></script>
+<script src="js/i18n.js?v=20261227f"></script>
 <link rel="icon" type="image/png" href="img/favicon.png">
 <link rel="stylesheet" href="css/app.css?v=20261227a">
 </head>
@@ -816,13 +816,23 @@ const flOff=e=>/order_flag|schema cache|could not find/i.test((e&&e.message)||''
 function flCount(force){
   if(!CAN_FLG||FLG.off)return;const key=JSON.stringify(flArgs());if(!force&&FLG.key===key)return;FLG.key=key;
   sbc.rpc('order_flags_count',flArgs()).then(({data,error})=>{if(key!==FLG.key)return;if(error){FLG.off=flOff(error);FLG.n=null}else FLG.n=data;if(['donhang','canhbao'].includes(view))render();else Shell.badge('alertCnt',alerts().length)})}
+// Số điện thoại, tên khách của đơn trước (bảng đơn, theo mã): bổ sung vào danh sách đang xem / đang xuất, mỗi lượt tối đa 200 đơn.
+// Đơn trước ngoài phạm vi được xem thì không có dòng trả về: hiện theo số của đơn sau, vì điều kiện trùng là cùng số điện thoại.
+async function flRef(rows){
+  const a=rows.filter(o=>o.ref&&o.ref.phone===undefined);if(!a.length)return false;
+  const {data,error}=await sbc.from('orders').select('shop_id,pos_order_id,bill_phone_number,bill_full_name').in('shop_id',[...new Set(a.map(o=>o.shop_id))]).in('pos_order_id',[...new Set(a.map(o=>o.ref.id))]);
+  if(error||!data)return false;const m=new Map(data.map(x=>[x.shop_id+'|'+x.pos_order_id,x]));
+  // Mã đơn chỉ duy nhất trong một cửa hàng: đơn tìm được phải trùng số điện thoại thì mới đúng là đơn trước.
+  const tail=v=>String(v||'').replace(/\D/g,'').slice(-8);
+  a.forEach(o=>{let x=m.get(o.shop_id+'|'+o.ref.id);if(x&&tail(x.bill_phone_number)!==tail(o.phone))x=null;o.ref.phone=x?x.bill_phone_number:null;o.ref.name=x?x.bill_full_name:null});return true}
 function flLoad(){
   const pg=pgState('flags'),key=JSON.stringify([flArgs(),FLG.mode,FLG.done,oQ,pg.page,pg.per]);if(key===FLG.lkey)return;FLG.lkey=key;FLG.list=null;FLG.err='';clearTimeout(FLG.tm);
   FLG.tm=setTimeout(()=>sbc.rpc('order_flags_list',{...flArgs(),p_kind:FLG.mode,p_done:FLG.done,p_q:oQ.trim()||null,p_limit:pg.per,p_offset:pg.page*pg.per}).then(({data,error})=>{
     if(key!==FLG.lkey)return;if(error)FLG.err=error.message;else{FLG.list=data;data.rows.forEach(o=>{const k=flKey(o);if(FLG.sel.has(k))FLG.sel.set(k,o)})}
     // Trang cuối vừa hết dòng (đánh dấu xong hết): lùi về trang còn dữ liệu.
     if(!error&&!data.rows.length&&data.total>0&&pg.page>0){pg.page=0}
-    if(view==='donhang')render()}),oQ?300:0)}
+    if(view==='donhang')render();
+    if(!error&&data.rows.length)flRef(data.rows).then(ok=>{if(ok&&key===FLG.lkey&&view==='donhang')render()})}),oQ?300:0)}
 // Nhãn cảnh báo cho các đơn đang hiện ở danh sách thường.
 function flOf(rows,key){FLG.of=new Map();if(!CAN_FLG||FLG.off||!rows.length)return;
   sbc.rpc('order_flags_of',{p_ids:rows.map(o=>o.pos_order_id)}).then(({data,error})=>{if(error||key!==O.key||!(data||[]).length)return;data.forEach(x=>{const k=x.shop+'|'+x.id;(FLG.of.get(k)||FLG.of.set(k,[]).get(k)).push(x)});if(view==='donhang')render()})}
@@ -857,13 +867,14 @@ async function flExport(only){
         if(i&&+data.total!==total)moved=true;total=+data.total||0;(data.rows||[]).forEach(o=>got.set(o.shop_id+'|'+o.id,o));if(!(data.rows||[]).length||i+200>=total)break}
       if(got.size!==total)moved=true;if(!moved)break}
     const rows=[...got.values()];
+    if(m==='dup')for(let i=0;i<rows.length;i+=200)await flRef(rows.slice(i,i+200));
     if(!rows.length){Shell.toast('Danh sách đang trống, chưa có gì để xuất.');return}
     // Ngày giờ ghi dạng ngày của Excel để sắp xếp, lọc được.
     const dx=v=>{if(!v)return '';const d=new Date(v);return {t:'n',v:Date.UTC(d.getFullYear(),d.getMonth(),d.getDate(),d.getHours(),d.getMinutes())/864e5+25569,z:'dd/mm/yyyy hh:mm'}};
     const ph=v=>!v?'':maskPhone?String(v).slice(0,3)+'•••'+String(v).slice(-3):String(v),st=o=>POS_ST[o.status]||o.status_name||'',who=o=>o.staff_id?staffName(o.staff_id):o.marketer||'',num=v=>v==null?'':+v;
     const its=o=>(o.items||[]).map(i=>(i.name||i.code||'?')+(i.quantity>1?' ×'+i.quantity:'')).join('; ');
     const C=[['Mã đơn',16,o=>String(o.id)],['Ngày tạo',17,o=>dx(o.at)],['Trạng thái',16,st],['Khách hàng',22,o=>o.name||''],['Số điện thoại',16,o=>ph(o.phone)],['Sản phẩm',44,its],['COD',11,o=>num(o.cod)],['Nhân sự',20,who],['Team',16,o=>o.team_id?teamName(o.team_id):''],['Cửa hàng',22,o=>o.shop||''],['Mã vận đơn',18,o=>o.tracking||'']]
-      .concat(m==='dup'?[['Trùng với đơn trước',18,o=>o.ref?String(o.ref.id):''],['Ngày tạo đơn trước',17,o=>o.ref?dx(o.ref.at):''],['Cách nhau (phút)',12,o=>o.ref?Math.round((new Date(o.at)-new Date(o.ref.at))/6e4):''],['Trạng thái đơn trước',18,o=>o.ref?st(o.ref):''],['COD đơn trước',12,o=>o.ref?num(o.ref.cod):''],['Nhân sự đơn trước',20,o=>o.ref?who(o.ref):''],['Mã vận đơn đơn trước',18,o=>o.ref&&o.ref.tracking||''],['Số đơn trước bị trùng',12,o=>+o.n_ref||0]]
+      .concat(m==='dup'?[['Trùng với đơn trước',18,o=>o.ref?String(o.ref.id):''],['Số điện thoại đơn trước',18,o=>o.ref?ph(o.ref.phone||o.phone):''],['Khách hàng đơn trước',22,o=>o.ref&&o.ref.name||''],['Ngày tạo đơn trước',17,o=>o.ref?dx(o.ref.at):''],['Cách nhau (phút)',12,o=>o.ref?Math.round((new Date(o.at)-new Date(o.ref.at))/6e4):''],['Trạng thái đơn trước',18,o=>o.ref?st(o.ref):''],['COD đơn trước',12,o=>o.ref?num(o.ref.cod):''],['Nhân sự đơn trước',20,o=>o.ref?who(o.ref):''],['Mã vận đơn đơn trước',18,o=>o.ref&&o.ref.tracking||''],['Số đơn trước bị trùng',12,o=>+o.n_ref||0]]
         :[['Số đơn đã hoàn',12,o=>+o.n_ret||0],['Số đơn đã nhận',12,()=>0]])
       .concat(done?[['Người kiểm tra',20,o=>o.done_by||''],['Kiểm tra lúc',17,o=>dx(o.done_at)]]:[['Kết quả kiểm tra',18,()=>''],['Ghi chú',26,()=>'']]);
     const ws=XLSX.utils.aoa_to_sheet([C.map(c=>c[0]),...rows.map(o=>C.map(c=>c[2](o)))]);
@@ -881,19 +892,20 @@ function flView(phone,dt,items){
   flLoad();const m=FLG.mode,L=FLG.list,pg=pgState('flags'),built=(L||FLG.n||{}).built_at;
   const st=o=>`<span class="pill ${GPILL[groupOf(o.status)]}">${esc(POS_ST[o.status]||o.status_name||groupOf(o.status))}</span>`;
   const who=o=>o.staff_id?esc(staffName(o.staff_id)):`<span class="muted">${esc(o.marketer||'–')}</span>`;
+  const ph=(p,n)=>`<td class="l"><div class="mono strong">${phone(p)}</div>${n?`<div class="sub2">${esc(n)}</div>`:''}</td>`;
   const rows=L?L.rows.map(o=>`<tr>
     <td class="l"><label class="flpick"><input type="checkbox" class="flck" value="${esc(flKey(o))}" ${FLG.sel.has(flKey(o))?'checked':''} aria-label="Chọn đơn ${esc(o.id)}"><span class="mono strong">${esc(o.id)}</span></label><div class="sub2">${dt(o.at)}</div><div class="sub2">${who(o)} · ${esc(o.shop||'')}</div>${st(o)}</td>
-    <td class="l"><div class="strong">${esc(o.name||'–')}</div><div class="sub2 mono">${phone(o.phone)}</div></td>
+    ${ph(o.phone,o.name)}
     <td class="l oitems">${items(o)}</td>
-    <td class="l">${m==='dup'?(o.ref?`<div class="mono strong">${esc(o.ref.id)}</div><div class="sub2">${dt(o.ref.at)}</div><div class="sub2">${who(o.ref)} · ${esc(o.ref.shop||'')}</div>${st(o.ref)}${o.n_ref>1?`<div class="sub2">và ${N(o.n_ref-1)} đơn trước khác</div>`:''}`:'–'):`<b>Hoàn ${N(o.n_ret)} / ${N(o.n_ret)} đơn</b><div class="sub2">chưa nhận đơn nào</div>`}</td>
+    ${m==='dup'?(o.ref?`<td class="l"><div class="mono strong">${esc(o.ref.id)}</div><div class="sub2">${dt(o.ref.at)}</div><div class="sub2">${who(o.ref)} · ${esc(o.ref.shop||'')}</div>${st(o.ref)}${o.n_ref>1?`<div class="sub2">và ${N(o.n_ref-1)} đơn trước khác</div>`:''}</td>${ph(o.ref.phone||o.phone,o.ref.name)}`:'<td class="l">–</td><td class="l">–</td>'):`<td class="l"><b>Hoàn ${N(o.n_ret)} / ${N(o.n_ret)} đơn</b><div class="sub2">chưa nhận đơn nào</div></td>`}
     <td><b>${o.cod!=null?N(o.cod):'–'}</b></td>
     <td class="l">${FLG.done?`<div class="sub2">${esc(o.done_by||'')}<br>${dt(o.done_at)}</div>`:''}${CAN_FLG_DONE?`<button type="button" class="btn ghost sm" data-fldone="${esc(o.id)}" data-shop="${esc(o.shop_id)}" data-on="${FLG.done?0:1}">${FLG.done?'Đưa lại danh sách':m==='dup'?'Không trùng':'Đã kiểm tra'}</button>`:''}</td></tr>`).join(''):'';
   return `<div class="card c-amber"><div class="cardhead"><div><h2>${m==='dup'?'Đơn nghi trùng':'Đơn của khách hay hoàn'} ${tip(m)}</h2></div>
       <div class="osearch"><input type="search" id="oq" placeholder="Tìm mã đơn, SĐT, vận đơn, khách" value="${esc(oQ)}" aria-label="Tìm trong danh sách">${!L&&!FLG.err?'<span class="spin" aria-label="Đang tải"></span>':''}</div></div>
     <div class="formrow" style="margin:0 0 10px;align-items:center"><span class="muted">${m==='dup'?'Đơn chưa gửi, tạo trong 30 ngày gần đây':'Mọi đơn đang mở'}, không theo khoảng ngày ở trên.${m==='dup'&&L&&L.n_shared?` Đã bỏ qua ${N(L.n_shared)} đơn dùng chung số điện thoại.`:''}${built?' Tính lúc '+dt(built)+'.':''}</span><button type="button" class="btn ghost sm" data-flview="${FLG.done?0:1}" aria-pressed="${FLG.done}">${FLG.done?'‹ Về danh sách cần kiểm tra':'Xem đơn đã kiểm tra'}</button><span id="flTools" style="display:contents">${flTools()}</span></div>
     ${FLG.err?`<div class="msg neg" role="alert">Không tải được danh sách: ${esc(FLG.err)}. Thử tải lại trang sau ít phút.</div>`:''}
-    <div class="tw"><table class="otab"><thead><tr><th class="l"><label class="flpick"><input type="checkbox" id="flAll" ${L&&L.rows.length&&L.rows.every(o=>FLG.sel.has(flKey(o)))?'checked':''} ${L&&L.rows.length?'':'disabled'} aria-label="Chọn tất cả đơn ở trang này" title="Chọn tất cả đơn ở trang này"><span>${m==='dup'?'Đơn tạo sau':'Đơn đang mở'}</span></label></th><th class="l">Khách hàng</th><th class="l">Sản phẩm</th><th class="l">${m==='dup'?'Trùng với đơn trước':'Lịch sử khách'}</th><th>COD</th><th class="l">Kiểm tra</th></tr></thead><tbody>
-    ${rows||`<tr><td colspan="6">${FLG.err?'':!L?'<div class="skel" style="height:12px"></div>':Shell.empty('check',FLG.done?'Chưa đánh dấu đơn nào':oQ?'Không có đơn khớp ô tìm':'Không còn đơn nào cần kiểm tra',FLG.done?'Đơn bấm “Đã kiểm tra” hoặc “Không trùng” sẽ nằm ở đây khi đơn còn mở.':'Danh sách tự cập nhật sau mỗi lần đồng bộ đơn từ POS.')}</td></tr>`}
+    <div class="tw"><table class="otab"><thead><tr><th class="l"><label class="flpick"><input type="checkbox" id="flAll" ${L&&L.rows.length&&L.rows.every(o=>FLG.sel.has(flKey(o)))?'checked':''} ${L&&L.rows.length?'':'disabled'} aria-label="Chọn tất cả đơn ở trang này" title="Chọn tất cả đơn ở trang này"><span>${m==='dup'?'ID đơn tạo sau':'ID đơn đang mở'}</span></label></th><th class="l">Số điện thoại</th><th class="l">Sản phẩm</th>${m==='dup'?'<th class="l">ID trùng với đơn trước</th><th class="l">Số điện thoại</th>':'<th class="l">Lịch sử khách</th>'}<th>COD</th><th class="l">Kiểm tra</th></tr></thead><tbody>
+    ${rows||`<tr><td colspan="${m==='dup'?7:6}">${FLG.err?'':!L?'<div class="skel" style="height:12px"></div>':Shell.empty('check',FLG.done?'Chưa đánh dấu đơn nào':oQ?'Không có đơn khớp ô tìm':'Không còn đơn nào cần kiểm tra',FLG.done?'Đơn bấm “Đã kiểm tra” hoặc “Không trùng” sẽ nằm ở đây khi đơn còn mở.':'Danh sách tự cập nhật sau mỗi lần đồng bộ đơn từ POS.')}</td></tr>`}
     </tbody></table></div>${L&&L.total?pager('flags',L.total):''}</div>`}
 V.donhang=()=>{
   const pg=pgState('orders'),page0=pg.page,key=JSON.stringify([F,oSt,oQ,pg.page,pg.per]);
