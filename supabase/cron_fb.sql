@@ -1,3 +1,4 @@
+-- Bản mới có kèm chẩn đoán: supabase/migrations/20261227090000_lich_lay_chi_phi_fb.sql (cùng một lịch, chạy file nào cũng được).
 -- Lịch tự lấy chi phí quảng cáo Facebook, 2 tiếng một lần (phút 20, giờ UTC), mỗi lần lấy lại 3 ngày gần nhất.
 -- Chạy trong SQL Editor sau khi: (1) đã chạy migration 20261212000000_fb_ads.sql, (2) function fb-ads đã deploy,
 -- (3) đã thêm FB_ACCESS_TOKEN ở Edge Functions → Secrets. Chạy lại file này thì lịch được thay bằng lịch mới.

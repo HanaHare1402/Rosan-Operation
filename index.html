@@ -1683,6 +1683,10 @@ async function fbLoad(force){if(!CAN_FB)return;const [f,t]=fbRange(),key=f;if(!f
   if(ME.role==='admin'){const tk=await sbc.from('fb_tokens').select('id,name,hint,active,accounts,last_ok_at,last_error,created_at').order('created_at');FB.toks=tk.error?null:(tk.data||[])}  // null: chưa chạy SQL 20261225110000
   FB.off=false;FB.st=st.data||null;FB.acc=acc.data||[];FB.un=un.error?[]:(un.data||[]).sort((a,b)=>b.spend-a.spend);FB.err=un.error?un.error.message:'';if(view==='chiphi')render()}
 const fbAgo=t=>{if(!t)return 'chưa lấy lần nào';const d=new Date(t);return fmtDY(d)+' '+p2(d.getHours())+':'+p2(d.getMinutes())};
+// Lịch lấy 2 tiếng một lần: quá 5 tiếng chưa có lượt thành công thì báo, nói rõ là lịch không chạy hay chạy mà không xong.
+function fbStale(st){if(!FB.st||!st.last_ok_at||FB.busy)return '';const ok=+new Date(st.last_ok_at),run=+new Date(st.last_run_at||0),h=Math.floor((Date.now()-ok)/36e5);if(h<5)return '';
+  const ago=h<48?`${N(h)} giờ`:`${N(Math.floor(h/24))} ngày`,tried=Date.now()-run<5*36e5&&run>ok+6e4;
+  return `<div class="msg warn" role="status"><b>Chi phí Facebook chưa cập nhật ${ago} nay.</b> ${tried?`Web có thử lại lúc ${fbAgo(st.last_run_at)} nhưng chưa xong${st.message?', lý do ở dòng dưới':''}.`:'Lịch tự lấy đang không chạy.'} Số từ ${fmtDY(new Date(ok))} tới nay có thể thiếu: bấm <b>Lấy ngay</b> để lấy bù cả tháng${tried?'':', rồi báo admin kiểm tra lịch tự lấy'}.</div>`}
 const fbN=x=>String(x||'').trim().toLowerCase().replace(/\s+/g,' ');
 // Múi giờ tài khoản → "+7", "+8" (theo giờ hiện tại).
 const fbTz=z=>{try{const v=new Intl.DateTimeFormat('en-US',{timeZone:z,timeZoneName:'shortOffset'}).formatToParts(new Date()).find(p=>p.type==='timeZoneName').value.replace('GMT','');return v||'+0'}catch(x){return z}};
@@ -1731,6 +1735,7 @@ function fbCard(){
       <p class="hint keep">Lần lấy gần nhất: ${fbAgo(st.last_ok_at)} · ${N(FB.acc.length)} tài khoản quảng cáo${tzc.size?` · ngày theo múi giờ ${[...tzc.entries()].sort().map(([o,n])=>`${esc(o)} (${N(n)} tài khoản)`).join(', ')}`:''}</p></div>
       <button type="button" class="btn ghost sm" id="fbSync" ${FB.busy?'disabled':''}>${FB.busy?esc(FB.busy):'Lấy ngay'}</button></div>
     ${FB.msg?`<div class="msg ${FB.msgCls||''}" role="status">${FB.msg}</div>`:''}
+    ${fbStale(st)}
     ${st.message?`<div class="msg warn">${esc(st.message)}</div>`:''}
     ${accErr.length?`<div class="msg warn">${N(accErr.length)} tài khoản chưa lấy được: ${accErr.slice(0,3).map(a=>esc((a.name||a.id)+': '+a.last_error)).join('; ')}</div>`:''}
     ${body}

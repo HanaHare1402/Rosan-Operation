@@ -15,8 +15,10 @@ const addDays = (s: string, n: number) => { const d = new Date(s + "T00:00:00Z")
 
 async function graph(url: string, token: string): Promise<any> {
   for (let attempt = 0; attempt < 4; attempt++) {
-    const r = await fetch(url, { headers: { Authorization: `Bearer ${token}` } });
-    const text = await r.text();
+    let r: Response, text: string;
+    // Facebook không trả lời trong 25 giây thì bỏ lượt gọi, tránh treo cả lần lấy mà không để lại lỗi.
+    try { r = await fetch(url, { headers: { Authorization: `Bearer ${token}` }, signal: AbortSignal.timeout(25_000) }); text = await r.text(); }
+    catch (_) { if (attempt < 1) continue; throw new Error("Facebook không trả lời, lượt sau lấy lại."); }
     let body: any; try { body = JSON.parse(text); } catch { throw new Error(`Facebook trả về không phải JSON (HTTP ${r.status})`); }
     const e = body?.error;
     if (e) {
@@ -142,6 +144,14 @@ async function handle(req: Request): Promise<Response> {
   const today = iso(new Date(Date.now() + 7 * 3600_000));
   let from = typeof body.from === "string" ? body.from : "", to = typeof body.to === "string" ? body.to : "";
   if (!/^\d{4}-\d{2}-\d{2}$/.test(from) || !/^\d{4}-\d{2}-\d{2}$/.test(to)) { to = today; from = addDays(today, -Math.max(0, Math.min(30, +body.days || 3) - 1)); }
+  // Lịch tự chạy: nếu các lượt trước hụt thì lấy bù từ trước lần thành công gần nhất 2 ngày (tối đa 31 ngày), không để trống ngày nào.
+  if (cronSecret && !body.from) {
+    const { data: s0 } = await sb.from("fb_sync_state").select("last_ok_at").eq("id", 1).maybeSingle();
+    if (s0?.last_ok_at) {
+      const back = addDays(iso(new Date(Date.parse(s0.last_ok_at) + 7 * 3600_000)), -2), max = addDays(today, -30);
+      if (back < from) from = back < max ? max : back;
+    }
+  }
   if (to > today) to = today;
   if (from > to) return json({ error: "Ngày bắt đầu phải trước ngày kết thúc" }, 400);
   if ((Date.parse(to) - Date.parse(from)) / 864e5 > 92) return json({ error: "Mỗi lần lấy tối đa 92 ngày" }, 400);

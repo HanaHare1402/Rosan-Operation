@@ -173,6 +173,7 @@
   const S = { wh: store.get("stk_wh", "all"), st: HP.get("st") || "all", q: "", page: 0, per: +store.get("per_stk", "50") || 50, detail: null, sort: null };
   let DRAFTS = [], DRAFT_OK = false, rev = null;
   let WH = [], R = [], COUNTS = [], MOVES = [], POSWH = [], POSSHOP = null, KNOWN = new Map(), loading = true, err = "", loadedAt = null;
+  let ED = null, EDITS = null;   // ED: phiếu đang sửa; EDITS: nhật ký sửa (null = database chưa có, ẩn nút Sửa)
   let form = null, formMsg = "", arm = null, kiem = null, retEdit = null, cfgEdit = null, cfgMsg = "";
   let KITS = null, kitQ = "", kitEdit = null, kitMsg = "";
 
@@ -254,11 +255,12 @@
         SEE_COST ? costOverview() : none,
         SEE_COST ? sb.rpc("po_lot_prices") : none,
       ]),
-      extra: Promise.all([sb.rpc("stock_pos_warehouses"), sb.rpc("product_images_all")]),
+      extra: Promise.all([sb.rpc("stock_pos_warehouses"), sb.rpc("product_images_all"), CAN_WRITE ? sb.from("stock_move_edits").select("*").order("id", { ascending: false }).limit(500) : none]),
     };
   }
   let IMG_OK = false; // ảnh đã tải xong (chưa xong thì không hiện nút "Lấy ảnh từ POS")
-  function applyExtra([pw, im]) {
+  function applyExtra([pw, im, ed]) {
+    EDITS = !CAN_WRITE || !ed || ed.error ? null : (ed.data || []);
     IMG_OK = !!(im && !im.error);
     POSWH = pw.error ? [] : (pw.data || []);
     IMG = im && !im.error && im.data && typeof im.data === "object" ? im.data : {};
@@ -920,6 +922,7 @@
   function newForm(kind, code) {
     const whs = activeWH(), first = (S.wh !== "all" && whs.some((w) => w.id === S.wh) ? S.wh : (whs[0] || {}).id) || "";
     const p = code ? KNOWN.get(pk(code)) : null;
+    ED = null;
     form = { kind, day: today, wh: first, to: (whs.find((w) => w.id !== first) || {}).id || "", note: "", lines: [{ code: p ? p.code : (code || ""), name: p ? p.name : "", qty: "" }] };
     formMsg = ""; loadKnown();
   }
@@ -1004,8 +1007,8 @@
       if (m.transfer_id) { const k = m.transfer_id + "|" + m.product_key; if (seen.has(k)) return; seen.add(k);
         const pair = MOVES.filter((x) => x.transfer_id === m.transfer_id && x.product_key === m.product_key);
         const from = pair.find((x) => x.kind === "chuyen_di"), to = pair.find((x) => x.kind === "chuyen_den");
-        rows.push({ k: "chuyen", id: "t:" + m.transfer_id, day: m.day, kind: "Chuyển kho", wh: `${esc(whName(from ? from.wh_id : ""))} → ${esc(whName(to ? to.wh_id : ""))}`, late: !!(pair.length && pair.every((x) => asOf(x.wh_id) && x.day < asOf(x.wh_id))), code: m.code, name: m.name, qty: Q(Math.abs(m.qty)), who: m.created_by_name, note: m.note, at: m.created_at });
-      } else rows.push({ k: m.kind, id: "m:" + m.id, pos: !!m.source_id, day: m.day, kind: KIND[m.kind], wh: esc(whName(m.wh_id)), late: !!(asOf(m.wh_id) && m.day < asOf(m.wh_id)), code: m.code, name: m.name, qty: (m.qty > 0 ? "+" : "−") + Q(Math.abs(m.qty)), who: m.created_by_name, note: m.note, at: m.created_at });
+        rows.push({ k: "chuyen", m: from || m, id: "t:" + m.transfer_id, day: m.day, kind: "Chuyển kho", wh: `${esc(whName(from ? from.wh_id : ""))} → ${esc(whName(to ? to.wh_id : ""))}`, late: !!(pair.length && pair.every((x) => asOf(x.wh_id) && x.day < asOf(x.wh_id))), code: m.code, name: m.name, qty: Q(Math.abs(m.qty)), who: m.created_by_name, note: m.note, at: m.created_at });
+      } else rows.push({ k: m.kind, m, id: "m:" + m.id, pos: !!m.source_id, day: m.day, kind: KIND[m.kind], wh: esc(whName(m.wh_id)), late: !!(asOf(m.wh_id) && m.day < asOf(m.wh_id)), code: m.code, name: m.name, qty: (m.qty > 0 ? "+" : "−") + Q(Math.abs(m.qty)), who: m.created_by_name, note: m.note, at: m.created_at });
     });
     // Lọc theo loại phiếu (kiểu POS: Nhập hàng / Chuyển kho / Điều chỉnh) và tìm theo mã, tên.
     const PF = [["all", "Tất cả", () => true], ["nhap", "Nhập kho", (r) => r.k === "nhap"], ["pos", "Nhập từ POS", (r) => r.pos], ["chuyen", "Chuyển kho", (r) => r.k === "chuyen"], ["dieu_chinh", "Điều chỉnh / kiểm lẻ", (r) => r.k === "dieu_chinh"]];
@@ -1014,14 +1017,70 @@
     const view = rows.filter((PF.find((x) => x[0] === pFilter) || PF[0])[2]).filter((r) => !pq || pk(r.code).includes(pq) || pk(r.name).includes(pq) || pk(r.note).includes(pq));
     const pbar = all0 ? `<div class="stkbar" style="margin-top:12px"><input type="search" id="pq" placeholder="Tìm mã, tên sản phẩm hoặc số phiếu" value="${esc(pQ)}" aria-label="Tìm phiếu kho"><div class="stchips" role="group" aria-label="Lọc loại phiếu">${pchips}</div></div>` : "";
     // Phiếu lấy từ POS: sửa / xoá trên POS, web tự theo (xoá ở đây thì lần lấy sau lại có).
-    const delBtn = (r) => r.pos ? '<span class="muted" title="Phiếu này lấy từ POS. Muốn sửa hoặc xoá thì làm trên POS, web tự cập nhật theo.">sửa trên POS</span>' : canDelMove(r) ? `<button type="button" class="lnk ${arm === r.id ? "danger" : ""}" data-delmove="${esc(r.id)}">${arm === r.id ? "Bấm lần nữa để xoá" + (r.id[0] === "t" ? " (cả hai kho)" : "") : "Xoá"}</button>` : "";
+    const delBtn = (r) => r.pos ? '<span class="muted" title="Phiếu này lấy từ POS. Muốn sửa hoặc xoá thì làm trên POS, web tự cập nhật theo.">sửa trên POS</span>' : canDelMove(r.m) ? `<button type="button" class="lnk ${arm === r.id ? "danger" : ""}" data-delmove="${esc(r.id)}">${arm === r.id ? "Bấm lần nữa để xoá" + (r.id[0] === "t" ? " (cả hai kho)" : "") : "Xoá"}</button>` : "";
+    // Sửa: ai được xoá thì được sửa; phiếu cũ của vai trò Kho quá 24 giờ và phiếu từ POS thì không.
+    const edBtn = (r) => EDITS && !r.pos && r.m && canDelMove(r.m) ? `<button type="button" class="lnk" data-edmove="${r.m.id}" aria-label="Sửa phiếu ${esc(r.name || r.code)} ngày ${fmtD(r.day)}">Sửa</button> ` : "";
+    const edLog = (r) => { const l = EDITS && r.m ? EDITS.filter((x) => x.move_id === r.m.id) : []; if (!l.length) return ""; const x = l[0], ab = (v) => r.k === "dieu_chinh" ? (v > 0 ? "+" : "−") + Q(Math.abs(v)) : Q(Math.abs(v)), t = new Date(x.at);
+      const ch = [+x.old_qty !== +x.new_qty && `số lượng ${ab(+x.old_qty)} → ${ab(+x.new_qty)}`, x.old_day !== x.new_day && `ngày ${fmtD(x.old_day)} → ${fmtD(x.new_day)}`, (x.old_note || "") !== (x.new_note || "") && "ghi chú"].filter(Boolean).join(", ");
+      return `<div class="sub2">Đã sửa${l.length > 1 ? ` ${N(l.length)} lần, gần nhất` : ""} ${fmtD(isoD(t))}${x.by_name ? " bởi " + esc(x.by_name) : ""}: ${ch}</div>`; };
     return `<div class="card c-purple"><div class="cardhead"><div><h2>Phiếu kho</h2><p class="hint keep">Nhập hàng về, chuyển giữa các kho, điều chỉnh sau khi đếm lại. Phiếu nhập kho làm trên POS được web tự lấy về (nhãn “Từ POS”), không cần nhập lại. Phiếu có ngày trước ngày kiểm kho gần nhất của kho đó sẽ không tính vào tồn.</p></div>${acts}</div>
       ${posPull.msg ? `<div class="msg ${posPull.cls}" role="status">${posPull.msg}</div>` : ""}
-      ${form && !form.at ? vForm() : ""}${pbar}
+      ${form && !form.at ? vForm() : ""}${ED ? vEdit() : ""}${pbar}
       ${all0 && !view.length ? Shell.empty("inbox", "Không có phiếu khớp", "Thử bỏ bớt bộ lọc hoặc từ khoá.", "") : ""}
       ${view.length ? `<div class="tw" style="margin-top:4px"><table><thead><tr><th class="l">Ngày</th><th class="l">Loại</th><th class="l">Kho</th><th class="l">Sản phẩm</th><th>Số lượng</th><th class="l">Người tạo · ghi chú</th>${CAN_WRITE ? "<th></th>" : ""}</tr></thead><tbody>
-        ${view.map((r) => `<tr><td class="l">${fmtD(r.day)}</td><td class="l">${r.kind}${r.pos ? ' <span class="pill p-info">Từ POS</span>' : ""}${r.late ? ' <span class="pill p-mute" title="Ngày của phiếu trước mốc kiểm kho hiện tại nên không còn tính vào tồn">Trước mốc, không tính</span>' : ""}</td><td class="l">${r.wh}</td><td class="l"><b>${esc(r.name || r.code)}</b><div class="sub2 mono">${esc(r.code)}</div></td><td>${r.qty}</td><td class="l muted" style="white-space:normal">${esc(r.who || "")}${r.note ? " · " + esc(r.note) : ""}</td>${CAN_WRITE ? `<td class="actions">${delBtn(r)}</td>` : ""}</tr>`).join("")}
+        ${view.map((r) => `<tr><td class="l">${fmtD(r.day)}</td><td class="l">${r.kind}${r.pos ? ' <span class="pill p-info">Từ POS</span>' : ""}${r.late ? ' <span class="pill p-mute" title="Ngày của phiếu trước mốc kiểm kho hiện tại nên không còn tính vào tồn">Trước mốc, không tính</span>' : ""}</td><td class="l">${r.wh}</td><td class="l"><b>${esc(r.name || r.code)}</b><div class="sub2 mono">${esc(r.code)}</div></td><td>${r.qty}</td><td class="l muted" style="white-space:normal">${esc(r.who || "")}${r.note ? " · " + esc(r.note) : ""}${edLog(r)}</td>${CAN_WRITE ? `<td class="actions">${edBtn(r)}${delBtn(r)}</td>` : ""}</tr>`).join("")}
       </tbody></table></div><p class="hint keep" style="margin-top:8px">Hiện 300 phiếu gần nhất.</p>` : (form || all0 ? "" : Shell.empty("receipt", "Chưa có phiếu kho", "Phiếu nhập, chuyển kho, điều chỉnh sẽ hiện ở đây.", ""))}</div>`;
+  }
+  // ===== Sửa phiếu kho (ngày, số lượng, ghi chú) — hàm stock_move_edit, file SQL 20261227080000_sua_phieu_kho.sql =====
+  // Phiếu kiểm lẻ: sửa SỐ ĐẾM ĐƯỢC (web tự tính lại chênh lệch), ngày giữ theo lúc đếm.
+  const KLE = /^(Kiểm lẻ (?:cuối|đầu) ngày [\d/]+: đếm được )([\d.,]+)(?: · ([\s\S]*))?$/;
+  function openEdit(id) {
+    const m = MOVES.find((x) => x.id === id) || ADJ.find((x) => x.id === id); if (!m) return;
+    const k = m.kind === "dieu_chinh" ? KLE.exec(m.note || "") : null;
+    form = null; arm = null;
+    ED = { m, day: m.day, sign: m.qty < 0 ? "-1" : "1", note: k ? k[3] || "" : m.note || "", k: k ? { head: k[1], old: +k[2].replace(/\./g, "").replace(",", ".") } : null, msg: "", busy: false };
+    ED.qty = String(ED.k ? ED.k.old : Math.abs(m.qty)); paint();
+    const f = $("#edForm"); if (f) { f.scrollIntoView({ block: "center" }); $("#edQty").focus({ preventScroll: true }); $("#edQty").select(); }
+  }
+  // Số lượng mới của phiếu theo ô đang nhập (có dấu; phiếu chuyển tính theo kho đi). null = chưa hợp lệ.
+  function edNew() { const v = ED.qty === "" ? NaN : +ED.qty; if (!isFinite(v) || v < 0) return null; const m = ED.m;
+    return ED.k ? Math.round((+m.qty + v - ED.k.old) * 1e6) / 1e6 : m.kind === "dieu_chinh" ? v * +ED.sign : m.kind === "chuyen_di" ? -v : v; }
+  function edHint() {
+    const m = ED.m, q = edNew(); if (q == null) return "Nhập số từ 0 trở lên.";
+    const pair = m.transfer_id ? MOVES.filter((x) => x.transfer_id === m.transfer_id && x.product_key === m.product_key) : [m];
+    const sg = (v) => (v > 0 ? "+" : v < 0 ? "−" : "") + Q(Math.abs(v));
+    return (ED.k ? `Chênh lệch của phiếu: ${sg(+m.qty)} → <b>${sg(q)}</b><br>` : "") + pair.map((x) => { const on = onHand(x.wh_id, x.product_key), b = asOf(x.wh_id); if (on == null) return "";
+      const nq = m.transfer_id ? (x.kind === "chuyen_di" ? -Math.abs(q) : Math.abs(q)) : q, late = b && ED.day < b, af = on - (b && x.day < b ? 0 : +x.qty) + (late ? 0 : nq);
+      return `Tồn ${esc(whName(x.wh_id))}: ${Q(on)} → sau khi sửa <b class="${af < 0 ? "neg" : ""}">${af < 0 ? "−" : ""}${Q(Math.abs(af))}</b>${late ? ` <span class="warnt">(ngày này trước mốc kiểm kho ${fmtD(b)} nên phiếu không tính vào tồn)</span>` : ""}`; }).filter(Boolean).join("<br>");
+  }
+  function vEdit() {
+    const m = ED.m, tr = m.transfer_id && MOVES.find((x) => x.transfer_id === m.transfer_id && x.kind === "chuyen_den"), adj = m.kind === "dieu_chinh";
+    const many = m.transfer_id && new Set(MOVES.filter((x) => x.transfer_id === m.transfer_id).map((x) => x.product_key)).size > 1;
+    return `<form id="edForm" class="editor stkform" novalidate><h3 style="margin:0">Sửa phiếu ${esc(({ nhap: "nhập kho", dieu_chinh: ED.k ? "kiểm lẻ" : "điều chỉnh" })[m.kind] || "chuyển kho")}</h3>
+      <p class="hint keep" style="margin:2px 0 8px"><b>${esc(m.name || m.code)}</b> · ${esc(whName(m.wh_id))}${tr ? " → " + esc(whName(tr.wh_id)) : ""}. Sai sản phẩm hoặc sai kho thì xoá phiếu rồi nhập lại.${many ? " Lần chuyển này có nhiều sản phẩm: ngày và ghi chú đổi cho cả lần chuyển." : ""}</p>
+      <div class="frow"><label>Ngày${ED.k ? " " + tip("Ngày của phiếu kiểm lẻ gắn với lúc đếm. Sai ngày đếm thì xoá phiếu rồi kiểm lẻ lại.") : ""}<input type="date" id="edDay" value="${esc(ED.day)}" max="${addDay(today, 1)}" ${ED.k ? "disabled" : ""} required></label>
+        ${adj && !ED.k ? `<label>Phiếu này<select id="edSign"><option value="1" ${ED.sign === "1" ? "selected" : ""}>Tăng tồn (+)</option><option value="-1" ${ED.sign === "-1" ? "selected" : ""}>Giảm tồn (−)</option></select></label>` : ""}
+        <label>${ED.k ? "Số đếm được" : adj ? "Số lượng tăng / giảm" : "Số lượng"}<input type="number" id="edQty" step="any" min="0" inputmode="decimal" value="${esc(ED.qty)}" required></label>
+        <label class="grow">Ghi chú<input type="text" id="edNote" value="${esc(ED.note)}"></label></div>
+      <div class="mhint" id="edHint" role="status">${edHint()}</div>
+      <div class="msg" id="edMsg" role="alert">${ED.msg ? `<span class="neg">${esc(ED.msg)}</span>` : ""}</div>
+      <div class="formrow"><button type="submit" class="btn" ${ED.busy ? "disabled" : ""}>${ED.busy ? "Đang lưu…" : "Lưu thay đổi"}</button><button type="button" class="btn ghost" id="edCancel">Huỷ</button></div></form>`;
+  }
+  async function saveEdit() {
+    if (!ED || ED.busy) return;
+    const m = ED.m, q = edNew(), bad = (t) => { ED.msg = t; ED.busy = false; paint(); }, b = asOf(m.wh_id);
+    if (!ED.day) return bad("Chọn ngày.");
+    if (ED.day > addDay(today, 1)) return bad("Ngày của phiếu không được ở tương lai.");
+    if (q == null) return bad("Số lượng phải là số từ 0 trở lên.");
+    if (q === 0) return bad(ED.k ? "Số này khớp với tồn trên web, phiếu không còn chênh lệch. Bấm Xoá ở phiếu thay vì sửa." : "Số lượng bằng 0 thì bấm Xoá ở phiếu thay vì sửa.");
+    if (m.kind === "dieu_chinh" && b && ED.day < b && m.day >= b) return bad(`Ngày ${fmtD(ED.day)} trước mốc kiểm kho ${fmtD(b)} nên phiếu sẽ không có tác dụng. Chọn ngày từ ${fmtD(b)} trở đi.`);
+    if (m.kind === "chuyen_di") { const on = onHand(m.wh_id, m.product_key), more = Math.abs(q) - Math.abs(m.qty); if (on != null && more > 0 && more > on) return bad(`${whName(m.wh_id)} chỉ còn ${Q(on)}, không chuyển thêm ${Q(more)} được.`); }
+    const note = ED.k ? ED.k.head + Q(+ED.qty) + (ED.note.trim() ? " · " + ED.note.trim() : "") : ED.note.trim();
+    if (ED.day === m.day && q === +m.qty && note === (m.note || "")) return bad("Chưa có gì thay đổi.");
+    ED.busy = true; ED.msg = ""; paint();
+    const { error } = await sb.rpc("stock_move_edit", { p_id: m.id, p_day: ED.day, p_qty: m.kind === "dieu_chinh" ? q : Math.abs(q), p_note: note || null, p_old_day: m.day, p_old_qty: +m.qty, p_by: WHO });
+    if (error) return bad("Chưa lưu được: " + error.message);
+    ED = null; Shell.toast("Đã sửa phiếu. Tồn đã tính lại."); await loadAll();
   }
   async function saveForm() {
     readForm();
@@ -1734,9 +1793,11 @@
       mergeMsg = error ? `<span class="neg">Chưa bỏ gộp được: ${esc(error.message)}</span>` : `Đã bỏ gộp mã <b>${esc(um.dataset.unmerge)}</b>. Đơn bán tách lại ngay; phiếu nhập từ POS tách lại sau khi bấm “Lấy phiếu nhập từ POS”.`;
       return loadAll();
     }
+    const em = e.target.closest("[data-edmove]"); if (em) return openEdit(+em.dataset.edmove);
+    if (e.target.closest("#edCancel")) { ED = null; return paint(); }
     const dm = e.target.closest("[data-delmove]"); if (dm) {
       const id = dm.dataset.delmove; if (arm !== id) { arm = id; return paint(); }
-      arm = null; const [kind, v] = [id.slice(0, 1), id.slice(2)];
+      arm = null; ED = null; const [kind, v] = [id.slice(0, 1), id.slice(2)];
       const r = kind === "t" ? await sb.from("stock_moves").delete().eq("transfer_id", v).select("id") : await sb.from("stock_moves").delete().eq("id", +v).select("id");
       if (r.error || !r.data.length) Shell.toast("Chưa xoá được: " + (r.error ? r.error.message : "không có quyền"), { err: 1 }); else Shell.toast("Đã xoá phiếu.");
       return loadAll();
@@ -1822,6 +1883,7 @@
   document.addEventListener("keydown", (e) => { if ((e.key === "Enter" || (e.key === " " && e.target.matches && e.target.matches(".whcard"))) && e.target.matches && e.target.matches("tr[data-pk], tr[data-bcrow], .whcard")) { e.preventDefault(); e.target.click(); } });
   document.addEventListener("input", (e) => {
     if (e.target.id === "mgFrom" || e.target.id === "mgTo") { mgMan[e.target.id === "mgFrom" ? "from" : "to"] = e.target.value; if (arm === "mgman") { arm = null; mgMan.err = ""; paint(); } return; }
+    if (ED && /^ed(Day|Qty|Sign|Note)$/.test(e.target.id)) { ED[{ edDay: "day", edQty: "qty", edSign: "sign", edNote: "note" }[e.target.id]] = e.target.value; const h = $("#edHint"); if (h) h.innerHTML = edHint(); ED.msg = ""; const g = $("#edMsg"); if (g) g.textContent = ""; return; }
     if (e.target.id === "stq") { S.q = e.target.value; S.page = 0; paint(); return; }
     if (e.target.id === "pq") { pQ = e.target.value; paint(); return; }
     if (e.target.id === "bcq") { BC.q = e.target.value; BC.page = 0; paint(); return; }
@@ -1846,7 +1908,7 @@
     const mp = e.target.closest("[data-mappos]"); if (mp) return mapPos(mp.dataset.mappos, mp.value);
     const ms = e.target.closest("[data-mapshop]"); if (ms) return mapShop(ms.dataset.mapshop, ms.value);
   });
-  document.addEventListener("submit", (e) => { e.preventDefault(); if (e.target.id === "mForm") saveForm(); if (e.target.id === "cfgForm") saveCfg(); if (e.target.id === "kitForm") saveKit(); if (e.target.id === "mgManForm") mergeManual(); });
+  document.addEventListener("submit", (e) => { e.preventDefault(); if (e.target.id === "mForm") saveForm(); if (e.target.id === "edForm") saveEdit(); if (e.target.id === "cfgForm") saveCfg(); if (e.target.id === "kitForm") saveKit(); if (e.target.id === "mgManForm") mergeManual(); });
   window.addEventListener("hashchange", () => {
     const [t, qs] = location.hash.slice(1).split("?"), st = new URLSearchParams(qs || "").get("st");
     if (st && ST[st]) { S.st = st; S.page = 0; S.detail = null; }
