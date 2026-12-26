@@ -157,73 +157,38 @@ async function syncImages(sb: any, deadline: number) {
   return out;
 }
 
-// Tìm trường "Ví quảng cáo" của đơn Shopee trên POS: chỉ đọc, không ghi gì, chỉ trả TÊN trường và SỐ TIỀN (không có khách hàng, địa chỉ).
-// POS ghi total_price_after_sub_discount = COD ở đơn Shopee, nên phần chênh tính từ giá gốc:
-//   chênh = total_price − giảm giá đơn − giảm giá từng dòng hàng − COD − phí sàn. Trường nào bằng phần chênh ở gần hết đơn là ví quảng cáo.
-async function probeWallet(sb: any, deadline: number) {
-  const { data: shops, error } = await sb.from("pos_shops").select("*").eq("active", true).not("api_key_secret_id", "is", null);
+// Ví quảng cáo Shopee (advanced_platform_fee.ads_top_up): đọc lại đơn của từng ngày trên POS, chỉ ghi khoản này vào đơn đã có trên web.
+// Mỗi lượt làm trong khoảng 50 giây rồi trả ngày kế tiếp; trình duyệt gọi tiếp tới khi xong. Lỗi giữa chừng thì ngày đó chưa tính là xong.
+async function walletFill(sb: any, from: string, deadline: number) {
+  const { data: ids, error } = await sb.rpc("shopee_wallet_shops");
   if (error) throw error;
-  const num = (v: any) => (typeof v === "number" ? v : typeof v === "string" && /^-?\d+(\.\d+)?$/.test(v.trim()) ? +v : null);
-  const eq = (x: number, y: number) => Math.abs(x - y) < 1.01;
-  const fee = (o: any) => { const f = o?.fee_marketplace; return num(f) ?? (f && typeof f === "object" ? Object.values(f).reduce((t: number, v: any) => t + (typeof v === "number" ? v : 0), 0) : 0); };
-  const isShopee = (o: any) => /shopee/i.test([o?.order_sources_name, o?.ads_source, o?.p_utm_source].join(" "));
-  // Bỏ thông tin khách và mã số; so nguyên từ (trước đây "lat" bỏ nhầm cả "platform").
-  const SKIP = /(^|_)(customer|customers|address|phone|tel|histories|history|items|note|notes|tags|creator|editor|email|name|id|ids|at|code|lat|lng|latitude|longitude|link|url|birthday)($|_)/i;
-  const flat = (o: any, pre = "", dep = 0, out: Record<string, number> = {}) => {
-    for (const [k, v] of Object.entries(o || {})) {
-      if (SKIP.test(k)) continue;
-      const n = num(v); if (n !== null) { if (n && Math.abs(n) < 1e6) out[pre + k] = n; }
-      else if (v && typeof v === "object" && dep < 3) flat(v, pre + k + ".", dep + 1, out);
+  if (!(ids || []).length) return { shops: 0, next: null, read: 0, changed: 0 };
+  const { data: shops, error: e2 } = await sb.from("pos_shops").select("*").in("id", ids.map((x: any) => x.id));
+  if (e2) throw e2;
+  const keys = new Map<string, string>();
+  for (const s of shops as Shop[]) { const { data: k } = await sb.rpc("internal_get_pos_key", { p_shop: s.id }); if (!k) throw new Error(`Shop ${s.name} chưa có API key.`); keys.set(s.id, k); }
+  const addDay = (d: string, n: number) => new Date(Date.parse(d + "T00:00:00Z") + n * 864e5).toISOString().slice(0, 10);
+  const today = new Date(Date.now() + 8 * 36e5).toISOString().slice(0, 10);
+  let read = 0, changed = 0;
+  const day = async (d: string) => {
+    const t = Math.floor(Date.parse(d + "T00:00:00+08:00") / 1000);
+    for (const shop of shops as Shop[]) {
+      for (let page = 1, pages = 1; page <= pages; page++) {
+        const b = await posGet(`/shops/${encodeURIComponent(shop.pos_shop_id!)}/orders`, keys.get(shop.id)!, { page_number: page, page_size: PAGE_SIZE, updateStatus: "inserted_at", startDateTime: t, endDateTime: t + 86399, include_removed: 1 });
+        const list: any[] = Array.isArray(b.data) ? b.data : []; pages = Math.min(200, Number(b.total_pages) || (list.length === PAGE_SIZE ? page + 1 : page));
+        const rows = list.filter((o) => o?.id != null && /shopee/i.test(String(o.order_sources_name || "")) && o.advanced_platform_fee && typeof o.advanced_platform_fee === "object")
+          .map((o) => ({ id: String(o.id), v: Math.max(0, Number(o.advanced_platform_fee.ads_top_up) || 0) }));
+        read += list.length;
+        if (rows.length) { const r = await sb.rpc("shopee_wallet_save", { p_shop: shop.id, p_rows: rows }); if (r.error) throw r.error; changed += Number(r.data) || 0; }
+      }
     }
-    return out;
   };
-  const look = (o: any) => {
-    const items: any[] = Array.isArray(o?.items) ? o.items : [];
-    const tot = num(o.total_price) ?? 0, dis = num(o.total_discount) ?? 0, cod = num(o.cod) ?? 0, f = fee(o);
-    const idis = items.reduce((t, x) => t + (num(x?.total_discount) ?? 0), 0);
-    return { st: o.status, tot, dis, idis, cod, fee: f, gap: Math.round((tot - dis - idis - cod - f) * 100) / 100, num: flat(o),
-      items: items.slice(0, 4).map((x) => ({ qty: num(x?.quantity), price: num(x?.variation_info?.retail_price) ?? num(x?.retail_price), each: num(x?.discount_each_product), pct: !!x?.is_discount_percent, dis: num(x?.total_discount), bonus: !!x?.is_bonus_product })) };
-  };
-  const out: any[] = [], days = ["2026-11-03", "2026-11-12", "2026-11-22", "2026-12-02", "2026-12-10", "2026-12-18"];
-  await Promise.all(((shops || []) as Shop[]).filter((s) => s.pos_shop_id).map(async (shop) => {
-    const r: any = { shop: shop.name, shopee: 0, gap: 0, no_gap: 0, minus: 0, gap_sum: 0, status: {}, fields: {}, seen: {}, samples: [], known: [], errors: [] };
-    const fit = new Map<string, number>(), seen = new Map<string, number>(), per = new Map<string, number>();
-    const base = `/shops/${encodeURIComponent(shop.pos_shop_id)}/orders`;
-    const clean = (e: any) => String(e?.message || e).replace(/api_key=[^&\s)]*/g, "api_key=•••").slice(0, 200);
-    let key = "";
-    try {
-      const k = await sb.rpc("internal_get_pos_key", { p_shop: shop.id }); key = k.data || "";
-      if (!key) return;
-      for (const d of days) {
-        if (Date.now() > deadline) { r.errors.push("hết thời gian"); break; }
-        const t = Math.floor(Date.parse(d + "T00:00:00+08:00") / 1000);
-        const b = await posGet(base, key, { page_number: 1, page_size: PAGE_SIZE, updateStatus: "inserted_at", startDateTime: t, endDateTime: t + 86399 });
-        for (const o of (Array.isArray(b.data) ? b.data : [])) {
-          if (!isShopee(o)) continue;
-          const x = look(o), st = String(o.status); r.shopee++;
-          for (const k of Object.keys(x.num)) seen.set(k, (seen.get(k) || 0) + 1);
-          const s = (r.status[st] = r.status[st] || { n: 0, gap: 0, gap_sum: 0 }); s.n++;
-          if (eq(x.gap, 0)) { r.no_gap++; continue; }
-          if (x.gap < 0) r.minus++; else { r.gap++; r.gap_sum += x.gap; s.gap++; s.gap_sum += x.gap; }
-          for (const [k, v] of Object.entries(x.num)) if (eq(v, x.gap)) fit.set(k, (fit.get(k) || 0) + 1);
-          if ((per.get(st) || 0) < 2 && r.samples.length < 8) { per.set(st, (per.get(st) || 0) + 1); r.samples.push(x); }
-        }
-      }
-      const top = (m: Map<string, number>, n: number) => Object.fromEntries([...m.entries()].sort((a, b) => b[1] - a[1]).slice(0, n));
-      r.fields = top(fit, 12); r.seen = top(seen, 60);
-    } catch (e) { r.errors.push(clean(e)); }
-    // Đơn mẫu đã biết ví quảng cáo = 275 (COD 233, phí sàn 77): xem chi tiết để biết chắc tên trường.
-    if (r.shopee && key) try {
-      const { data: kn } = await sb.from("orders").select("pos_order_id").eq("shop_id", shop.id).eq("cod", 233).eq("platform_fee", 77).gte("local_day", "2026-10-01").limit(4);
-      for (const w of kn || []) {
-        if (Date.now() > deadline) break;
-        const b = await posGet(`${base}/${encodeURIComponent(w.pos_order_id)}`, key), o = b.data || b.order || b, x = look(o);
-        r.known.push({ ...x, is275: Object.keys(x.num).filter((k) => eq(x.num[k], 275)) });
-      }
-    } catch (e) { r.errors.push("đơn mẫu: " + clean(e)); }
-    if (r.shopee || r.errors.length) out.push(r);
-  }));
-  return out;
+  let cur = from;
+  while (cur <= today && Date.now() < deadline) {
+    const batch = [0, 1, 2].map((n) => addDay(cur, n)).filter((d) => d <= today);
+    await Promise.all(batch.map(day)); cur = addDay(cur, 3);
+  }
+  return { shops: shops.length, next: cur <= today ? cur : null, read, changed };
 }
 
 // Xem POS tách combo (sản phẩm cha → sản phẩm con) thế nào: chỉ đọc, không ghi gì, chỉ trả thông tin sản phẩm (không có khách hàng).
@@ -599,9 +564,27 @@ async function handle(req: Request): Promise<Response> {
       return json({ ok: true, shop: shop.name, probe: out });
     }
 
-    if (body.action === "probe_wallet") {
+    // Ví quảng cáo Shopee: lấy về (wallet_fill), so sánh số cũ / mới (wallet_compare), áp dụng hoặc quay lại công thức cũ (wallet_apply).
+    if (/^wallet_(fill|compare|apply)$/.test(String(body.action || ""))) {
       if (!isAdmin) return json({ error: "Chỉ admin" }, 403);
-      return json({ ok: true, shops: await probeWallet(sb, Date.now() + 60_000) });
+      const no = (e: any) => /shopee_wallet|schema cache/i.test(e?.message || "") ? new Error("Chưa chạy file SQL 20261227100000_vi_quang_cao_shopee.sql trên Supabase.") : e;
+      if (body.action === "wallet_fill") {
+        const from = /^\d{4}-\d{2}-\d{2}$/.test(body.from || "") && body.from >= "2026-11-01" ? body.from : "2026-11-01";
+        try { return json({ ok: true, ...(await walletFill(sb, from, Date.now() + 50_000)) }); } catch (e) { throw no(e); }
+      }
+      if (body.action === "wallet_apply") {
+        // from: ngày bắt đầu áp dụng; null = quay lại công thức cũ; bỏ trống = làm tiếp đợt dở.
+        if (body.from !== undefined) {
+          if (body.from !== null && !/^\d{4}-\d{2}-\d{2}$/.test(body.from)) return json({ error: "Ngày không hợp lệ" }, 400);
+          const { error } = await sb.rpc("shopee_wallet_set", { p_from: body.from }); if (error) throw no(error);
+        }
+        const until = Date.now() + 40_000; let done = 0, n = 1;
+        while (n && Date.now() < until) { const r = await sb.rpc("shopee_wallet_batch", { p_n: 500 }); if (r.error) throw no(r.error); n = Number(r.data) || 0; done += n; }
+        if (!n) await drainDaily(sb, Date.now() + 40_000);   // tính lại các ngày vừa đổi
+        return json({ ok: true, done, more: n > 0 });
+      }
+      const { data, error } = await sb.rpc("shopee_wallet_compare"); if (error) throw no(error);
+      return json({ ok: true, ...data });
     }
 
     if (body.action === "probe_combo") {

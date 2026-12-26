@@ -718,6 +718,46 @@
     $("#sfName").value = s ? s.name : ""; $("#sfPos").value = s ? s.pos_shop_id : ""; $("#sfAct").value = s && s.active === false ? "0" : "1";
     $("#sfMarket").innerHTML = opts(C.markets.map((m) => [m.id, m.name + " (" + m.currency + ")"]), s ? s.market_id : (C.markets[0] || {}).id, "Chọn thị trường");
   }
+  // ---------- Ví quảng cáo Shopee: doanh số = COD + phí sàn + ví quảng cáo ----------
+  const W = { busy: false };
+  async function walletPanel(note) {
+    const n = (v) => Math.round(Number(v || 0)).toLocaleString("vi-VN"), pc = (a, b) => b ? (a / b * 100).toLocaleString("vi-VN", { minimumFractionDigits: 1, maximumFractionDigits: 1 }) + "%" : "–", mo = (m) => m.slice(5, 7) + "/" + m.slice(0, 4), dm = (d) => d.split("-").reverse().join("/");
+    let r; say($("#shopsMsg"), "Đang so sánh số cũ và số mới…", "muted");
+    try { r = await Auth.callFn("pos", { action: "wallet_compare" }); if (!r.months) throw new Error("Phần ví quảng cáo chưa cập nhật xong trên máy chủ, thử lại sau vài phút."); say($("#shopsMsg"), "", ""); }
+    catch (e) { say($("#shopsMsg"), "Chưa mở được phần ví quảng cáo: " + esc(e.message), "neg"); return; }
+    const has = r.months.some((m) => +m.nw), st = r.from ? `Đang áp dụng cho đơn Shopee tạo từ <b>${dm(r.from)}</b>.` : "<b>Chưa áp dụng</b>: báo cáo vẫn tính COD + phí sàn.";
+    const tb = (h, b) => `<div class="tw"><table><thead><tr>${h}</tr></thead><tbody>${b}</tbody></table></div>`;
+    showOut("Ví quảng cáo Shopee", `<p class="hint">Doanh số đơn Shopee = COD + phí sàn + ví quảng cáo (tiền Shopee tự trừ từ tiền đơn để nạp ví). ${st}</p>
+      <div class="formrow"><button class="btn sm ${has ? "ghost" : ""}" type="button" data-w="fill">${has ? "Lấy lại từ POS" : "1. Lấy ví quảng cáo từ POS"}</button>${has ? ["2026-11-01", "2026-12-01"].filter((d) => d !== r.from).map((d) => `<button class="btn sm" type="button" data-w="${d}">Áp dụng từ ${dm(d)}</button>`).join("") : ""}${r.from ? '<button class="btn ghost sm" type="button" data-w="off">Quay lại công thức cũ</button>' : ""}</div>
+      <div class="fmsg" id="wMsg" role="status">${note || ""}</div>
+      ${has ? tb('<th class="l">Tháng</th><th>Đơn có ví / đã gửi</th><th>Doanh số gửi đi cũ</th><th>Doanh số gửi đi mới</th><th>Tăng thêm</th><th>Trong đó đơn đã giao</th>', r.months.map((m) => `<tr><td class="l"><b>${mo(m.m)}</b></td><td>${n(m.nw)} / ${n(m.n)}</td><td>${n(m.cu)}</td><td><b>${n(+m.cu + +m.vi)}</b></td><td>+${n(m.vi)}<div class="sub2">${pc(m.vi, m.cu)}</div></td><td>+${n(m.ok_vi)}</td></tr>`).join(""))
+        + `<h3 style="margin:14px 0 4px">Theo nhân sự</h3>` + tb('<th class="l">Tháng</th><th class="l">Nhân sự</th><th>Doanh số gửi đi cũ</th><th>Doanh số gửi đi mới</th><th>Tăng thêm</th><th>Trong đó đơn đã giao</th>', r.staff.map((x) => `<tr><td class="l">${mo(x.m)}</td><td class="l">${esc(x.who)}</td><td>${n(x.cu)}</td><td><b>${n(+x.cu + +x.vi)}</b></td><td>+${n(x.vi)}<div class="sub2">${pc(x.vi, x.cu)}</div></td><td>+${n(x.ok_vi)}</td></tr>`).join(""))
+        + '<p class="hint">Số tiền tính bằng đồng, theo ngày tạo đơn, gồm đơn đã gửi hàng trở đi.</p>' : '<p class="hint">Chưa có số ví quảng cáo. Bấm nút trên để lấy từ POS cho đơn từ 01/11/2026, mất vài phút. Báo cáo chưa đổi cho tới khi cậu bấm “Áp dụng”.</p>'}`);
+    document.querySelectorAll("[data-w]").forEach((b) => { b.disabled = W.busy; b.onclick = () => walletRun(b.dataset.w); });
+  }
+  async function walletRun(k) {
+    if (W.busy) return;
+    const dm = (d) => d.split("-").reverse().join("/"), msg = (t, c) => { const e = $("#wMsg"); if (e) say(e, t, c || "muted"); };
+    if (k !== "fill" && !confirm(k === "off" ? "Quay lại công thức cũ (COD + phí sàn) cho mọi đơn Shopee? Doanh số, KPI và Kết quả kinh doanh sẽ giảm về như trước." : `Áp dụng công thức mới cho đơn Shopee tạo từ ${dm(k)}? Doanh số, KPI và Kết quả kinh doanh từ ngày đó sẽ đổi theo bảng so sánh. Có thể quay lại công thức cũ.`)) return;
+    W.busy = true; document.querySelectorAll("[data-w]").forEach((b) => { b.disabled = true; }); let note = "";
+    try {
+      if (k === "fill") {
+        const d0 = Date.parse("2026-11-01"), all = Math.max(1, Date.now() - d0); let cur = "2026-11-01", read = 0, bad = 0;
+        while (cur) {
+          msg(`Đang đọc đơn Shopee trên POS từ ${dm(cur)}… ${Math.min(99, Math.round((Date.parse(cur) - d0) / all * 100))}% · đã đọc ${read.toLocaleString("vi-VN")} đơn. Đừng đóng trang.`);
+          try { const r = await Auth.callFn("pos", { action: "wallet_fill", from: cur }); if (!r.shops) throw new Error("Không thấy shop nào có đơn Shopee."); read += r.read; cur = r.next; bad = 0; }
+          catch (e) { if (++bad >= 3 || /SQL|Shopee|admin/i.test(e.message)) throw e; await new Promise((s) => setTimeout(s, 3000)); }
+        }
+        note = `<span class="pos">Đã lấy xong, đọc ${read.toLocaleString("vi-VN")} đơn Shopee. Xem bảng dưới rồi chọn ngày áp dụng.</span>`;
+      } else {
+        msg("Đang áp dụng…"); let r = await Auth.callFn("pos", { action: "wallet_apply", from: k === "off" ? null : k }), t = r.done;
+        while (r.more) { msg(`Đang áp dụng, xong ${t.toLocaleString("vi-VN")} đơn…`); r = await Auth.callFn("pos", { action: "wallet_apply" }); t += r.done; }
+        note = `<span class="pos">Xong, đã tính lại ${t.toLocaleString("vi-VN")} đơn. Mở lại trang báo cáo để xem số mới.</span>`;
+      }
+    } catch (e) { note = `<span class="neg">Chưa xong: ${esc(e.message)} Bấm lại nút để làm tiếp, không bị cộng trùng.</span>`; }
+    W.busy = false; await walletPanel(note);
+    if ($("#wMsg") && !$("#wMsg").textContent) $("#wMsg").innerHTML = note;
+  }
   // ---------- tiến độ đồng bộ ----------
   // Function pos ghi sync_total / sync_done sau mỗi trang; trang này hỏi lại vài giây một lần khi đang chạy.
   let counts = {}, looping = false, stopLoop = false, pollTimer = null;
@@ -764,7 +804,7 @@
       <td class="l mono">${s.api_key_hint ? "••••" + esc(s.api_key_hint) : '<span class="pill p-warn">Chưa có</span>'}</td>
       <td class="l">${progressCell(s)}</td>
       <td class="actions"><button class="lnk" data-act="sync">Đồng bộ</button><button class="lnk" data-act="test">Thử kết nối</button>
-        <details class="more"><summary aria-label="Thao tác khác">⋯</summary><div class="menu"><button data-act="editshop">Sửa shop</button><button data-act="key">Đặt API key</button><button data-act="sample">Xem đơn mẫu</button><button data-act="probe_stock">Xem phiếu nhập kho mẫu</button><button data-act="probe_combo">Xem combo trên POS</button><button data-act="probe_wallet">Xem ví quảng cáo Shopee</button><button data-act="reset">Kéo lại từ mốc</button></div></details></td></tr>`).join("") || `<tr><td colspan="6">${Shell.empty("plug", "Chưa có shop nào", "Bấm “+ Thêm shop”, điền Shop ID trên POS, rồi đặt API key.")}</td></tr>`;
+        <details class="more"><summary aria-label="Thao tác khác">⋯</summary><div class="menu"><button data-act="editshop">Sửa shop</button><button data-act="key">Đặt API key</button><button data-act="sample">Xem đơn mẫu</button><button data-act="probe_stock">Xem phiếu nhập kho mẫu</button><button data-act="probe_combo">Xem combo trên POS</button><button data-act="wallet">Ví quảng cáo Shopee</button><button data-act="reset">Kéo lại từ mốc</button></div></details></td></tr>`).join("") || `<tr><td colspan="6">${Shell.empty("plug", "Chưa có shop nào", "Bấm “+ Thêm shop”, điền Shop ID trên POS, rồi đặt API key.")}</td></tr>`;
     const cur = $("#kfShop").value;
     $("#kfShop").innerHTML = shops.map((s) => `<option value="${esc(s.id)}" ${s.id === cur ? "selected" : ""}>${esc(s.name)}${s.api_key_hint ? " (đã có key)" : ""}</option>`).join("");
     schedulePoll();
@@ -829,20 +869,8 @@
       } catch (err) { say($("#shopsMsg"), "Chưa hỏi được POS: " + esc(err.message), "neg"); }
       return;
     }
-    // Tìm khoản "Ví quảng cáo" của đơn Shopee trên POS: chỉ đọc, chỉ có số tiền, không có thông tin khách.
-    if (act === "probe_wallet") {
-      say($("#shopsMsg"), "Đang đọc đơn Shopee mẫu của tháng 11, 12 trên POS, có thể mất tới 1 phút…", "muted");
-      try {
-        const r = await Auth.callFn("pos", { action: "probe_wallet" }); say($("#shopsMsg"), "", "");
-        if (!r.shops) throw new Error("Phần xem ví quảng cáo chưa cập nhật xong trên máy chủ, thử lại sau vài phút.");
-        const n = (v) => Number(v || 0).toLocaleString("vi-VN"), txt = JSON.stringify(r.shops, null, 1);
-        showOut("Ví quảng cáo trên đơn Shopee", `<p class="hint">Web chỉ đọc, chưa ghi gì. Phần chênh = giá gốc − giảm giá − COD − phí sàn. Bấm “Sao chép” rồi gửi cho người phát triển.</p>
-          <div class="tw"><table><thead><tr><th class="l">Shop</th><th>Đơn Shopee đã đọc</th><th>Đơn có phần chênh</th><th>Tổng chênh (₱)</th><th>Đơn không chênh</th></tr></thead><tbody>${r.shops.map((x) => `<tr><td class="l" style="white-space:normal">${esc(x.shop)}${x.errors.length ? `<div class="sub2 neg">${esc(x.errors.join("; "))}</div>` : ""}</td><td>${n(x.shopee)}</td><td>${n(x.gap)}</td><td>${n(x.gap_sum)}</td><td>${n(x.no_gap)}</td></tr>`).join("") || '<tr><td colspan="5" class="l muted">Không thấy đơn Shopee nào trong các ngày mẫu.</td></tr>'}</tbody></table></div>
-          <div class="formrow"><button class="btn sm" type="button" id="probeCopy">Sao chép</button><span class="fmsg" id="probeMsg" role="status"></span></div><pre class="raw" id="probeRaw">${esc(txt)}</pre>`);
-        $("#probeCopy").onclick = async () => { try { await navigator.clipboard.writeText(txt); say($("#probeMsg"), "Đã sao chép.", "pos"); } catch (e) { say($("#probeMsg"), "Không sao chép được, hãy bôi đen khung dưới rồi Ctrl + C.", "neg"); } };
-      } catch (err) { say($("#shopsMsg"), "Chưa xem được ví quảng cáo trên POS: " + esc(err.message), "neg"); }
-      return;
-    }
+    // Doanh số Shopee cộng thêm ví quảng cáo: lấy về → so sánh số cũ / mới → áp dụng.
+    if (act === "wallet") { walletPanel(); return; }
     // Xem POS khai báo combo (sản phẩm cha → sản phẩm con) thế nào ở mọi shop: chỉ đọc.
     if (act === "probe_combo") {
       say($("#shopsMsg"), "Đang xem combo của mọi shop trên POS, có thể mất tới 1 phút…", "muted");
