@@ -1664,7 +1664,12 @@ const adFormCurs=rows=>rows.reduce((m,r)=>curAdd(m,r.cur||'USD',usdOf(r.usd)),ne
 const MKT_RE=/shopee|tiktok|lazada/i;
 const isMktCh=id=>{const c=id&&byId(CAT.channels,id);return !!c&&(MKT_RE.test(c.name)||MKT_RE.test(c.id)||(c.keywords||[]).some(k=>MKT_RE.test(k)))};
 const adKey=(name,ch)=>(isMktCh(ch)?'shop:':'')+pkey(name);
-let SHOPLIST=null;
+let SHOPLIST=null,SHOPST='';   // SHOPST: 'tai' đang tải, 'loi' tải không được, '' xong
+function loadShopList(){if(SHOPST==='tai')return;SHOPST='tai';SHOPLIST=SHOPLIST||[];
+  sbc.rpc('ad_shops',{p_days:60}).then(({data,error})=>{SHOPST=error?'loi':'';if(!error)SHOPLIST=(data||[]).sort((a,b)=>b.orders-a.orders);
+    if(view!=='chiphi')return;const inp=AC.inp;if(inp&&inp.isConnected)acOpen(inp);else render()})}
+// Tên shop đã nhập chi phí trong tháng đang xem: luôn có trong gợi ý, kể cả khi danh sách từ đơn hàng chưa tải được.
+const shopNames=()=>{const m=new Map((SHOPLIST||[]).map(p=>[p.channel_id+'|'+pkey(p.shop),p]));(AD.rows||[]).forEach(r=>{if(!String(r.product_key||'').startsWith('shop:'))return;const n=r.product_name||r.product_key.slice(5),k=r.channel_id+'|'+pkey(n);if(!m.has(k))m.set(k,{shop:n,channel_id:r.channel_id,orders:0})});return [...m.values()]};
 const usdOf=v=>{const x=parseFloat(String(v).replace(',','.'));return x>=0?x:0};
 const adNorm=list=>JSON.stringify(list.filter(r=>String(r.name).trim()||String(r.usd).trim()).map(r=>[pkey(r.name),r.ch||'',usdOf(r.usd),r.cur||'USD']).sort());
 const adDirty=()=>adEdit!==null&&adNorm(adEdit)!==adNorm(adRowsFor());
@@ -1836,7 +1841,7 @@ V.chiphi=()=>{
   if(!PRODLIST){PRODLIST=[];fetchAll(()=>sbc.rpc('kpi_products',{p_days:60}).order('product_key')).then(({data})=>{PRODLIST=(data||[]).sort((a,b)=>b.orders-a.orders);if(view==='chiphi')render()})}
   // Tên tiếng Việt (Quản trị → Nhóm sản phẩm). Chưa chạy SQL product_names thì bỏ qua.
   ensureNames();
-  if(!SHOPLIST){SHOPLIST=[];sbc.rpc('ad_shops',{p_days:60}).then(({data})=>{SHOPLIST=(data||[]).sort((a,b)=>b.orders-a.orders);if(view==='chiphi')render()})}
+  if(!SHOPLIST)loadShopList();
   const known=new Set(PRODLIST.map(p=>p.product_key)),knownShop=new Set(SHOPLIST.map(p=>pkey(p.shop))),mineRows=AD.rows.filter(r=>r.staff_id===adStaff);
   // Tên chưa thấy trong đơn 60 ngày qua: kênh sàn kiểm theo tên shop (dòng cũ nhập theo sản phẩm vẫn chấp nhận).
   const unknownName=(name,ch)=>{const k=pkey(name);if(!k)return false;if(isMktCh(ch))return SHOPLIST.length&&!knownShop.has(k)&&!(PRODLIST.length&&known.has(k));return PRODLIST.length&&!known.has(k)};
@@ -2303,11 +2308,14 @@ function acBox(){let b=document.getElementById('acList');if(!b){b=document.creat
 function acClose(){const b=document.getElementById('acList');if(b)b.hidden=true;if(AC.inp)AC.inp.setAttribute('aria-expanded','false');AC={inp:null,items:[],at:-1}}
 function acOpen(inp){
   const row=inp.closest('.adrow'),c=row&&row.querySelector('.adCh'),mkt=isMktCh(c?c.value:''),q=fold(inp.value);
-  const src=mkt?(SHOPLIST||[]).map(p=>({v:p.shop,sub:adChName(p.channel_id),n:p.orders})):(PRODLIST||[]).map(p=>({v:p.name,sub:(VINAME&&VINAME.get(p.product_key))||'',n:p.orders}));
+  const src=mkt?shopNames().map(p=>({v:p.shop,sub:adChName(p.channel_id),n:p.orders})):(PRODLIST||[]).map(p=>({v:p.name,sub:(VINAME&&VINAME.get(p.product_key))||'',n:p.orders}));
   const sc=x=>{if(!q)return 1;const a=fold(x.v),b=fold(x.sub);if(a.startsWith(q)||b.startsWith(q))return 3;if(a.split(' ').some(w=>w.startsWith(q))||b.split(' ').some(w=>w.startsWith(q)))return 2;return a.includes(q)||b.includes(q)?1:0};
   const items=src.map(x=>({...x,s:sc(x)})).filter(x=>x.s>0).sort((a,b)=>b.s-a.s||b.n-a.n).slice(0,40);
   const b=acBox();AC={inp,items,at:-1};
-  if(!items.length){b.innerHTML=`<div class="acempty">${q?`Không thấy ${mkt?'shop':'sản phẩm'} nào khớp “${esc(inp.value)}”.`:'Chưa có danh sách gợi ý.'}</div>`}
+  if(!items.length&&mkt&&SHOPST){b.innerHTML=SHOPST==='tai'?'<div class="acempty">Đang tải danh sách shop…</div>':'<div class="acempty">Chưa tải được danh sách shop (máy chủ đang bận). <button type="button" class="lnk" id="acRetry">Tải lại</button><br>Vẫn nhập được: gõ đúng tên shop như trên POS.</div>'}
+  else if(!items.length&&mkt&&q&&src.length){b.innerHTML=`<div class="acempty">Không thấy shop nào khớp “${esc(inp.value)}”. Xoá chữ trong ô để xem cả ${N(src.length)} shop. Tên shop lấy từ đơn 60 ngày gần đây.</div>`}
+  else if(!items.length&&mkt){b.innerHTML='<div class="acempty">Chưa có shop nào: đơn sàn 60 ngày gần đây không ghi tên shop. Vẫn nhập được: gõ đúng tên shop như trên POS.</div>'}
+  else if(!items.length){b.innerHTML=`<div class="acempty">${q?`Không thấy ${mkt?'shop':'sản phẩm'} nào khớp “${esc(inp.value)}”.`:'Chưa có danh sách gợi ý.'}</div>`}
   else b.innerHTML=items.map((x,i)=>`<div class="acit" role="option" id="ac${i}" data-aci="${i}" aria-selected="false"><b>${esc(x.v)}</b>${x.sub?`<span>${esc(x.sub)}</span>`:''}</div>`).join('');
   acPos();b.scrollTop=0;b.hidden=false;inp.setAttribute('aria-expanded','true');
 }
@@ -2328,7 +2336,8 @@ function acPick(i){const x=AC.items[i],inp=AC.inp;if(!x||!inp)return;const ri=in
 document.addEventListener('focusin',e=>{if(e.target.matches&&e.target.matches('#adForm .adName'))acOpen(e.target)});
 document.addEventListener('input',e=>{if(e.target.matches&&e.target.matches('#adForm .adName')&&e.isTrusted)acOpen(e.target)});
 document.addEventListener('focusout',e=>{if(e.target===AC.inp)setTimeout(()=>{if(document.activeElement!==AC.inp)acClose()},120)});
-document.addEventListener('mousedown',e=>{const it=e.target.closest&&e.target.closest('#acList .acit');if(it){e.preventDefault();acPick(+it.dataset.aci)}});
+document.addEventListener('mousedown',e=>{if(e.target.id==='acRetry'){e.preventDefault();SHOPST='';loadShopList();if(AC.inp)acOpen(AC.inp);return}
+  const it=e.target.closest&&e.target.closest('#acList .acit');if(it){e.preventDefault();acPick(+it.dataset.aci)}});
 document.addEventListener('keydown',e=>{if(!AC.inp||e.target!==AC.inp)return;
   if(e.key==='ArrowDown'){e.preventDefault();acMove(1)}else if(e.key==='ArrowUp'){e.preventDefault();acMove(-1)}
   else if(e.key==='Escape'){acClose()}
