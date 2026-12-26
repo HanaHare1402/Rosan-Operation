@@ -764,7 +764,7 @@
       <td class="l mono">${s.api_key_hint ? "••••" + esc(s.api_key_hint) : '<span class="pill p-warn">Chưa có</span>'}</td>
       <td class="l">${progressCell(s)}</td>
       <td class="actions"><button class="lnk" data-act="sync">Đồng bộ</button><button class="lnk" data-act="test">Thử kết nối</button>
-        <details class="more"><summary aria-label="Thao tác khác">⋯</summary><div class="menu"><button data-act="editshop">Sửa shop</button><button data-act="key">Đặt API key</button><button data-act="sample">Xem đơn mẫu</button><button data-act="probe_stock">Xem phiếu nhập kho mẫu</button><button data-act="probe_combo">Xem combo trên POS</button><button data-act="reset">Kéo lại từ mốc</button></div></details></td></tr>`).join("") || `<tr><td colspan="6">${Shell.empty("plug", "Chưa có shop nào", "Bấm “+ Thêm shop”, điền Shop ID trên POS, rồi đặt API key.")}</td></tr>`;
+        <details class="more"><summary aria-label="Thao tác khác">⋯</summary><div class="menu"><button data-act="editshop">Sửa shop</button><button data-act="key">Đặt API key</button><button data-act="sample">Xem đơn mẫu</button><button data-act="probe_stock">Xem phiếu nhập kho mẫu</button><button data-act="probe_combo">Xem combo trên POS</button><button data-act="probe_wallet">Xem ví quảng cáo Shopee</button><button data-act="reset">Kéo lại từ mốc</button></div></details></td></tr>`).join("") || `<tr><td colspan="6">${Shell.empty("plug", "Chưa có shop nào", "Bấm “+ Thêm shop”, điền Shop ID trên POS, rồi đặt API key.")}</td></tr>`;
     const cur = $("#kfShop").value;
     $("#kfShop").innerHTML = shops.map((s) => `<option value="${esc(s.id)}" ${s.id === cur ? "selected" : ""}>${esc(s.name)}${s.api_key_hint ? " (đã có key)" : ""}</option>`).join("");
     schedulePoll();
@@ -827,6 +827,20 @@
           <div class="formrow"><button class="btn sm" type="button" id="probeCopy">Sao chép</button><span class="fmsg" id="probeMsg"></span></div><pre class="raw" id="probeRaw">${esc(txt)}</pre>`);
         $("#probeCopy").onclick = async () => { try { await navigator.clipboard.writeText(txt); say($("#probeMsg"), "Đã sao chép.", "pos"); } catch (e) { say($("#probeMsg"), "Không sao chép được, hãy bôi đen khung dưới rồi Ctrl + C.", "neg"); } };
       } catch (err) { say($("#shopsMsg"), "Chưa hỏi được POS: " + esc(err.message), "neg"); }
+      return;
+    }
+    // Tìm khoản "Ví quảng cáo" của đơn Shopee trên POS: chỉ đọc, chỉ có số tiền, không có thông tin khách.
+    if (act === "probe_wallet") {
+      say($("#shopsMsg"), "Đang đọc đơn Shopee mẫu của tháng 11, 12 trên POS, có thể mất tới 1 phút…", "muted");
+      try {
+        const r = await Auth.callFn("pos", { action: "probe_wallet" }); say($("#shopsMsg"), "", "");
+        if (!r.shops) throw new Error("Phần xem ví quảng cáo chưa cập nhật xong trên máy chủ, thử lại sau vài phút.");
+        const n = (v) => Number(v || 0).toLocaleString("vi-VN"), txt = JSON.stringify(r.shops, null, 1);
+        showOut("Ví quảng cáo trên đơn Shopee", `<p class="hint">Web chỉ đọc, chưa ghi gì. Phần chênh = giá trị sau giảm giá − COD − phí sàn. Bấm “Sao chép” rồi gửi cho người phát triển.</p>
+          <div class="tw"><table><thead><tr><th class="l">Shop</th><th>Đơn Shopee đã đọc</th><th>Đơn có phần chênh</th><th>Tổng chênh (₱)</th><th>Đơn không chênh</th></tr></thead><tbody>${r.shops.map((x) => `<tr><td class="l" style="white-space:normal">${esc(x.shop)}${x.errors.length ? `<div class="sub2 neg">${esc(x.errors.join("; "))}</div>` : ""}</td><td>${n(x.shopee)}</td><td>${n(x.gap)}</td><td>${n(x.gap_sum)}</td><td>${n(x.no_gap)}</td></tr>`).join("") || '<tr><td colspan="5" class="l muted">Không thấy đơn Shopee nào trong các ngày mẫu.</td></tr>'}</tbody></table></div>
+          <div class="formrow"><button class="btn sm" type="button" id="probeCopy">Sao chép</button><span class="fmsg" id="probeMsg" role="status"></span></div><pre class="raw" id="probeRaw">${esc(txt)}</pre>`);
+        $("#probeCopy").onclick = async () => { try { await navigator.clipboard.writeText(txt); say($("#probeMsg"), "Đã sao chép.", "pos"); } catch (e) { say($("#probeMsg"), "Không sao chép được, hãy bôi đen khung dưới rồi Ctrl + C.", "neg"); } };
+      } catch (err) { say($("#shopsMsg"), "Chưa xem được ví quảng cáo trên POS: " + esc(err.message), "neg"); }
       return;
     }
     // Xem POS khai báo combo (sản phẩm cha → sản phẩm con) thế nào ở mọi shop: chỉ đọc.

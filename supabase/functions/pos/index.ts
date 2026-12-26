@@ -157,6 +157,65 @@ async function syncImages(sb: any, deadline: number) {
   return out;
 }
 
+// Tìm trường "Ví quảng cáo" của đơn Shopee trên POS: chỉ đọc, không ghi gì, chỉ trả TÊN trường và SỐ TIỀN (không có khách hàng, địa chỉ).
+// Với mỗi trường số trong đơn: đếm số đơn khớp COD + phí sàn + trường đó = giá trị sau giảm giá. Đúng trường thì khớp gần hết đơn.
+async function probeWallet(sb: any, deadline: number) {
+  const { data: shops, error } = await sb.from("pos_shops").select("*").eq("active", true).not("api_key_secret_id", "is", null);
+  if (error) throw error;
+  const num = (v: any) => (typeof v === "number" ? v : typeof v === "string" && /^-?\d+(\.\d+)?$/.test(v.trim()) ? +v : null);
+  const eq = (x: number, y: number) => Math.abs(x - y) < 1.01;
+  const fee = (o: any) => { const f = o?.fee_marketplace; return num(f) ?? (f && typeof f === "object" ? Object.values(f).reduce((t: number, v: any) => t + (typeof v === "number" ? v : 0), 0) : 0); };
+  const isShopee = (o: any) => /shopee/i.test([o?.order_sources_name, o?.ads_source, o?.p_utm_source].join(" "));
+  // Mọi trường số của đơn, trừ thông tin khách, sản phẩm, lịch sử, mã số.
+  const SKIP = /customer|address|phone|histor|items|note|tags|seller|marketer|creator|editor|care|warehouse|_id$|^id$|_at$|page|post|link|email|name|province|district|commune|status|time|lat|lng/i;
+  const flat = (o: any, pre = "", dep = 0, out: Record<string, number> = {}) => {
+    for (const [k, v] of Object.entries(o || {})) {
+      if (SKIP.test(k)) continue;
+      const n = num(v); if (n !== null) { if (n && Math.abs(n) < 1e7) out[pre + k] = n; }
+      else if (v && typeof v === "object" && !Array.isArray(v) && dep < 2) flat(v, pre + k + ".", dep + 1, out);
+    }
+    return out;
+  };
+  const out: any[] = [], days = ["2026-11-03", "2026-11-12", "2026-11-22", "2026-12-02", "2026-12-10", "2026-12-18"];
+  await Promise.all(((shops || []) as Shop[]).filter((s) => s.pos_shop_id).map(async (shop) => {
+    const r: any = { shop: shop.name, read: 0, shopee: 0, with_fee: 0, gap: 0, no_gap: 0, minus: 0, gap_sum: 0, fields: {}, samples: [], detail: [], errors: [] };
+    const fit = new Map<string, { hit: number; seen: number }>();
+    const base = `/shops/${encodeURIComponent(shop.pos_shop_id)}/orders`;
+    try {
+      const { data: key } = await sb.rpc("internal_get_pos_key", { p_shop: shop.id });
+      if (!key) return;
+      const ids: string[] = [];
+      for (const d of days) {
+        if (Date.now() > deadline) { r.errors.push("hết thời gian"); break; }
+        const t = Math.floor(Date.parse(d + "T00:00:00+08:00") / 1000);
+        const b = await posGet(base, key, { page_number: 1, page_size: PAGE_SIZE, updateStatus: "inserted_at", startDateTime: t, endDateTime: t + 86399 });
+        for (const o of (Array.isArray(b.data) ? b.data : [])) {
+          r.read++; if (!isShopee(o)) continue; r.shopee++;
+          const cod = num(o.cod) ?? 0, f = fee(o), after = num(o.total_price_after_sub_discount) ?? num(o.total_price) ?? 0, gap = after - cod - f;
+          if (f) r.with_fee++;
+          if (eq(gap, 0)) { r.no_gap++; continue; }
+          if (gap < 0) { r.minus++; if (r.samples.length < 8) r.samples.push({ st: o.status, cod, fee: f, after, gap, num: flat(o) }); continue; }
+          r.gap++; r.gap_sum += gap;
+          const nums = flat(o);
+          for (const [k, v] of Object.entries(nums)) { const x = fit.get(k) || { hit: 0, seen: 0 }; x.seen++; if (eq(v, gap)) x.hit++; fit.set(k, x); }
+          if (r.samples.length < 5) r.samples.push({ st: o.status, cod, fee: f, after, gap, num: nums });
+          if (ids.length < 3 && o.id != null) ids.push(String(o.id));
+        }
+      }
+      r.fields = Object.fromEntries([...fit.entries()].filter(([, v]) => v.hit).sort((x, y) => y[1].hit - x[1].hit).slice(0, 12));
+      // Xem riêng vài đơn: phòng khi POS chỉ trả ví quảng cáo ở trang chi tiết đơn.
+      for (const id of ids) {
+        if (Date.now() > deadline) break;
+        const b = await posGet(`${base}/${encodeURIComponent(id)}`, key), o = b.data || b.order || b;
+        const cod = num(o.cod) ?? 0, f = fee(o), after = num(o.total_price_after_sub_discount) ?? num(o.total_price) ?? 0;
+        r.detail.push({ cod, fee: f, after, gap: after - cod - f, num: flat(o) });
+      }
+    } catch (e) { r.errors.push(String((e as Error).message || e).replace(/api_key=[^&\s)]*/g, "api_key=•••").slice(0, 200)); }
+    if (r.shopee || r.errors.length) out.push(r);
+  }));
+  return out;
+}
+
 // Xem POS tách combo (sản phẩm cha → sản phẩm con) thế nào: chỉ đọc, không ghi gì, chỉ trả thông tin sản phẩm (không có khách hàng).
 //   1) danh mục: sản phẩm cha trên POS và món con × số lượng (composite_products);
 //   2) đơn mới nhất: dòng hàng nào POS đánh dấu combo (is_composite) và có kèm món con (components) không;
@@ -528,6 +587,11 @@ async function handle(req: Request): Promise<Response> {
         } catch (e) { out[p] = { ok: false, error: String((e as Error).message || e).slice(0, 300) }; }
       }));
       return json({ ok: true, shop: shop.name, probe: out });
+    }
+
+    if (body.action === "probe_wallet") {
+      if (!isAdmin) return json({ error: "Chỉ admin" }, 403);
+      return json({ ok: true, shops: await probeWallet(sb, Date.now() + 60_000) });
     }
 
     if (body.action === "probe_combo") {
