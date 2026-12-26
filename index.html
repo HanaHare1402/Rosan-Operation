@@ -9,7 +9,7 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Be+Vietnam+Pro:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap">
-<script src="js/i18n.js?v=20261227f"></script>
+<script src="js/i18n.js?v=20261227g"></script>
 <link rel="icon" type="image/png" href="img/favicon.png">
 <link rel="stylesheet" href="css/app.css?v=20261227a">
 </head>
@@ -992,7 +992,7 @@ async function loadKpi(key){
   const [from,to]=rangeDates(),[pf,pt]=prevDates(),m=isoD(monthStart(from));
   const args=(f,t)=>({p_from:dayISO(f),p_to:dayISO(t),p_mode:kMode,p_project:F.proj||null});
   const rep=(f,t)=>rpcAll('kpi_report',args(f,t),['who','product_key']);
-  const [cur,prev,set]=await Promise.all([rep(from,to),F.cmp?rep(pf,pt):Promise.resolve({data:[]}),getKSet(m)]);
+  const [cur,prev,set]=await Promise.all([rep(from,to),F.cmp?rep(pf,pt):Promise.resolve({data:[]}),getKSet(m),kMode==='rd'?loadRdNames():null]);
   if(key!==K.key)return;
   K.loading=false;K.month=m;K.set=set;if(KCAT.month&&KCAT.month!==m)KCAT.rows=null;
   if(cur.error){K.err=cur.error.message;K.rows=[]}else{K.err='';K.rows=cur.data.map(kRow)}
@@ -1030,7 +1030,11 @@ Object.assign(DEF,{
   k_pack:'Chi phí bao bì: % doanh số gửi đi (mặc định 0%).',
   k_set:'Các tỷ lệ phí, cước và tỷ giá dùng để tính. Mỗi tháng một bộ; tháng chưa đặt thì dùng tháng gần nhất trước đó.',
 });
-const kWhoName=k=>k==='~'?`<span class="muted">${kMode==='rd'?'Chưa gán R&D':'Chưa gán nhân sự'}</span>`:esc(staffName(k));
+// Người R&D (bảng rd_people) riêng với nhân sự ADS; chưa chạy SQL thì tra tên như cũ.
+let RDN=new Map();
+async function loadRdNames(){const {data}=await sbc.from('rd_people').select('id,name');RDN=new Map((data||[]).map(r=>[r.id,r.name]))}
+const kName=k=>kMode==='rd'?RDN.get(k)||staffName(k):staffName(k);
+const kWhoName=k=>k==='~'?`<span class="muted">${kMode==='rd'?'Chưa gán R&D':'Chưa gán nhân sự'}</span>`:esc(kName(k));
 const GRP_MEAN={1:'Khó đẩy',2:'Có khả năng đẩy được nhưng chưa đẩy mạnh',3:'Dễ đẩy'};
 const grpPill=g=>g?`<span class="pill p-info" title="${GRP_MEAN[g]||''}">Nhóm ${g}</span>`:'<span class="pill p-mute">Chưa xếp nhóm</span>';
 const pctOf=(v,base)=>base?P(v/base):'–';
@@ -1071,10 +1075,10 @@ let kAllProds=store.get('kallp','0')==='1';
 const KCAT={rows:null,loading:false,month:''};
 async function loadKCat(){
   KCAT.loading=true;const m=K.month||isoD(monthStart(rangeDates()[0]));
-  const [p,g]=await Promise.all([fetchAll(()=>sbc.rpc('kpi_products',{p_days:60}).order('product_key')),fetchAll(()=>sbc.from('product_groups').select('month,product_key,name,grp,rd_staff_id').lte('month',m).order('month',{ascending:false}).order('product_key'))]);
+  const [p,g]=await Promise.all([fetchAll(()=>sbc.rpc('kpi_products',{p_days:60}).order('product_key')),(async()=>{const q=c=>fetchAll(()=>sbc.from('product_groups').select('month,product_key,name,grp'+c).lte('month',m).order('month',{ascending:false}).order('product_key'));const r=await q(',rd_id');return r.error?q(''):r})()]);
   const map=new Map();
   (p.data||[]).forEach(r=>map.set(r.product_key,{k:r.product_key,name:r.name,grp:null,rd:null,got:false}));
-  (g.data||[]).forEach(r=>{let x=map.get(r.product_key);if(!x){x={k:r.product_key,name:r.name,grp:null,rd:null,got:false};map.set(r.product_key,x)}if(!x.got)Object.assign(x,{grp:r.grp,rd:r.rd_staff_id,got:true})});
+  (g.data||[]).forEach(r=>{let x=map.get(r.product_key);if(!x){x={k:r.product_key,name:r.name,grp:null,rd:null,got:false};map.set(r.product_key,x)}if(!x.got)Object.assign(x,{grp:r.grp,rd:r.rd_id||null,got:true})});
   KCAT.rows=[...map.values()];KCAT.loading=false;KCAT.month=m;if(view==='kpi')render();
 }
 function kCols(first,prevMap){
@@ -1140,7 +1144,7 @@ V.kpi=()=>{
   if(key!==K.key){K.key=key;K.loading=true;loadKpi(key)}
   const modeLabel=kMode==='rd'?'R&D':'Nhân viên ADS';
   const head=`<div class="tools">${RD_ONLY?'<b style="font-size:15px">KPI R&amp;D</b>':`<div class="seg" role="group" aria-label="Loại KPI">${[['ads','Nhân viên ADS'],['rd','R&D']].map(([k,l])=>`<button type="button" data-kmode="${k}" class="${kMode===k?'on':''}" aria-pressed="${kMode===k}">${l}</button>`).join('')}</div>`}
-    ${tipT(kMode==='rd'?'Tính trên mọi đơn của sản phẩm người R&D phụ trách.':'Tính trên đơn của từng marketer.')}<span class="grow"></span>
+    ${tipT(kMode==='rd'?'Tính trên mọi đơn của sản phẩm người R&D phụ trách. Người R&D lấy từ Danh sách R&D (Quản trị → Nhóm sản phẩm), riêng với nhân viên ADS.':'Tính trên đơn của từng marketer.')}<span class="grow"></span>
     ${CAN_KSET?`<button class="btn ghost sm" type="button" id="kSetBtn" aria-expanded="${kSetOpen}">${Shell.icon('settings',' style="width:14px;height:14px"')} Thông số tính</button>`:''}</div>${kSetOpen&&K.set?kSettingsCard():''}`;
   if(K.err)return head+`<div class="card">${Shell.empty('alert','Không tải được KPI',esc(K.err)+'<br>Kiểm tra đã chạy file SQL 20261026000000_kpi.sql trên Supabase chưa.')}</div>`;
   if(K.loading&&!K.rows.length)return head+skeleton();
@@ -1155,7 +1159,7 @@ V.kpi=()=>{
   const who=solo?people[0].k:(people.some(p=>p.k===kWho)?kWho:'');
   if(!who){
     const T=kCalc(kSum(K.rows,()=>'all')[0],s),PT=F.cmp&&K.prev.length?kCalc(kSum(K.prev,()=>'all')[0],s):null;
-    const first={k:'name',label:kMode==='rd'?'Người R&D':'Nhân sự',l:1,fmt:r=>kWhoName(r.k)+(r.k!=='~'&&byId(CAT.staff,r.k)?`<div class="sub2">${esc(teamName(byId(CAT.staff,r.k).team_id))}</div>`:''),val:r=>r.k==='~'?'':staffName(r.k)};
+    const first={k:'name',label:kMode==='rd'?'Người R&D':'Nhân sự',l:1,fmt:r=>kWhoName(r.k)+(r.k!=='~'&&byId(CAT.staff,r.k)?`<div class="sub2">${esc(teamName(byId(CAT.staff,r.k).team_id))}</div>`:''),val:r=>r.k==='~'?'':kName(r.k)};
     const foot=kFoot(T);
     return head+kCards(T,PT)+kWarn(T)+
     `<div class="card blk c-purple"><div class="cardhead"><div><h2>KPI ${modeLabel} · ${esc(rangeLabel())}</h2><p class="hint">Bấm vào tên để xem bảng tính chi tiết và từng sản phẩm. Bấm tiêu đề cột để sắp xếp. “Xuất Excel” có đủ các khoản như file KPI.</p></div><div class="page-actions">${kViewSeg()}${exportBtn('tKpi')}</div></div>
@@ -1171,10 +1175,10 @@ V.kpi=()=>{
     (KCAT.rows||[]).filter(c=>!have.has(c.k)&&(kMode!=='rd'||c.rd===who)).forEach(c=>prods.push(kCalc({k:c.k,name:c.name,grp:c.grp,n:0,sent:0,ret:0,ok:0,cogs:0,miss:0,sr:0,usd:0},s)));
   }
   const pprev=new Map(kSum(K.prev.filter(r=>r.who===who),r=>r.pk).map(a=>[a.k,kCalc(a,s)]));
-  const sel=people.length>1?`<span class="flabel">${kMode==='rd'?'Người R&D':'Nhân sự'}</span><select id="kWhoSel">${people.slice().sort((a,b)=>String(a.k==='~'?'':staffName(a.k)).localeCompare(staffName(b.k),'vi')).map(p=>`<option value="${esc(p.k)}" ${p.k===who?'selected':''}>${p.k==='~'?(kMode==='rd'?'Chưa gán R&D':'Chưa gán nhân sự'):esc(staffName(p.k))}</option>`).join('')}</select>`:`<b style="font-size:15px">${kWhoName(who)}</b>`;
+  const sel=people.length>1?`<span class="flabel">${kMode==='rd'?'Người R&D':'Nhân sự'}</span><select id="kWhoSel">${people.slice().sort((a,b)=>String(a.k==='~'?'':kName(a.k)).localeCompare(kName(b.k),'vi')).map(p=>`<option value="${esc(p.k)}" ${p.k===who?'selected':''}>${p.k==='~'?(kMode==='rd'?'Chưa gán R&D':'Chưa gán nhân sự'):esc(kName(p.k))}</option>`).join('')}</select>`:`<b style="font-size:15px">${kWhoName(who)}</b>`;
   const first={k:'name',label:'Sản phẩm',l:1,fmt:r=>`<div style="white-space:normal;min-width:120px">${esc(r.name||r.k)}</div><div style="margin-top:3px">${grpPill(r.grp)}</div>`,val:r=>r.name||r.k};
   const foot=kFoot(me1);
-  const nm=who==='~'?(kMode==='rd'?'Chưa gán R&D':'Chưa gán nhân sự'):staffName(who);
+  const nm=who==='~'?(kMode==='rd'?'Chưa gán R&D':'Chưa gán nhân sự'):kName(who);
   return (solo?'':crumbs([['KPI · '+modeLabel,'kpi:'],[nm,'']]))+head+`<div class="tools">${sel}<span class="muted">${who!=='~'&&byId(CAT.staff,who)?esc(teamName(byId(CAT.staff,who).team_id)):''}</span></div>`+
   kCards(me1,F.cmp?pv:null)+kWarn(me1)+
   `<div class="card pl blk blk-a"><h2><span class="bno">1</span>Bảng tính lợi nhuận gộp</h2><p class="hint keep">${esc(nm)} · ${esc(rangeLabel())}</p>${kPL(me1,s)}</div>

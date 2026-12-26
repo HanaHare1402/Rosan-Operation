@@ -9,7 +9,7 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Be+Vietnam+Pro:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap">
-<script src="js/i18n.js?v=20261227f"></script>
+<script src="js/i18n.js?v=20261227g"></script>
 <link rel="icon" type="image/png" href="img/favicon.png">
 <link rel="stylesheet" href="css/app.css?v=20261227a">
 </head>
@@ -173,11 +173,18 @@
     <section id="tab-nhomsp" hidden>
       <div class="card">
         <div class="cardhead"><div><h2>Nhóm sản phẩm và người R&amp;D</h2><p class="hint">Nhóm 1: hàng khó đẩy · Nhóm 2: có khả năng đẩy được nhưng chưa đẩy mạnh · Nhóm 3: dễ đẩy. Người R&amp;D dùng cho bảng KPI R&amp;D. Mỗi tháng cập nhật một lần; sản phẩm nào tháng này chưa đổi thì giữ nhóm của tháng gần nhất trước đó.</p></div>
-          <div class="page-actions"><label class="flabel" for="gpMonth">Tháng</label><input type="month" id="gpMonth"><button class="btn ghost sm" type="button" id="gpImpOpen">Tải file Excel</button></div></div>
+          <div class="page-actions"><label class="flabel" for="gpMonth">Tháng</label><input type="month" id="gpMonth"><button class="btn ghost sm" type="button" id="rdOpen" aria-expanded="false" aria-controls="rdBox" hidden>Danh sách R&amp;D</button><button class="btn ghost sm" type="button" id="gpImpOpen">Tải file Excel</button></div></div>
+        <div class="msg warn" id="rdNoSql" role="status" hidden>Phần R&amp;D đang tạm khoá: cần chạy file SQL <b>20261227120000_nguoi_rd.sql</b> để có danh sách người R&amp;D riêng, không lẫn với nhân viên ADS. Nhóm, tên tiếng Việt và ngách vẫn dùng bình thường.</div>
+        <div id="rdBox" class="editor" hidden>
+          <div class="edtitle">Danh sách người R&amp;D <button class="lnk" type="button" id="rdClose">Đóng</button></div>
+          <p class="hint keep">Danh sách này riêng cho R&amp;D, không liên quan tới nhân sự ADS. Tải file Excel có tên R&amp;D mới thì web tự thêm vào đây.</p>
+          <div class="tw"><table><thead><tr><th class="l">Tên</th><th>Sản phẩm phụ trách</th><th class="l" data-rdacc>Tài khoản đăng nhập</th><th class="l">Trạng thái</th><th></th></tr></thead><tbody id="rdRows"></tbody></table></div>
+          <form class="formrow" id="rdAdd"><input type="text" id="rdName" maxlength="80" placeholder="Tên người R&amp;D" aria-label="Tên người R&amp;D mới"><button class="btn sm" type="submit">Thêm</button><span class="fmsg" id="rdMsg" role="status"></span></form>
+        </div>
         <div id="gpImp" class="editor" hidden>
           <div class="edtitle">Tải nhóm từ file <button class="lnk" type="button" id="gpImpClose">Đóng</button></div>
           <div class="msg warn gpnote" role="note"><b>Ghi chú</b><br>File .xlsx hoặc .csv, dòng đầu là tiêu đề. Cần cột <b>Tên sản phẩm</b> (tên tiếng Anh, đúng như trên POS) và ít nhất một trong các cột:
-            <b>Tên tiếng Việt</b>, <b>Ngách</b> (VD Nhà bếp, Phong thuỷ), <b>Nhóm</b> (1, 2, 3 hoặc “Nhóm 1”), <b>R&amp;D</b> (tên nhân sự). Ô để trống thì giữ nguyên giá trị cũ.
+            <b>Tên tiếng Việt</b>, <b>Ngách</b> (VD Nhà bếp, Phong thuỷ), <b>Nhóm</b> (1, 2, 3 hoặc “Nhóm 1”), <b>R&amp;D</b> (tên người R&amp;D, không phải nhân viên ADS; tên mới được thêm vào Danh sách R&amp;D). Ô để trống thì giữ nguyên giá trị cũ.
             Nhóm và R&amp;D ghi vào tháng đang chọn; tên tiếng Việt và ngách dùng cho mọi tháng. <button class="lnk" type="button" id="gpSample">Tải file mẫu</button></div>
           <div class="drop"><input type="file" id="gpFile" accept=".xlsx,.xls,.csv" style="max-width:100%"></div>
           <div class="msg" id="gpImpMsg" role="status"></div>
@@ -1329,7 +1336,7 @@
   const pk = (x) => String(x || "").trim().toLowerCase();
   const thisMonth = () => { const d = new Date(); return d.getFullYear() + "-" + String(d.getMonth() + 1).padStart(2, "0"); };
   $("#gpMonth").value = thisMonth();
-  let gpList = [], gpDirty = new Map(), gpFilter = "all", gpImpRows = [], gpImpVi = [], gpImpNi = [];
+  let gpList = [], gpDirty = new Map(), gpFilter = "all", gpImpRows = [], gpImpVi = [], gpImpNi = [], gpImpNew = []; // gpImpNew: tên R&D trong file chưa có trong danh sách
   // Tên tiếng Việt (bảng product_names, SQL 20261125000000_product_names_vi.sql). null = chưa chạy SQL: ẩn cột.
   let gpVi = null, gpNi = null, nicheOk = false; // gpNi: ngách (cột niche, SQL 20261203020000_rd_tools.sql); null = chưa có cột
   const gpM = () => ($("#gpMonth").value || thisMonth()) + "-01";
@@ -1337,7 +1344,7 @@
   async function loadGroups() {
     // Supabase trả tối đa 1.000 dòng mỗi lần: đọc từng trang.
     const all = async (mk) => { let out = []; for (let i = 0; ; i += 1000) { const r = await mk().range(i, i + 999); if (r.error) return r; out = out.concat(r.data || []); if (!r.data || r.data.length < 1000) return { data: out }; } };
-    const [p, g, v] = await Promise.all([all(() => sb.rpc("kpi_products", { p_days: 60 }).order("product_key")), all(() => sb.from("product_groups").select("month,product_key,name,grp,rd_staff_id").lte("month", gpM()).order("month", { ascending: false }).order("product_key")),
+    const [p, g, v] = await Promise.all([all(() => sb.rpc("kpi_products", { p_days: 60 }).order("product_key")), loadRd().then(() => all(() => sb.from("product_groups").select("month,product_key,name,grp" + (RDP ? ",rd_id" : "")).lte("month", gpM()).order("month", { ascending: false }).order("product_key"))),
       all(() => sb.from("product_names").select("product_key,name_vi,niche").order("product_key")).then((r) => { nicheOk = !(r.error && /niche/.test(r.error.message)); return nicheOk ? r : all(() => sb.from("product_names").select("product_key,name_vi").order("product_key")); })]);
     gpVi = v.error ? null : new Map((v.data || []).filter((x) => x.name_vi).map((x) => [x.product_key, x.name_vi]));
     gpNi = v.error || !nicheOk ? null : new Map((v.data || []).filter((x) => x.niche).map((x) => [x.product_key, x.niche]));
@@ -1345,10 +1352,48 @@
     if (err) { $("#gpRows").innerHTML = `<tr><td colspan="7" class="l neg">${esc(err.message)}. Kiểm tra đã chạy SQL 20261026000000_kpi.sql chưa.</td></tr>`; return; }
     const m = new Map();
     (p.data || []).forEach((r) => m.set(r.product_key, { k: r.product_key, name: r.name, orders: +r.orders, grp: null, rd: null, from: "" }));
-    (g.data || []).forEach((r) => { let x = m.get(r.product_key); if (!x) { x = { k: r.product_key, name: r.name, orders: 0, grp: null, rd: null, from: "" }; m.set(r.product_key, x); } if (!x.from) Object.assign(x, { grp: r.grp, rd: r.rd_staff_id, from: r.month }); });
+    (g.data || []).forEach((r) => { let x = m.get(r.product_key); if (!x) { x = { k: r.product_key, name: r.name, orders: 0, grp: null, rd: null, from: "" }; m.set(r.product_key, x); } if (!x.from) Object.assign(x, { grp: r.grp, rd: r.rd_id || null, from: r.month }); });
     gpList = [...m.values()].sort((a, b) => b.orders - a.orders || a.name.localeCompare(b.name));
-    gpDirty = new Map(); renderGroups();
+    gpDirty = new Map(); renderGroups(); renderRd();
   }
+  // ---------- người R&D (bảng rd_people, riêng với nhân sự ADS). RDP = null: chưa chạy SQL → khoá phần R&D ----------
+  let RDP = null, rdAcc = [];
+  async function loadRd() {
+    const { data, error } = await sb.from("rd_people").select("id,name,user_id,active").order("name");
+    RDP = error ? null : data || [];
+    if (RDP && isAdmin && !rdAcc.length) { const r = await sb.from("profiles").select("id,full_name,email,role").in("role", ["rd", "truong_rd"]); rdAcc = r.error ? [] : r.data || []; }
+    $("#rdOpen").hidden = !RDP; $("#rdNoSql").hidden = !!RDP; if (!RDP) $("#rdBox").hidden = true;
+  }
+  const rdErr = (e) => /duplicate|unique/i.test(e.message) ? "Tên này đã có trong danh sách." : /foreign key|restrict/i.test(e.message) ? "Người này đã được gán sản phẩm nên không xoá được. Bấm “Ngừng dùng” thay cho xoá." : /row-level|permission/i.test(e.message) ? "Tài khoản của bạn không có quyền sửa danh sách này." : "Chưa lưu được: " + esc(e.message);
+  function renderRd() {
+    if (!RDP) return;
+    $("#rdBox").querySelectorAll("[data-rdacc]").forEach((x) => (x.hidden = !isAdmin));
+    const n = new Map(); gpList.forEach((x) => x.rd && n.set(x.rd, (n.get(x.rd) || 0) + 1));
+    $("#rdRows").innerHTML = RDP.slice().sort((a, b) => (b.active !== false) - (a.active !== false) || a.name.localeCompare(b.name, "vi")).map((r) => `<tr>
+      <td class="l"><input type="text" data-rdn="${esc(r.id)}" value="${esc(r.name)}" maxlength="80" aria-label="Tên của ${esc(r.name)}" style="min-width:0;width:clamp(120px,34vw,240px)"></td><td>${nf.format(n.get(r.id) || 0)}</td>
+      ${isAdmin ? `<td class="l"><select data-rdu="${esc(r.id)}" aria-label="Tài khoản của ${esc(r.name)}" style="min-width:150px">${opts(rdAcc.map((a) => [a.id, a.full_name || a.email]), r.user_id, "Chưa gắn")}</select></td>` : ""}
+      <td class="l">${r.active !== false ? '<span class="pill p-good">Đang dùng</span>' : '<span class="pill p-mute">Ngừng dùng</span>'}</td>
+      <td><button class="lnk" type="button" data-rda="${esc(r.id)}">${r.active !== false ? "Ngừng dùng" : "Dùng lại"}</button>${n.get(r.id) ? "" : ` <button class="lnk neg" type="button" data-rdx="${esc(r.id)}">Xoá</button>`}</td></tr>`).join("") || `<tr><td colspan="${isAdmin ? 5 : 4}">${Shell.empty("user", "Chưa có người R&D nào", "Gõ tên ở ô bên dưới rồi bấm Thêm, hoặc tải file Excel có cột R&D.")}</td></tr>`;
+  }
+  async function rdDo(q, ok) { const { error } = await q; if (error) { say($("#rdMsg"), rdErr(error), "neg"); renderRd(); return false; } say($("#rdMsg"), "", ""); Shell.toast(ok); await loadRd(); renderRd(); renderGroups(); return true; }
+  $("#rdOpen").onclick = () => { const o = $("#rdBox").hidden; $("#rdBox").hidden = !o; $("#rdOpen").setAttribute("aria-expanded", String(o)); if (o) renderRd(); };
+  $("#rdClose").onclick = () => { $("#rdBox").hidden = true; $("#rdOpen").setAttribute("aria-expanded", "false"); $("#rdOpen").focus(); };
+  $("#rdAdd").addEventListener("submit", async (e) => {
+    e.preventDefault(); const v = $("#rdName").value.trim().replace(/\s+/g, " ");
+    if (!v) { say($("#rdMsg"), "Gõ tên người R&D trước.", "neg"); $("#rdName").focus(); return; }
+    if (RDP.some((r) => pk(r.name) === pk(v))) { say($("#rdMsg"), "Tên này đã có trong danh sách.", "neg"); return; }
+    if (await rdDo(sb.from("rd_people").insert({ name: v }), `Đã thêm người R&D “${v}”.`)) $("#rdName").value = "";
+  });
+  $("#rdRows").addEventListener("change", (e) => {
+    const n = e.target.closest("[data-rdn]"), u = e.target.closest("[data-rdu]");
+    if (n) { const r = RDP.find((x) => x.id === n.dataset.rdn), v = n.value.trim().replace(/\s+/g, " "); if (!v) { n.value = r.name; return; } if (v !== r.name) rdDo(sb.from("rd_people").update({ name: v }).eq("id", r.id), `Đã đổi tên thành “${v}”.`); }
+    if (u) rdDo(sb.from("rd_people").update({ user_id: u.value || null }).eq("id", u.dataset.rdu), u.value ? "Đã gắn tài khoản: người này xem được KPI R&D của mình." : "Đã bỏ gắn tài khoản.");
+  });
+  $("#rdRows").addEventListener("click", (e) => {
+    const a = e.target.closest("[data-rda]"), x = e.target.closest("[data-rdx]");
+    if (a) { const r = RDP.find((y) => y.id === a.dataset.rda), on = r.active === false; rdDo(sb.from("rd_people").update({ active: on }).eq("id", r.id), on ? `Đã dùng lại “${r.name}”.` : `Đã ngừng dùng “${r.name}”. Sản phẩm đã gán vẫn giữ nguyên.`); }
+    if (x) { const r = RDP.find((y) => y.id === x.dataset.rdx); if (confirm(`Xoá “${r.name}” khỏi danh sách R&D?`)) rdDo(sb.from("rd_people").delete().eq("id", r.id), `Đã xoá “${r.name}”.`); }
+  });
   function renderGroups() {
     const q = pk($("#gpQ").value), cnt = { all: gpList.length, none: 0, 1: 0, 2: 0, 3: 0 };
     const cur = (x) => gpDirty.get(x.k) || x;
@@ -1360,12 +1405,12 @@
     let dl = document.getElementById("gpNiList"); if (!dl) { dl = document.createElement("datalist"); dl.id = "gpNiList"; document.body.appendChild(dl); }
     dl.innerHTML = niList.map((n) => `<option value="${esc(n)}">`).join("");
     const rows = gpList.filter((x) => (!q || pk(x.name).includes(q) || pk(vi(x)).includes(q) || pk((gpNi && gpNi.get(x.k)) || "").includes(q)) && (gpFilter === "all" || String(cur(x).grp || "none") === gpFilter));
-    const staffOpts = C.staff.filter((s) => s.active !== false).map((s) => [s.id, s.name]);
+    const rdOpts = (cur) => (RDP || []).filter((s) => s.active !== false || s.id === cur).map((s) => [s.id, s.name]);
     const m = gpM();
     $("#gpRows").innerHTML = rows.slice(0, 400).map((x) => { const c = cur(x), d = gpDirty.has(x.k);
       return `<tr${d ? ' class="editing"' : ""}><td class="l" style="white-space:normal">${esc(x.name)}</td>${gpVi ? `<td class="l"><input type="text" data-gpv="${esc(x.k)}" value="${esc(vi(x))}" placeholder="VD Bùa may mắn" aria-label="Tên tiếng Việt của ${esc(x.name)}" style="min-width:170px" maxlength="120"></td>` : ""}${gpNi ? `<td class="l"><input type="text" list="gpNiList" data-gpn="${esc(x.k)}" value="${esc(gpNi.get(x.k) || "")}" placeholder="VD Nhà bếp" aria-label="Ngách của ${esc(x.name)}" style="min-width:130px" maxlength="60"></td>` : ""}<td>${nf.format(x.orders)}</td>
       <td class="l"><select data-gpg="${esc(x.k)}" aria-label="Nhóm của ${esc(x.name)}">${opts([[1, "Nhóm 1 · khó đẩy"], [2, "Nhóm 2 · chưa đẩy mạnh"], [3, "Nhóm 3 · dễ đẩy"]], c.grp, "Chưa xếp nhóm")}</select></td>
-      <td class="l"><select style="min-width:150px" data-gpr="${esc(x.k)}" aria-label="R&D của ${esc(x.name)}">${opts(staffOpts, c.rd, "Chưa gán")}</select></td>
+      <td class="l"><select style="min-width:150px" data-gpr="${esc(x.k)}" aria-label="R&D của ${esc(x.name)}"${RDP ? "" : " disabled"}>${opts(rdOpts(c.rd), c.rd, RDP ? "Chưa gán" : "Tạm khoá")}</select></td>
       <td class="l">${d ? '<span class="pill p-warn">Chưa lưu</span>' : x.from === m ? '<span class="pill p-good">Tháng này</span>' : x.from ? `<span class="pill p-mute">Theo tháng ${fmtMon(x.from)}</span>` : '<span class="muted">–</span>'}</td></tr>`; }).join("")
       + (rows.length > 400 ? `<tr><td colspan="7" class="l muted">Còn ${nf.format(rows.length - 400)} sản phẩm, gõ tên vào ô tìm để lọc.</td></tr>` : "")
       || `<tr><td colspan="7">${Shell.empty("inbox", "Không có sản phẩm", gpList.length ? "Thử đổi bộ lọc hoặc ô tìm." : "Chưa có đơn nào trong 60 ngày. Đồng bộ đơn từ POS trước.")}</td></tr>`;
@@ -1414,7 +1459,7 @@
   }
   $("#gpSave").onclick = async () => {
     const m = gpM(), now = new Date().toISOString();
-    const rows = [...gpDirty.entries()].map(([k, c]) => ({ month: m, product_key: k, name: gpList.find((x) => x.k === k).name, grp: c.grp, rd_staff_id: c.rd, updated_at: now }));
+    const rows = [...gpDirty.entries()].map(([k, c]) => ({ month: m, product_key: k, name: gpList.find((x) => x.k === k).name, grp: c.grp, ...(RDP ? { rd_id: c.rd } : {}), updated_at: now }));
     $("#gpSave").disabled = true; say($("#gpSaveMsg"), "Đang lưu…", "muted");
     if (await saveGroupRows(rows, $("#gpSaveMsg"))) { say($("#gpSaveMsg"), "", ""); Shell.toast(`Đã lưu ${rows.length} sản phẩm vào tháng ${fmtMon(m)}.`); loadGroups(); }
     else $("#gpSave").disabled = false;
@@ -1428,14 +1473,14 @@
     const a = document.createElement("a"); a.href = URL.createObjectURL(new Blob([csv], { type: "text/csv" })); a.download = name.replace(/\.xlsx$/, ".csv"); a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 1000);
   }
   $("#gpSample").onclick = () => {
-    const H = ["Tên sản phẩm (tiếng Anh, như trên POS)", ...(gpVi ? ["Tên tiếng Việt"] : []), ...(gpNi ? ["Ngách"] : []), "Nhóm (1, 2, 3)", "R&D (tên nhân sự)"];
-    const ex = gpList.slice(0, 3).map((x) => [x.name, ...(gpVi ? [gpVi.get(x.k) || ""] : []), ...(gpNi ? [gpNi.get(x.k) || ""] : []), x.grp || "", x.rd ? (byId(C.staff, x.rd) || {}).name || "" : ""]);
+    const H = ["Tên sản phẩm (tiếng Anh, như trên POS)", ...(gpVi ? ["Tên tiếng Việt"] : []), ...(gpNi ? ["Ngách"] : []), "Nhóm (1, 2, 3)", "R&D (tên người R&D)"];
+    const ex = gpList.slice(0, 3).map((x) => [x.name, ...(gpVi ? [gpVi.get(x.k) || ""] : []), ...(gpNi ? [gpNi.get(x.k) || ""] : []), x.grp || "", x.rd ? (byId(RDP || [], x.rd) || {}).name || "" : ""]);
     const rows = [H, ...(ex.length ? ex : [["Six Lucks Charm", ...(gpVi ? ["Bùa may mắn"] : []), ...(gpNi ? ["Phong thuỷ"] : []), 3, ""]])];
     if (window.XLSX) { const ws = XLSX.utils.aoa_to_sheet(rows); ws["!cols"] = H.map((h, i) => ({ wch: i === 0 ? 38 : 22 })); const wb = XLSX.utils.book_new(); XLSX.utils.book_append_sheet(wb, ws, "Nhom san pham"); XLSX.writeFile(wb, "mau-nhom-san-pham.xlsx"); return; }
     const csv = "\ufeff" + rows.map((r) => r.map((v) => /[",\n]/.test(String(v)) ? `"${String(v).replace(/"/g, '""')}"` : v).join(",")).join("\n");
     const a = document.createElement("a"); a.href = URL.createObjectURL(new Blob([csv], { type: "text/csv" })); a.download = "mau-nhom-san-pham.csv"; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 1000);
   };
-  $("#gpImpClose").onclick = () => { $("#gpImp").hidden = true; gpImpRows = []; gpImpVi = []; gpImpNi = []; say($("#gpImpMsg"), "", ""); $("#gpImpGo").hidden = true; };
+  $("#gpImpClose").onclick = () => { $("#gpImp").hidden = true; gpImpRows = []; gpImpVi = []; gpImpNi = []; gpImpNew = []; say($("#gpImpMsg"), "", ""); $("#gpImpGo").hidden = true; };
   $("#gpFile").addEventListener("change", (e) => {
     const file = e.target.files[0]; if (!file) return;
     const fr = new FileReader();
@@ -1451,6 +1496,10 @@
         // Dòng dữ liệu bắt đầu từ dòng đầu tiên có ô nhóm hợp lệ; dòng ngay trước là tiêu đề.
         let start = gCol >= 0 ? grid.findIndex((r) => GRP.test(cell(r, gCol))) : grid.findIndex((r) => r.filter((x) => String(x).trim()).length >= 2) + 1;
         if (start < 0) start = 0;
+        // Dòng đầu bỏ trống nhóm vẫn là dữ liệu: tìm đúng dòng tiêu đề (≥ 2 ô có chữ, có ô "tên sản phẩm", nhiều ô khớp tên cột nhất) phía trên.
+        { const KEYS = ["san pham", "tieng anh", "product", "ten pos", "tieng viet", "ngach", "nganh hang", "niche", "nhom", "group", "r&d", "nguoi phu trach"]; let hs = 1, hi = -1;
+          for (let i = 0; i < Math.min(start, 15); i++) { const c = grid[i].map((x) => norm(x)).filter(Boolean), n = c.filter((v) => v.length < 60 && KEYS.some((k) => v.includes(k))).length; if (n > hs && c.some((v) => /san pham|tieng anh|product|ten pos/.test(v))) { hs = n; hi = i; } }
+          if (hi >= 0) start = hi + 1; }
         const head = start > 0 ? grid[start - 1].map((x) => norm(x)) : [];
         const byHead = (keys, skip) => { for (const k of keys) { const c = head.findIndex((h, j) => !skip.includes(j) && h && (h === k || h.includes(k))); if (c >= 0) return c; } return -1; };
         const rCol = byHead(["r&d", "nhan vien test", "nguoi phu trach", "rd"], [gCol]);
@@ -1461,8 +1510,9 @@
         if (nCol < 0) { let most = -1; for (let c = 0; c < width; c++) { if (c === gCol || c === rCol || c === vCol || c === niCol) continue; const n = grid.slice(start).filter((r) => { const v = cell(r, c); return v && !/^[\d.,\s]+$/.test(v); }).length; if (n > most) { most = n; nCol = c; } } }
         if (nCol < 0 || (gCol < 0 && rCol < 0 && vCol < 0 && niCol < 0)) { say($("#gpImpMsg"), `Không nhận ra cột. File cần cột Tên sản phẩm (tiếng Anh) và ít nhất một cột: Tên tiếng Việt, Ngách, Nhóm (1, 2, 3) hoặc R&D. Bấm “Tải file mẫu” để xem cách ghi.`, "neg"); $("#gpImpGo").hidden = true; return; }
         const colName = (c) => c < 0 ? "–" : `${String.fromCharCode(65 + c)}${head[c] ? " (" + esc(String(grid[start - 1][c]).trim()) + ")" : ""}`;
-        const staff = C.staff.filter((s) => s.active !== false), who = (n) => { const q = pk(n); if (!q) return undefined; const ex = staff.filter((s) => pk(s.name) === q || (s.pos_names || []).some((p) => pk(p) === q)); if (ex.length === 1) return ex[0].id; const t = staff.filter((s) => pk(s.name).split(/\s+/).pop() === q); return t.length === 1 ? t[0].id : null; };
-        const byKey = new Map(gpList.map((x) => [x.k, x])), m = new Map(), vi = new Map(), ni = new Map(), skip = [], unknownRd = new Set();
+        // Người R&D: chỉ khớp đúng tên trong Danh sách R&D (không đoán, không lấy nhân sự ADS); tên chưa có thì thêm mới khi bấm Ghi.
+        const people = RDP || [], who = (n) => (people.find((p) => pk(p.name) === pk(n).replace(/\s+/g, " ")) || {}).id;
+        const byKey = new Map(gpList.map((x) => [x.k, x])), m = new Map(), vi = new Map(), ni = new Map(), skip = [], newRd = new Map();
         grid.slice(start).forEach((r, i) => {
           const name = cell(r, nCol); if (!name) return;
           if (vCol >= 0 && cell(r, vCol)) vi.set(pk(name), { product_key: pk(name), name_vi: cell(r, vCol) });
@@ -1473,14 +1523,14 @@
           const g = gv ? parseInt(gv.replace(/\D/g, ""), 10) : NaN;
           if (gv && !(g >= 1 && g <= 3)) { skip.push(`dòng ${start + i + 1}: nhóm “${gv}”`); return; }
           const old = byKey.get(pk(name)) || {};
-          let rd = old.rd ?? null;
-          if (rCol >= 0 && cell(r, rCol)) { const id = who(cell(r, rCol)); if (id) rd = id; else unknownRd.add(cell(r, rCol)); }
-          m.set(pk(name), { month: gpM(), product_key: pk(name), name, grp: g >= 1 ? g : (old.grp ?? null), rd_staff_id: rd });
+          let rd = old.rd ?? null, rdNew = "";
+          if (RDP && rCol >= 0 && cell(r, rCol)) { const nm = cell(r, rCol).replace(/\s+/g, " "), id = who(nm); if (id) rd = id; else { rdNew = pk(nm); if (!newRd.has(rdNew)) newRd.set(rdNew, nm); } }
+          m.set(pk(name), { month: gpM(), product_key: pk(name), name, grp: g >= 1 ? g : (old.grp ?? null), ...(RDP ? { rd_id: rd, rdNew } : {}) });
         });
         const sold = new Set(gpList.filter((x) => x.orders > 0).map((x) => x.k)), matched = [...m.keys()].filter((k) => sold.has(k)).length;
-        gpImpRows = [...m.values()]; gpImpVi = [...vi.values()]; gpImpNi = [...ni.values()];
+        gpImpRows = [...m.values()]; gpImpNew = [...newRd.values()]; gpImpVi = [...vi.values()]; gpImpNi = [...ni.values()];
         const allK = new Set([...m.keys(), ...vi.keys(), ...ni.keys()]), matchedAll = [...allK].filter((k) => sold.has(k)).length;
-        say($("#gpImpMsg"), `Đọc được ${gpImpRows.length ? `<b>${nf.format(gpImpRows.length)}</b> sản phẩm có nhóm / R&D cho tháng ${fmtMon(gpM())}` : ""}${gpImpRows.length && gpImpVi.length ? " và " : ""}${gpImpVi.length ? `<b>${nf.format(gpImpVi.length)}</b> tên tiếng Việt` : ""}${gpImpNi.length ? `${gpImpRows.length || gpImpVi.length ? ", " : ""}<b>${nf.format(gpImpNi.length)}</b> ngách` : ""} (cột tên: ${colName(nCol)}${vCol >= 0 ? " · cột tên tiếng Việt: " + colName(vCol) : ""}${niCol >= 0 ? " · cột ngách: " + colName(niCol) : ""}${gCol >= 0 ? " · cột nhóm: " + colName(gCol) : ""}${rCol >= 0 ? " · cột R&D: " + colName(rCol) : ""}). <b>${nf.format(gpImpRows.length ? matched : matchedAll)}</b> tên trùng sản phẩm đã bán 60 ngày qua; các tên còn lại vẫn được lưu, sẽ khớp khi có đơn đúng tên.${skip.length ? ` Bỏ qua ${skip.length} dòng (${esc(skip.slice(0, 4).join("; "))}${skip.length > 4 ? "…" : ""}).` : ""}${unknownRd.size ? ` Không nhận ra R&D: ${esc([...unknownRd].slice(0, 6).join(", "))} (giữ nguyên người cũ).` : ""}`, gpImpRows.length || gpImpVi.length || gpImpNi.length ? "muted" : "neg");
+        say($("#gpImpMsg"), `Đọc được ${gpImpRows.length ? `<b>${nf.format(gpImpRows.length)}</b> sản phẩm có nhóm / R&D cho tháng ${fmtMon(gpM())}` : ""}${gpImpRows.length && gpImpVi.length ? " và " : ""}${gpImpVi.length ? `<b>${nf.format(gpImpVi.length)}</b> tên tiếng Việt` : ""}${gpImpNi.length ? `${gpImpRows.length || gpImpVi.length ? ", " : ""}<b>${nf.format(gpImpNi.length)}</b> ngách` : ""} (cột tên: ${colName(nCol)}${vCol >= 0 ? " · cột tên tiếng Việt: " + colName(vCol) : ""}${niCol >= 0 ? " · cột ngách: " + colName(niCol) : ""}${gCol >= 0 ? " · cột nhóm: " + colName(gCol) : ""}${rCol >= 0 ? " · cột R&D: " + colName(rCol) : ""}). <b>${nf.format(gpImpRows.length ? matched : matchedAll)}</b> tên trùng sản phẩm đã bán 60 ngày qua; các tên còn lại vẫn được lưu, sẽ khớp khi có đơn đúng tên.${skip.length ? ` Bỏ qua ${skip.length} dòng (${esc(skip.slice(0, 4).join("; "))}${skip.length > 4 ? "…" : ""}).` : ""}${gpImpNew.length ? `<br><b>Người R&D mới sẽ được thêm:</b> ${esc(gpImpNew.join(", "))}. Nếu có tên gõ sai, sửa trong file rồi chọn lại.` : ""}${!RDP && rCol >= 0 ? "<br>Cột R&D chưa được ghi vì chưa chạy SQL danh sách R&D." : ""}`, gpImpRows.length || gpImpVi.length || gpImpNi.length ? "muted" : "neg");
         $("#gpImpGo").hidden = !gpImpRows.length && !gpImpVi.length && !gpImpNi.length;
         $("#gpImpGo").textContent = [gpImpRows.length ? `Ghi ${nf.format(gpImpRows.length)} nhóm / R&D vào tháng ${fmtMon(gpM())}` : "", gpImpVi.length ? `${gpImpRows.length ? "và " : "Ghi "}${nf.format(gpImpVi.length)} tên tiếng Việt` : "", gpImpNi.length ? `${gpImpRows.length || gpImpVi.length ? "và " : "Ghi "}${nf.format(gpImpNi.length)} ngách` : ""].filter(Boolean).join(" ");
       } catch (err) { say($("#gpImpMsg"), "Không đọc được file: " + esc(err.message), "neg"); }
@@ -1490,7 +1540,13 @@
   $("#gpImpGo").onclick = async () => {
     $("#gpImpGo").disabled = true;
     const now = new Date().toISOString();
-    let ok = !gpImpRows.length || await saveGroupRows(gpImpRows.map((r) => Object.assign({ updated_at: now }, r)), $("#gpImpMsg"));
+    let ok = true;
+    if (gpImpNew.length) {
+      await loadRd(); const add = gpImpNew.filter((n) => !(RDP || []).some((p) => pk(p.name) === pk(n)));
+      if (add.length) { const { error } = await sb.from("rd_people").insert(add.map((name) => ({ name }))); if (error) { say($("#gpImpMsg"), "Chưa thêm được người R&D, chưa ghi gì: " + rdErr(error), "neg"); ok = false; } else await loadRd(); }
+    }
+    const rdOf = (k) => ((RDP || []).find((p) => pk(p.name) === k) || {}).id || null;
+    if (ok && gpImpRows.length) ok = await saveGroupRows(gpImpRows.map(({ rdNew, ...r }) => Object.assign({ updated_at: now }, r, rdNew ? { rd_id: rdOf(rdNew) } : {})), $("#gpImpMsg"));
     for (let i = 0; ok && i < gpImpVi.length; i += 500) {
       const { error } = await sb.from("product_names").upsert(gpImpVi.slice(i, i + 500).map((r) => Object.assign({ updated_at: now }, r)), { onConflict: "product_key" });
       if (error) { say($("#gpImpMsg"), "Chưa lưu được tên tiếng Việt: " + esc(error.message), "neg"); ok = false; }
