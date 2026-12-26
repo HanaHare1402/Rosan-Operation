@@ -836,7 +836,7 @@
         const r = await Auth.callFn("pos", { action: "probe_wallet" }); say($("#shopsMsg"), "", "");
         if (!r.shops) throw new Error("Phần xem ví quảng cáo chưa cập nhật xong trên máy chủ, thử lại sau vài phút.");
         const n = (v) => Number(v || 0).toLocaleString("vi-VN"), txt = JSON.stringify(r.shops, null, 1);
-        showOut("Ví quảng cáo trên đơn Shopee", `<p class="hint">Web chỉ đọc, chưa ghi gì. Phần chênh = giá trị sau giảm giá − COD − phí sàn. Bấm “Sao chép” rồi gửi cho người phát triển.</p>
+        showOut("Ví quảng cáo trên đơn Shopee", `<p class="hint">Web chỉ đọc, chưa ghi gì. Phần chênh = giá gốc − giảm giá − COD − phí sàn. Bấm “Sao chép” rồi gửi cho người phát triển.</p>
           <div class="tw"><table><thead><tr><th class="l">Shop</th><th>Đơn Shopee đã đọc</th><th>Đơn có phần chênh</th><th>Tổng chênh (₱)</th><th>Đơn không chênh</th></tr></thead><tbody>${r.shops.map((x) => `<tr><td class="l" style="white-space:normal">${esc(x.shop)}${x.errors.length ? `<div class="sub2 neg">${esc(x.errors.join("; "))}</div>` : ""}</td><td>${n(x.shopee)}</td><td>${n(x.gap)}</td><td>${n(x.gap_sum)}</td><td>${n(x.no_gap)}</td></tr>`).join("") || '<tr><td colspan="5" class="l muted">Không thấy đơn Shopee nào trong các ngày mẫu.</td></tr>'}</tbody></table></div>
           <div class="formrow"><button class="btn sm" type="button" id="probeCopy">Sao chép</button><span class="fmsg" id="probeMsg" role="status"></span></div><pre class="raw" id="probeRaw">${esc(txt)}</pre>`);
         $("#probeCopy").onclick = async () => { try { await navigator.clipboard.writeText(txt); say($("#probeMsg"), "Đã sao chép.", "pos"); } catch (e) { say($("#probeMsg"), "Không sao chép được, hãy bôi đen khung dưới rồi Ctrl + C.", "neg"); } };
