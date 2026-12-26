@@ -727,12 +727,12 @@
     catch (e) { say($("#shopsMsg"), "Chưa mở được phần ví quảng cáo: " + esc(e.message), "neg"); return; }
     const has = r.months.some((m) => +m.nw), st = r.from ? `Đang áp dụng cho đơn Shopee tạo từ <b>${dm(r.from)}</b>.` : "<b>Chưa áp dụng</b>: báo cáo vẫn tính COD + phí sàn.";
     const tb = (h, b) => `<div class="tw"><table><thead><tr>${h}</tr></thead><tbody>${b}</tbody></table></div>`;
-    showOut("Ví quảng cáo Shopee", `<p class="hint">Doanh số đơn Shopee = COD + phí sàn + ví quảng cáo (tiền Shopee tự trừ từ tiền đơn để nạp ví). ${st}</p>
+    showOut("Ví quảng cáo Shopee", `<p class="hint keep">Doanh số đơn Shopee = COD + phí sàn + ví quảng cáo (tiền Shopee tự trừ từ tiền đơn để nạp ví). ${st}</p>
       <div class="formrow"><button class="btn sm ${has ? "ghost" : ""}" type="button" data-w="fill">${has ? "Lấy lại từ POS" : "1. Lấy ví quảng cáo từ POS"}</button>${has ? ["2026-11-01", "2026-12-01"].filter((d) => d !== r.from).map((d) => `<button class="btn sm" type="button" data-w="${d}">Áp dụng từ ${dm(d)}</button>`).join("") : ""}${r.from ? '<button class="btn ghost sm" type="button" data-w="off">Quay lại công thức cũ</button>' : ""}</div>
       <div class="fmsg" id="wMsg" role="status">${note || ""}</div>
       ${has ? tb('<th class="l">Tháng</th><th>Đơn có ví / đã gửi</th><th>Doanh số gửi đi cũ</th><th>Doanh số gửi đi mới</th><th>Tăng thêm</th><th>Trong đó đơn đã giao</th>', r.months.map((m) => `<tr><td class="l"><b>${mo(m.m)}</b></td><td>${n(m.nw)} / ${n(m.n)}</td><td>${n(m.cu)}</td><td><b>${n(+m.cu + +m.vi)}</b></td><td>+${n(m.vi)}<div class="sub2">${pc(m.vi, m.cu)}</div></td><td>+${n(m.ok_vi)}</td></tr>`).join(""))
         + `<h3 style="margin:14px 0 4px">Theo nhân sự</h3>` + tb('<th class="l">Tháng</th><th class="l">Nhân sự</th><th>Doanh số gửi đi cũ</th><th>Doanh số gửi đi mới</th><th>Tăng thêm</th><th>Trong đó đơn đã giao</th>', r.staff.map((x) => `<tr><td class="l">${mo(x.m)}</td><td class="l">${esc(x.who)}</td><td>${n(x.cu)}</td><td><b>${n(+x.cu + +x.vi)}</b></td><td>+${n(x.vi)}<div class="sub2">${pc(x.vi, x.cu)}</div></td><td>+${n(x.ok_vi)}</td></tr>`).join(""))
-        + '<p class="hint">Số tiền tính bằng đồng, theo ngày tạo đơn, gồm đơn đã gửi hàng trở đi.</p>' : '<p class="hint">Chưa có số ví quảng cáo. Bấm nút trên để lấy từ POS cho đơn từ 01/11/2026, mất vài phút. Báo cáo chưa đổi cho tới khi cậu bấm “Áp dụng”.</p>'}`);
+        + '<p class="hint keep">Số tiền tính bằng đồng, theo ngày tạo đơn, gồm đơn đã gửi hàng trở đi.</p>' : '<p class="hint keep">Chưa có số ví quảng cáo. Bấm nút trên để lấy từ POS cho đơn từ 01/11/2026, mất vài phút. Báo cáo chưa đổi cho tới khi cậu bấm “Áp dụng”.</p>'}`);
     document.querySelectorAll("[data-w]").forEach((b) => { b.disabled = W.busy; b.onclick = () => walletRun(b.dataset.w); });
   }
   async function walletRun(k) {
