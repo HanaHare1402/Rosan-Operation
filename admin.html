@@ -287,7 +287,7 @@
     document.querySelectorAll("nav a[data-tab]").forEach((a) => a.classList.toggle("on", a.dataset.tab === t));
     $("#title").textContent = TABS[t][0]; if (!$("#subtitle").querySelector(".neg")) $("#subtitle").textContent = TABS[t][1];
     history.replaceState(null, "", "#" + t);
-    ({ danhmuc: renderCat, chuakhaibao: loadUnmapped, taikhoan: loadUsers, pos: loadShops, giavon: () => { loadCosts(); loadGs(); }, nhomsp: loadGroups, nhatky: loadRuns, phanhoi: loadFeedback })[t]();
+    ({ danhmuc: () => { renderCat(); freshCat(); }, chuakhaibao: loadUnmapped, taikhoan: loadUsers, pos: loadShops, giavon: () => { loadCosts(); loadGs(); }, nhomsp: loadGroups, nhatky: loadRuns, phanhoi: loadFeedback })[t]();
   }
   window.addEventListener("hashchange", () => go((location.hash || "").slice(1)));
 
@@ -445,6 +445,13 @@
 
   // Trường có need: chỉ dùng khi bảng đã có cột đó (đã chạy file SQL tương ứng).
   const fieldsOf = (c) => c.fields.filter((f) => !f.need || (C[curCat] || []).some((r) => f.k in r));
+  // Danh mục có thể vừa được sửa ở tab khác hoặc bởi người khác: đọc lại khi mở màn, khi quay lại tab và trước khi sửa,
+  // để không hiện bản cũ và không lưu đè mất phần vừa thêm. Đang mở form thì không vẽ lại.
+  async function freshCat() {
+    try { await reloadCatalog(); } catch (e) { return; }
+    if (!$("#tab-danhmuc").hidden && !$("#catForm") && !editing && !armed) renderCat();
+  }
+  document.addEventListener("visibilitychange", () => { if (!document.hidden && !$("#tab-danhmuc").hidden && !$("#catForm")) freshCat(); });
   function renderCat() {
     renderSetup();
     const c = CAT[curCat], rows = C[curCat], canW = c.write();
@@ -465,7 +472,7 @@
   }
   $("#catBody").addEventListener("click", async (e) => {
     const c = CAT[curCat];
-    const ed = e.target.closest("[data-edit]"); if (ed) { editing = ed.dataset.edit; armed = null; catMsg = ""; renderCat(); $("#catForm").scrollIntoView({ block: "center" }); return; }
+    const ed = e.target.closest("[data-edit]"); if (ed) { ed.disabled = true; try { await reloadCatalog(); } catch (e2) {} if (!byId(C[curCat], ed.dataset.edit)) { catMsg = "Mục này vừa bị xoá ở nơi khác."; editing = null; renderCat(); return; } editing = ed.dataset.edit; armed = null; catMsg = ""; renderCat(); $("#catForm").scrollIntoView({ block: "center" }); return; }
     if (e.target.id === "catCancel") { editing = null; addOpen = false; catMsg = ""; renderCat(); return; }
     if (e.target.closest("#catAdd")) { addOpen = true; editing = null; catMsg = ""; renderCat(); const f = $("#catForm input"); if (f) f.focus(); return; }
     const del = e.target.closest("[data-del]"); if (del) {
@@ -582,18 +589,21 @@
   }
   $("#unmapped").addEventListener("change", async (e) => {
     const ms = e.target.closest(".mapStaff"); if (ms && ms.value) {
+      try { await reloadCatalog(); } catch (e2) {}   // lấy bản mới nhất để không ghi đè mã vừa gán ở tab khác
       const s = byId(C.staff, ms.value), name = ms.dataset.v;
       const { data, error } = await sb.from("staff").update({ pos_names: [...new Set([...(s.pos_names || []), ms.dataset.k])] }).eq("id", s.id).select("id");
       say($("#unmappedMsg"), error ? "Chưa gán được: " + saveErr(error) : !data.length ? "Không có quyền sửa nhân sự này." : `Đã gán “${esc(name)}” cho ${esc(s.name)}.`, error || !data.length ? "neg" : "pos");
       await reloadCatalog(); if (!error && data.length) drainRecompute($("#unmappedMsg"), loadUnmapped); return;
     }
     const mpg = e.target.closest(".mapPage"); if (mpg && mpg.value) {
+      try { await reloadCatalog(); } catch (e2) {}
       const s = byId(C.staff, mpg.value), pg = mpg.dataset.v;
       const { data, error } = await sb.from("staff").update({ pages: [...new Set([...(s.pages || []), pg])] }).eq("id", s.id).select("id");
       say($("#unmappedMsg"), error ? "Chưa gán được: " + saveErr(error) : !data.length ? "Không có quyền sửa nhân sự này." : `Đã gán page “${esc(pg)}” cho ${esc(s.name)}. Đơn cũ của page đang được tính lại.`, error || !data.length ? "neg" : "pos");
       await reloadCatalog(); if (!error && data.length) drainRecompute($("#unmappedMsg"), loadUnmapped); return;
     }
     const mc = e.target.closest(".mapCh"); if (mc && mc.value) {
+      try { await reloadCatalog(); } catch (e2) {}
       const c = byId(C.channels, mc.value), v = mc.dataset.v.toLowerCase();
       const { error } = await sb.from("channels").update({ keywords: [...new Set([...(c.keywords || []), v])] }).eq("id", c.id);
       say($("#unmappedMsg"), error ? "Chưa gán được: " + saveErr(error) : `Đã thêm “${esc(v)}” vào từ khoá của kênh ${esc(c.name)}.`, error ? "neg" : "pos");
