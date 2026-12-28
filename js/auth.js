@@ -168,7 +168,7 @@
   // Trang cần đăng nhập: chỉ chuyển về login.html khi thật sự chưa đăng nhập.
   // Lỗi mạng lúc mở trang thì báo và cho tải lại, không bắt đăng nhập lại.
   async function requireAuth() {
-    if (!configured) { location.replace("login"); return new Promise(() => {}); }
+    if (!sb) { location.replace("login"); return new Promise(() => {}); }
     // Trang định vào được nhớ trong phiên (không ghi lên đường link) để đăng nhập xong quay lại đúng chỗ.
     const toLogin = () => { try { sessionStorage.setItem("rosan-next", (location.pathname.split("/").pop() || "./").replace(/\.html$/, "") + location.hash.split("?")[0]); } catch (e) {} location.replace("login"); return new Promise(() => {}); };
     // Thư viện Supabase đã tự thử lại khi máy chủ chưa trả lời, nên ở đây chỉ gọi một lần.

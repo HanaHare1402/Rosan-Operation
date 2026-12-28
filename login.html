@@ -9,7 +9,7 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Be+Vietnam+Pro:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap">
-<script src="js/i18n.js?v=20261228b"></script>
+<script src="js/i18n.js?v=20261228c"></script>
 <link rel="icon" type="image/png" href="img/favicon.png">
 <link rel="stylesheet" href="css/app.css?v=20261227a">
 </head>
@@ -27,8 +27,10 @@
   <div class="authcard">
 
     <div id="unconfigured" hidden>
-      <h1>Chưa nối Supabase</h1>
-      <p class="notice">Mở file <code>config.js</code> trong repo, điền <code>SUPABASE_URL</code> và <code>SUPABASE_ANON_KEY</code> lấy ở Supabase → Project Settings → API, rồi đẩy lên lại. Hướng dẫn đầy đủ trong README.</p>
+      <h1>Trang chưa tải đủ</h1>
+      <p class="sub" role="alert">Máy của bạn chưa tải được một phần của trang, thường do mạng chập chờn hoặc phần mềm chặn quảng cáo, diệt virus. Tài khoản và mật khẩu không bị ảnh hưởng.</p>
+      <p class="sub">Bấm Tải lại. Nếu vẫn vậy: nhấn Ctrl+F5, đổi sang mạng khác (ví dụ 4G), hoặc tắt phần mềm chặn quảng cáo cho trang này.</p>
+      <div class="formrow"><button class="btn" type="button" onclick="location.reload()">Tải lại</button></div>
     </div>
 
     <div id="loginBox" hidden>
@@ -66,8 +68,8 @@
 </div>
 
 <script src="config.js?v=20261212c"></script>
-<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.109.0/dist/umd/supabase.js"></script>
-<script src="js/auth.js?v=20261228b"></script>
+<script src="js/supabase-js-2.109.0.js"></script>
+<script src="js/auth.js?v=20261228c"></script>
 <script>
 (function () { const b = document.getElementById("langLnk"); if (!window.I18N) { b.remove(); return; } const en = I18N.lang === "en"; b.textContent = en ? "Tiếng Việt" : "English"; b.onclick = () => I18N.set(en ? "vi" : "en"); })();
 (async function () {
