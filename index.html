@@ -221,9 +221,14 @@ async function loadData(silent){
 let prodSeq=0;
 async function loadProducts(){
   const ps=++prodSeq,[from,to]=rangeDates();
-  const {data,error}=await rpcAll('dash_products',{p_from:dayISO(from),p_to:dayISO(to),p_project:F.proj||null,p_market:F.mkt||null,p_channel:F.ch==='all'?null:F.ch},['code','team_id','staff_id','st_group']);
+  const pa={p_from:dayISO(from),p_to:dayISO(to),p_project:F.proj||null,p_market:F.mkt||null,p_channel:F.ch==='all'?null:F.ch},po=['code','team_id','staff_id','st_group'];
+  // Nhân viên R&D đọc hàm riêng (chỉ sản phẩm của mình); database chưa có hàm này thì đọc như cũ.
+  let {data,error}=await rpcAll(RD_OWN?'rd_products':'dash_products',pa,po);
+  let old=false;
+  if(RD_OWN&&error&&/function|schema cache|could not find/i.test(error.message)){old=true;({data,error}=await rpcAll('dash_products',pa,po))}
   if(ps!==prodSeq)return;
   PRODS=error?{err:error.message,rows:[]}:{rows:data.map(r=>({code:r.code,name:r.name,team:r.team_id,staff:r.staff_id,g:r.st_group,n:+r.orders,qty:+r.qty,rev:+r.revenue_vnd,cogs:+r.cogs_vnd||0,unit:r.unit_cost_vnd==null?null:+r.unit_cost_vnd}))};
+  PRODS.old=old;
   if(['sanpham','nhansu','canhbao','tongquan','team','kqkd'].includes(view))render();
 }
 // Gộp: ord = số đơn (gồm đơn huỷ, như POS; đơn đã xoá không có ở đây); rev = doanh số (không tính đơn huỷ);
@@ -673,6 +678,7 @@ V.sanpham=()=>{
   if(pTab==='niche')return `${prodStrip(PRODS.rows,KP.rows)}<div class="tools">${tabs}</div>${nicheCard()}`;
   if(pTab==='new')return `<div class="tools">${tabs}</div>${newProdCard()}`;
   // Nhân viên R&D: có sản phẩm được gán nhưng khoảng đang lọc không có đơn → nói rõ, kèm nút mở rộng khoảng ngày.
+  if(RD_OWN&&PRODS.old&&!PRODS.rows.length)return `<div class="card">${Shell.empty('inbox','Bảng sản phẩm của nhân viên R&amp;D chưa được mở','Nhờ admin chạy file SQL 20261228040000_rd_bang_san_pham.sql trên Supabase, rồi tải lại trang.')}</div>`;
   if(RD_OWN&&!PRODS.rows.some(r=>r.g!=='cancel'))return `<div class="tools">${tabs}</div><div class="card">${Shell.empty('inbox',`Chưa có đơn của sản phẩm bạn phụ trách trong ${esc(rangeLabel())}`,`Bạn đang được gán ${N(RDME.n)} sản phẩm.${F.mkt||F.ch!=='all'?' Đang lọc theo thị trường hoặc kênh, bỏ lọc có thể thấy thêm.':''} ${F.range==='month'?'Nếu chắc chắn sản phẩm có đơn, nhờ quản lý kiểm tra tên sản phẩm ở Nhóm sản phẩm có giống tên trên POS không.':'Thử xem cả tháng này.'}`,F.range!=='month'?'<button class="btn ghost sm" data-range="month">Xem cả tháng này</button>':'')}</div>`;
   const pc=pcPanel(PRODS.rows,KP.rows);
   return `${prodStrip(PRODS.rows,KP.rows)}<div class="tools">${tabs}</div><div class="tools"><input type="search" id="pq" placeholder="Tìm mã hoặc tên sản phẩm" value="${esc(pQ)}">${pc.btn}${pNiche?`<span class="chip on pcchip"><span style="padding:5px 4px 5px 11px">Ngách: ${esc(pNiche==='~'?'Chưa gắn ngách':pNiche)}</span><button type="button" class="pcx" id="pNicheX" aria-label="Bỏ lọc ngách">×</button></span>`:''}</div>${pc.panel}
