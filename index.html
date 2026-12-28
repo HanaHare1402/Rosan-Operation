@@ -9,7 +9,7 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Be+Vietnam+Pro:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap">
-<script src="js/i18n.js?v=20261228c"></script>
+<script src="js/i18n.js?v=20261228d"></script>
 <link rel="icon" type="image/png" href="img/favicon.png">
 <link rel="stylesheet" href="css/app.css?v=20261227a">
 </head>
@@ -672,6 +672,8 @@ V.sanpham=()=>{
   const tabs=`<div class="seg" role="group" aria-label="Cách xem sản phẩm">${[['all','Tất cả sản phẩm'],['niche','Theo ngách'],['new','Sản phẩm mới']].map(([k,l])=>`<button type="button" data-ptab="${k}" class="${pTab===k?'on':''}" aria-pressed="${pTab===k}">${l}</button>`).join('')}</div>`;
   if(pTab==='niche')return `${prodStrip(PRODS.rows,KP.rows)}<div class="tools">${tabs}</div>${nicheCard()}`;
   if(pTab==='new')return `<div class="tools">${tabs}</div>${newProdCard()}`;
+  // Nhân viên R&D: có sản phẩm được gán nhưng khoảng đang lọc không có đơn → nói rõ, kèm nút mở rộng khoảng ngày.
+  if(RD_OWN&&!PRODS.rows.some(r=>r.g!=='cancel'))return `<div class="tools">${tabs}</div><div class="card">${Shell.empty('inbox',`Chưa có đơn của sản phẩm bạn phụ trách trong ${esc(rangeLabel())}`,`Bạn đang được gán ${N(RDME.n)} sản phẩm.${F.mkt||F.ch!=='all'?' Đang lọc theo thị trường hoặc kênh, bỏ lọc có thể thấy thêm.':''} ${F.range==='month'?'Nếu chắc chắn sản phẩm có đơn, nhờ quản lý kiểm tra tên sản phẩm ở Nhóm sản phẩm có giống tên trên POS không.':'Thử xem cả tháng này.'}`,F.range!=='month'?'<button class="btn ghost sm" data-range="month">Xem cả tháng này</button>':'')}</div>`;
   const pc=pcPanel(PRODS.rows,KP.rows);
   return `${prodStrip(PRODS.rows,KP.rows)}<div class="tools">${tabs}</div><div class="tools"><input type="search" id="pq" placeholder="Tìm mã hoặc tên sản phẩm" value="${esc(pQ)}">${pc.btn}${pNiche?`<span class="chip on pcchip"><span style="padding:5px 4px 5px 11px">Ngách: ${esc(pNiche==='~'?'Chưa gắn ngách':pNiche)}</span><button type="button" class="pcx" id="pNicheX" aria-label="Bỏ lọc ngách">×</button></span>`:''}</div>${pc.panel}
   <div class="card blk c-orange"><h2>Hiệu quả sản phẩm</h2><p class="hint">Bấm tiêu đề cột để sắp xếp, bấm tên sản phẩm để xem chi tiết theo tuần, kênh, thị trường.${!SEE_NET&&SEE_COST?' % LNG cho biết sản phẩm nào còn lãi sau giá vốn, vận chuyển và quảng cáo.':SEE_COST?' % LNG và % Net cho biết sản phẩm nào lời thật sau mọi chi phí, để cân nhắc nhập lại.':''}</p>${prodTable(PRODS.rows,true,KP.rows)}</div>`;
