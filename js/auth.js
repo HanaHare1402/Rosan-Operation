@@ -28,7 +28,8 @@
     // Kho hàng / Nhập xuất tồn: đủ quyền như kế toán, kể cả xoá (file SQL 20261225020000_ktv_full_kho.sql).
     // Phần khác: không xoá được giao dịch, chứng từ nào; database chặn cả xoá lẫn đọc số liệu khác (file SQL 20261223010000_ke_toan_vien.sql).
     ke_toan_vien: ["tonkho", "dongtien", "congno", "muahang", "doisoat", "congviec", "tygia", "giavon"],   // Tỷ giá, Giá vốn: chỉ xem
-    van_don: ["donhang", "canhbao", "congviec"],
+    // Vận đơn: Kho hàng, Nhập xuất tồn, Mua hàng chỉ xem, không có số tiền (file SQL 20261228010000_van_don_xem_kho_mua_hang.sql).
+    van_don: ["donhang", "canhbao", "tonkho", "muahang", "congviec"],
     kho: ["sanpham", "tonkho", "donhang", "canhbao", "congviec"],
     sale: ["tongquan", "nhansu", "donhang", "sanpham"],
     // Trưởng team R&D: nghiên cứu sản phẩm, chọn ngách hàng. KPI chỉ xem bản R&D; sửa nhóm sản phẩm ở Quản trị.

@@ -9,7 +9,7 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Be+Vietnam+Pro:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap">
-<script src="js/i18n.js?v=20261227g"></script>
+<script src="js/i18n.js?v=20261228a"></script>
 <link rel="icon" type="image/png" href="img/favicon.png">
 <link rel="stylesheet" href="css/app.css?v=20261227a">
 </head>
@@ -27,8 +27,8 @@
 <script defer src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
 <script src="config.js?v=20261212c"></script>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.109.0/dist/umd/supabase.js"></script>
-<script src="js/auth.js?v=20261226b"></script>
-<script src="js/shell.js?v=20261226c"></script>
+<script src="js/auth.js?v=20261228a"></script>
+<script src="js/shell.js?v=20261228a"></script>
 <script>
 (async function () {
   const ME = await Auth.requireAuth();
@@ -151,6 +151,8 @@
   let imgPull = { busy: false, msg: "", cls: "" }; // trạng thái nút "Lấy ảnh từ POS"
   let posPull = { busy: false, msg: "", cls: "" }; // trạng thái nút "Lấy phiếu nhập từ POS"
   const SEE_COST = ["admin", "lanh_dao", "quan_ly", "ke_toan", "ke_toan_vien"].includes(ME.role);
+  // Báo cáo nhập xuất tồn: vận đơn chỉ xem số lượng, không có giá vốn và giá trị.
+  const SEE_BC = SEE_COST || ME.role === "van_don";
 
   // Định nghĩa cho nút (?) và trạng thái.
   const DEF = {
@@ -167,7 +169,7 @@
 
   // ---------- trạng thái trang ----------
   const HP = new URLSearchParams((location.hash.split("?")[1]) || "");
-  const TABS = [["ton", "Tồn kho"], ["phieu", "Phiếu kho"], ["kiem", "Kiểm kho"], ["combo", "Combo"], ...(SEE_COST ? [["bc", "Báo cáo nhập xuất tồn"]] : []), ...(CAN_CFG ? [["kho", "Cấu hình kho"]] : [])];
+  const TABS = [["ton", "Tồn kho"], ["phieu", "Phiếu kho"], ["kiem", "Kiểm kho"], ["combo", "Combo"], ...(SEE_BC ? [["bc", "Báo cáo nhập xuất tồn"]] : []), ...(CAN_CFG ? [["kho", "Cấu hình kho"]] : [])];
   let tab = (location.hash.slice(1).split("?")[0]) || "ton"; if (!TABS.some(([k]) => k === tab)) tab = "ton";
   try { history.replaceState(null, "", "#" + tab); } catch (e) {}
   const S = { wh: store.get("stk_wh", "all"), st: HP.get("st") || "all", q: "", page: 0, per: +store.get("per_stk", "50") || 50, detail: null, sort: null };
@@ -369,7 +371,8 @@
     const keepFocus = document.activeElement && document.activeElement.id, selStart = document.activeElement && document.activeElement.selectionStart;
     // Kế toán viên mà database trả về 0 dòng tồn: thường do chưa chạy file SQL mở quyền (không có số tồn, giá vốn → không có giá trị).
     const ktvMiss = ME.role === "ke_toan_vien" && !loading && !R.length && (tab === "ton" || tab === "bc")
-      ? `<div class="msg neg" role="status" style="margin-bottom:10px"><b>Chưa xem được số tồn và giá trị tồn.</b> Database chưa mở quyền xem tồn kho cho kế toán viên: nhờ admin chạy file SQL <b>20261223060000_ktv_ton_kho.sql</b> trên Supabase, rồi tải lại trang.</div>` : "";
+      ? `<div class="msg neg" role="status" style="margin-bottom:10px"><b>Chưa xem được số tồn và giá trị tồn.</b> Database chưa mở quyền xem tồn kho cho kế toán viên: nhờ admin chạy file SQL <b>20261223060000_ktv_ton_kho.sql</b> trên Supabase, rồi tải lại trang.</div>`
+      : ME.role === "van_don" && !loading && !R.length && (tab === "ton" || tab === "bc") ? `<div class="msg warn" role="status" style="margin-bottom:10px"><b>Chưa xem được số tồn.</b> Nhờ admin chạy file SQL <b>20261228010000_van_don_xem_kho_mua_hang.sql</b> trên Supabase, rồi tải lại trang.</div>` : "";
     $("#view").innerHTML = ktvMiss + ({ ton: vTon, phieu: vPhieu, kiem: vKiem, combo: vCombo, kho: vKho, bc: vBc })[tab]();
     fitTable();
     if (keepFocus) { const e = document.getElementById(keepFocus); if (e) { e.focus(); try { if (selStart != null) e.setSelectionRange(selStart, selStart); } catch (x) {} } }
@@ -377,7 +380,7 @@
 
   // ===== Báo cáo tổng hợp tồn kho cho kế toán: đầu kỳ – nhập – xuất – cuối kỳ (số lượng và giá trị) =====
   // Lùi từ tồn hiện tại: cuối kỳ = tồn hiện tại − phát sinh sau kỳ; đầu kỳ = cuối kỳ − phát sinh trong kỳ.
-  const BC = { mode: "th", sel: "", page: 0, L: { key: "", map: null, loading: false, prog: "", err: "" }, open: new Set(), ord: new Map(), preset: "month", from: "", to: "", wh: "all", q: "", val: true, key: "", rows: null, notes: [], loading: false, prog: "", err: "" };
+  const BC = { mode: "th", sel: "", page: 0, L: { key: "", map: null, loading: false, prog: "", err: "" }, open: new Set(), ord: new Map(), preset: "month", from: "", to: "", wh: "all", q: "", val: SEE_COST, key: "", rows: null, notes: [], loading: false, prog: "", err: "" };
   const bcRange = () => {
     const d = new Date(), y = d.getFullYear(), m = d.getMonth();
     if (BC.preset === "month") return [isoD(new Date(y, m, 1)), today];
@@ -447,7 +450,7 @@
     return (BC.rows || []).filter((r) => (!q || pk(r.code).includes(q) || pk(r.name).includes(q)) && (!fc || pk(r.code).includes(fc)) && (!fn || pk(r.name).includes(fn))
       && BCG.every(([k]) => numOk(r[k], f[k])) && (!BC.nc || bcNoCost(r))); };
   // Còn tồn (đầu kỳ hoặc cuối kỳ) nhưng chưa có giá vốn → cột giá trị để trống.
-  const bcNoCost = (r) => r.cost == null && (r.close > 0 || r.open > 0);
+  const bcNoCost = (r) => SEE_COST && r.cost == null && (r.close > 0 || r.open > 0);
   // Tìm không ra mã: nếu mã có trong kho nhưng cả kỳ đều 0 (không tồn, không phát sinh) thì nói rõ vì sao bị ẩn.
   function bcMissHint() {
     const q = pk(BC.q); if (!q) return "Không có mã nào khớp điều kiện lọc.";
@@ -457,9 +460,9 @@
     return `Có mã <b>${names}</b> trong kho, nhưng kỳ này đầu kỳ, nhập, xuất và cuối kỳ đều bằng 0 nên báo cáo không hiện (giống MISA). Nếu thực tế còn hàng, vào thẻ Kiểm kho nhập số đếm được.`;
   }
   function vBc() {
-    if (!SEE_COST) return "";
+    if (!SEE_BC) return "";
     // Báo cáo tính giá trị theo giá vốn: chờ giá vốn về rồi mới tính (không tính bằng giá tạm).
-    if (COST_WAIT) return `<div class="card"><p class="muted" role="status"><span class="spinner"></span> Đang tải giá vốn…</p>${'<div class="skel" style="height:12px;margin-top:12px"></div>'.repeat(6)}</div>`;
+    if (SEE_COST && COST_WAIT) return `<div class="card"><p class="muted" role="status"><span class="spinner"></span> Đang tải giá vốn…</p>${'<div class="skel" style="height:12px;margin-top:12px"></div>'.repeat(6)}</div>`;
     loadBc();
     const [from, to] = bcRange(), whs = activeWH();
     const seg = `<label class="sr-only" for="bcPreset">Kỳ báo cáo</label><select id="bcPreset">${[["month", "Tháng này"], ["last", "Tháng trước"], ["quarter", "Quý này"], ["custom", "Tự chọn ngày"]].map(([k, l]) => `<option value="${k}" ${BC.preset === k ? "selected" : ""}>${l}</option>`).join("")}</select>`;
@@ -475,9 +478,9 @@
     const bar = `<div class="stkbar">${mseg}${seg}${BC.preset === "custom" ? `<label class="sr-only" for="bcFrom">Từ ngày</label><input type="date" id="bcFrom" value="${esc(from)}" max="${today}"><label class="sr-only" for="bcTo">Đến ngày</label><input type="date" id="bcTo" value="${esc(to)}" max="${today}">` : ""}
       <label class="sr-only" for="bcWh">Kho</label><select id="bcWh"><option value="all">Tất cả kho</option>${whs.map((w) => `<option value="${esc(w.id)}" ${w.id === BC.wh ? "selected" : ""}>${esc(w.name)}</option>`).join("")}</select>
       <input type="search" id="bcq" placeholder="Tìm mã hoặc tên hàng" value="${esc(BC.q)}" aria-label="Tìm mã hoặc tên hàng"><span class="grow"></span>
-      <label style="display:inline-flex;gap:6px;align-items:center"><input type="checkbox" id="bcVal" ${BC.val ? "checked" : ""}> Hiện giá trị</label>
+      ${SEE_COST ? `<label style="display:inline-flex;gap:6px;align-items:center"><input type="checkbox" id="bcVal" ${BC.val ? "checked" : ""}> Hiện giá trị</label>` : ""}
       ${bcFiltered() ? '<button type="button" class="btn ghost sm" id="bcClear">Xoá lọc cột</button>' : ""}${ct ? "" : '<button type="button" class="btn ghost sm" id="bcReset" title="Đưa độ rộng các cột về mặc định">Cột mặc định</button>'}${CAN_POSFIX ? `<button type="button" class="btn ghost sm" id="rfOpen" ${RF.run ? "disabled" : ""} title="Hỏi lại POS thời điểm hoàn của mọi đơn hoàn trong kỳ và sửa đơn web ghi lệch">${Shell.icon("refresh")} Cập nhật ngày hoàn theo POS</button>` : ""}${CAN_WRITE ? `<button type="button" class="btn ghost sm" id="bcPull" ${posPull.busy ? "disabled" : ""} title="Lấy lại mọi phiếu nhập kho đã làm trên POS (cả phiếu cũ), xếp vào đúng kho theo shop, rồi tính lại báo cáo">${posPull.busy ? '<span class="spin" aria-hidden="true"></span> Đang lấy phiếu nhập…' : `${Shell.icon("refresh")} Cập nhật hàng nhập từ POS`}</button>` : ""}<button type="button" class="btn ghost sm" id="bcExport" ${BC.rows && BC.rows.length ? "" : "disabled"}>Tải Excel</button></div>${posPull.busy ? '<div class="msg muted" role="status">Đang lấy lại phiếu nhập từ POS của mọi shop, thường mất dưới 1 phút. Cậu để trang mở nhé.</div>' : posPull.msg && posPull.bc ? `<div class="msg ${posPull.cls}" role="status">${posPull.msg}</div>` : ""}${vRf(from, to)}`;
-    const head = `<div class="bctitle"><h2>${ct ? "Sổ chi tiết vật tư hàng hoá" : "Tổng hợp tồn kho"} ${tip("Đầu kỳ + Nhập mua + Nhập hoàn − Xuất kho ± Xử lý chênh lệch = Cuối kỳ. Nhập mua: phiếu nhập và hàng chuyển từ kho khác đến. Nhập hoàn: hàng khách hoàn về kho. Xuất kho: hàng gửi đi (đơn vị vận chuyển) và chuyển sang kho khác. Xử lý chênh lệch: số điều chỉnh khi duyệt kiểm kho (dương = thừa, tăng tồn; âm = thiếu, giảm tồn). Giá trị = số lượng × giá vốn của tháng cuối kỳ: lấy theo file đơn giá (Báo cáo → Giá vốn); tháng đó chưa có giá trong file thì lấy giá gần nhất về thời gian giữa giá nhập gần nhất và giá vốn đang áp dụng gần nhất (tháng trước đó trong file). Từ tháng 1/2027: lấy giá lô hàng đã về gần nhất ở trang Mua hàng.")}</h2><p>Kho: ${esc(whTxt)}, ${perShow}</p></div>`;
+    const head = `<div class="bctitle"><h2>${ct ? "Sổ chi tiết vật tư hàng hoá" : "Tổng hợp tồn kho"} ${tip("Đầu kỳ + Nhập mua + Nhập hoàn − Xuất kho ± Xử lý chênh lệch = Cuối kỳ. Nhập mua: phiếu nhập và hàng chuyển từ kho khác đến. Nhập hoàn: hàng khách hoàn về kho. Xuất kho: hàng gửi đi (đơn vị vận chuyển) và chuyển sang kho khác. Xử lý chênh lệch: số điều chỉnh khi duyệt kiểm kho (dương = thừa, tăng tồn; âm = thiếu, giảm tồn)." + (SEE_COST ? " Giá trị = số lượng × giá vốn của tháng cuối kỳ: lấy theo file đơn giá (Báo cáo → Giá vốn); tháng đó chưa có giá trong file thì lấy giá gần nhất về thời gian giữa giá nhập gần nhất và giá vốn đang áp dụng gần nhất (tháng trước đó trong file). Từ tháng 1/2027: lấy giá lô hàng đã về gần nhất ở trang Mua hàng." : ""))}</h2><p>Kho: ${esc(whTxt)}, ${perShow}</p></div>`;
     const notes = BC.notes.map((n) => `<div class="msg muted">${n}</div>`).join("");
     if (ct && !BC.err && !BC.loading && BC.rows) return vLedger(bar, whTxt, perShow, notes);
     if (BC.err) return `${bar}<div class="card">${head}<div class="msg neg" role="status">${BC.err}</div></div>`;
@@ -519,8 +522,8 @@
   function exportBc() {
     if (typeof XLSX === "undefined") { Shell.toast("Không tải được thư viện Excel. Tải lại trang rồi thử lại.", { err: 1 }); return; }
     const rows = bcView(); if (!rows.length) return; const [from, to] = bcRange(), val = (x, c) => c == null ? "" : Math.round(x * c);
-    const data = rows.map((r) => ({ "Tên kho": whName(r.wh), "Mã hàng": r.code, "Tên hàng": r.name, "Giá vốn": r.cost == null ? "" : r.cost,
-      ...Object.fromEntries(BCG.flatMap(([k, g]) => [[`${g} - Số lượng`, r[k]], [`${g} - Giá trị`, val(r[k], r.cost)]])),
+    const data = rows.map((r) => ({ "Tên kho": whName(r.wh), "Mã hàng": r.code, "Tên hàng": r.name, ...(SEE_COST ? { "Giá vốn": r.cost == null ? "" : r.cost } : {}),
+      ...Object.fromEntries(BCG.flatMap(([k, g]) => [[`${g} - Số lượng`, r[k]], ...(SEE_COST ? [[`${g} - Giá trị`, val(r[k], r.cost)]] : [])])),
       "Nhập: phiếu nhập": r.per.nhap, "Nhập: chuyển đến": r.per.chuyen_den, "Nhập: hoàn về": r.per.hoan, "Nhập: điều chỉnh tăng": r.per.dc_cong,
       "Xuất: gửi đi": r.per.ban, "Xuất: chuyển đi": r.per.chuyen_di, "Xuất: điều chỉnh giảm": r.per.dc_tru }));
     const ws = XLSX.utils.json_to_sheet(data); ws["!cols"] = Object.keys(data[0]).map((k) => ({ wch: k === "Tên hàng" ? 40 : k === "Mã hàng" || k === "Tên kho" ? 24 : 18 }));
@@ -603,7 +606,7 @@
             : o.list.map((d) => `<tr class="ledsub"><td></td><td class="l" colspan="2" style="white-space:normal;overflow-wrap:anywhere">Mã đơn <b style="user-select:all">${esc(d.id)}</b> · Mã vận đơn <span style="user-select:all">${esc(d.tracking || "–")}</span>${d.posWh !== undefined ? `<br><span class="muted">Kho trên POS: <b>${esc(d.posWh || "(trống)")}</b>${d.shop ? " · Shop: " + esc(d.shop) : ""}</span>` : ""}</td>${v ? "<td></td>" : ""}${cols(+d.qty)}${cell(0, c)}</tr>`).join(""); }
         return `<tr><td class="l">${fmtD(x.day)}</td><td class="l">${esc(ledDoc(x))}</td><td class="l" style="white-space:normal">${esc(ledDesc(x))}${more}</td>${dg(c)}${cols(lcVal(x))}<td class="${bal < 0 ? "neg" : ""}">${sgn(bal)}${Q(Math.abs(bal))}</td>${v ? `<td class="${bal < 0 ? "neg" : ""}">${c == null ? "–" : sgn(bal) + M(Math.abs(bal * c))}</td>` : ""}</tr>${sub}`;
       }).join("");
-      const gh = `<tr class="grp"><td class="l" colspan="${v ? 4 : 3}" style="white-space:normal"><b>${esc(r.code)}</b> · ${esc(r.name)}<div class="sub2">${many ? esc(whName(r.wh)) + " · " : ""}Đơn giá ${c == null ? "chưa có giá vốn" : M(c)} · ${N(lines.length)} dòng phát sinh</div></td>${LCOLS.map(([k]) => cell(t[k], c, 1)).join("")}${cell(r.close, c, 1)}</tr>`;
+      const gh = `<tr class="grp"><td class="l" colspan="${v ? 4 : 3}" style="white-space:normal"><b>${esc(r.code)}</b> · ${esc(r.name)}<div class="sub2">${many ? esc(whName(r.wh)) + " · " : ""}${SEE_COST ? `Đơn giá ${c == null ? "chưa có giá vốn" : M(c)} · ` : ""}${N(lines.length)} dòng phát sinh</div></td>${LCOLS.map(([k]) => cell(t[k], c, 1)).join("")}${cell(r.close, c, 1)}</tr>`;
       const op = `<tr><td class="l"></td><td class="l"></td><td class="l"><b>Số dư đầu kỳ</b></td>${dg(c)}${LCOLS.map(() => cell(0, c)).join("")}${cell(r.open, c, 1)}</tr>`;
       const none = !lines.length ? `<tr><td></td><td></td><td class="l muted" colspan="${ncol - 2}">Kỳ này mã không có phát sinh.</td></tr>` : "";
       return gh + op + rowsH + none;
