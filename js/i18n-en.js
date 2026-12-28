@@ -1693,6 +1693,7 @@ window.I18N_EN = {
 "Trang chưa tải đủ": "The page did not load fully",
 "Máy của bạn chưa tải được một phần của trang, thường do mạng chập chờn hoặc phần mềm chặn quảng cáo, diệt virus. Tài khoản và mật khẩu không bị ảnh hưởng.": "Part of the page could not be loaded on your device, usually because of an unstable network, an ad blocker or antivirus software. Your account and password are not affected.",
 "Bấm Tải lại. Nếu vẫn vậy: nhấn Ctrl+F5, đổi sang mạng khác (ví dụ 4G), hoặc tắt phần mềm chặn quảng cáo cho trang này.": "Press Reload. If it still happens: press Ctrl+F5, switch to another network (such as 4G), or turn off the ad blocker for this site.",
+"Chưa có đơn của sản phẩm bạn phụ trách trong {0}": "No orders for your products in {0}",
 "1. Chi phí vận chuyển (chưa có cước thật)": "1. Shipping cost (no actual fee yet)",
 "1. Chi phí vận chuyển (tạm tính theo cước trung bình của {0} đơn có trong file)": "1. Shipping cost (estimated from the average fee of {0} orders in the file)",
 "II. Chi phí = 1 + 2 + 3 + 4 + 5 (chưa gồm cước vận chuyển)": "II. Costs = 1 + 2 + 3 + 4 + 5 (shipping not included)",
