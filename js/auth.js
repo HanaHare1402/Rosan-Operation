@@ -34,7 +34,7 @@
     sale: ["tongquan", "nhansu", "donhang", "sanpham"],
     // Trưởng team R&D: nghiên cứu sản phẩm, chọn ngách hàng. KPI chỉ xem bản R&D; sửa nhóm sản phẩm ở Quản trị.
     truong_rd: ["sanpham", "kpi", "tonkho", "canhbao"],
-    // Nhân viên R&D: xem sản phẩm của dự án, KPI R&D của chính mình (database chỉ trả số của người đó).
+    // Nhân viên R&D: chỉ sản phẩm mình phụ trách và KPI R&D của chính mình (database chặn, file SQL 20261228020000_rd_chi_xem_san_pham_minh.sql).
     rd: ["sanpham", "kpi"],
   };
 
