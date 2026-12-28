@@ -7,7 +7,7 @@ language sql stable security definer set search_path = public as $$
   from public.orders o
   left join public.pos_shops s on s.id = o.shop_id
   where o.pos_order_id = any(p_ids[1:200])
-    and (select public.my_role())::text in ('admin', 'lanh_dao', 'quan_ly', 'ke_toan', 'ke_toan_vien')
+    and (select public.my_role())::text in ('admin', 'lanh_dao', 'quan_ly', 'ke_toan', 'ke_toan_vien', 'van_don')
 $$;
 revoke all on function public.stock_order_wh(text[]) from public, anon;
 grant execute on function public.stock_order_wh(text[]) to authenticated;

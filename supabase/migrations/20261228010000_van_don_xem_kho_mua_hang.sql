@@ -24,6 +24,8 @@ declare f text; r regprocedure; d text; e text; ds text[] := array[
 begin
   foreach f in array ds loop
     r := to_regprocedure(f);
+    -- Hàm phụ (tên kho trên POS trong sổ chi tiết): máy chủ chưa cài thì bỏ qua, web vẫn chạy bình thường.
+    if r is null and f like '%stock_order_wh%' then continue; end if;
     if r is null then raise exception 'Chưa có hàm % trên máy chủ, chưa sửa gì. Gửi dòng này cho người hỗ trợ.', f; end if;
     d := pg_get_functiondef(r);
     if position('''van_don''' in d) > 0 then continue; end if;
