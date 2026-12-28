@@ -9,7 +9,7 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Be+Vietnam+Pro:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap">
-<script src="js/i18n.js?v=20261228a"></script>
+<script src="js/i18n.js?v=20261228b"></script>
 <link rel="icon" type="image/png" href="img/favicon.png">
 <link rel="stylesheet" href="css/app.css?v=20261227a">
 </head>
@@ -215,7 +215,7 @@
 
 <script src="config.js?v=20261212c"></script>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.109.0/dist/umd/supabase.js"></script>
-<script src="js/auth.js?v=20261228a"></script>
+<script src="js/auth.js?v=20261228b"></script>
 <script src="js/shell.js?v=20261228a"></script>
 <script defer src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
 <script>
@@ -607,7 +607,7 @@
 
   // ---------- tài khoản (chỉ admin) ----------
   const VIEW_NAMES = { muahang: "Mua hàng", tongquan: "Tổng quan", team: "Team", nhansu: "Nhân sự", sanpham: "Sản phẩm", donhang: "Đơn hàng", kqkd: "KQKD", kpi: "KPI", chiphi: "Chi phí ads", canhbao: "Cảnh báo", caidat: "Cài đặt", dongtien: "Dòng tiền", tonkho: "Nhập xuất tồn", congviec: "Kế hoạch công việc", tygia: "Tỷ giá", giavon: "Giá vốn" };
-  $("#roleMatrix").innerHTML = Object.entries(Auth.ROLES).map(([k, v]) => `<tr><td>${v}</td><td class="l" style="white-space:normal">${Auth.VIEWS[k].map((x) => VIEW_NAMES[x]).filter(Boolean).join(", ")}${k === "ke_toan_vien" ? " (Kho hàng, Nhập xuất tồn: đủ quyền như kế toán, kể cả xoá; Dòng tiền chỉ có Sổ thu chi: thêm, sửa, không xoá)" : k === "van_don" ? " (Kho hàng, Nhập xuất tồn, Mua hàng: chỉ xem, không có số tiền)" : k === "admin" ? ", Quản trị" : k === "quan_ly" ? ", Quản trị (danh mục team, nhân sự)" : k === "lanh_dao" ? " (chỉ xem, không sửa được gì)" : ""}</td><td class="l">${Auth.SCOPES[Auth.DEFAULT_SCOPE[k]]}</td></tr>`).join("");
+  $("#roleMatrix").innerHTML = Object.entries(Auth.ROLES).map(([k, v]) => `<tr><td>${v}</td><td class="l" style="white-space:normal">${Auth.VIEWS[k].map((x) => VIEW_NAMES[x]).filter(Boolean).join(", ")}${k === "ke_toan_vien" ? " (Kho hàng, Nhập xuất tồn: đủ quyền như kế toán, kể cả xoá; Dòng tiền chỉ có Sổ thu chi: thêm, sửa, không xoá)" : k === "van_don" ? " (Kho hàng, Nhập xuất tồn, Mua hàng: chỉ xem, không có số tiền)" : k === "rd" ? " (chỉ sản phẩm mình phụ trách và KPI của mình)" : k === "admin" ? ", Quản trị" : k === "quan_ly" ? ", Quản trị (danh mục team, nhân sự)" : k === "lanh_dao" ? " (chỉ xem, không sửa được gì)" : ""}</td><td class="l">${Auth.SCOPES[Auth.DEFAULT_SCOPE[k]]}</td></tr>`).join("");
   let users = [], uArmed = null, uEdit = null;
   const scopeText = (u) => {
     if (u.scope === "project") return "Dự án: " + ((u.project_ids || []).map(projName).filter(Boolean).join(", ") || '<span class="neg">chưa chọn</span>');
