@@ -9,9 +9,9 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Be+Vietnam+Pro:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap">
-<script src="js/i18n.js?v=20261228d"></script>
+<script src="js/i18n.js?v=20261228e"></script>
 <link rel="icon" type="image/png" href="img/favicon.png">
-<link rel="stylesheet" href="css/app.css?v=20261227a">
+<link rel="stylesheet" href="css/app.css?v=20261228a">
 </head>
 <body>
 <div class="app">
@@ -230,10 +230,19 @@
     document.querySelectorAll("#nav a").forEach((a) => a.classList.toggle("on", a.dataset.nav === "dongtien"));
     const open = document.querySelector("details.cfsel[open]"), openK = open && open.dataset.msel;
     const keep = document.activeElement && document.activeElement.id;
+    // Vẽ lại vẫn giữ chỗ đang cuộn trong danh sách chọn và trong bảng tồn quỹ.
+    const popY = open ? open.querySelector(".msel-pop").scrollTop : 0, box = $(".fundcard .tw"), boxY = box ? box.scrollTop : 0;
+    const ae = document.activeElement, ffk = ae && ae.dataset ? (ae.dataset.ff != null ? `[data-ff="${ae.dataset.ff}"]` : ae.dataset.ffall != null ? "[data-ffall]" : "") : "";
     $("#view").innerHTML = view();
-    if (openK) { const d = document.querySelector(`details.cfsel[data-msel="${openK}"]`); if (d) d.open = true; }
+    if (openK) { const d = document.querySelector(`details.cfsel[data-msel="${openK}"]`); if (d) { d.open = true; d.querySelector(".msel-pop").scrollTop = popY; } }
+    if (ffk) { const c = $(ffk); if (c) c.focus({ preventScroll: true }); }
+    if (boxY && $(".fundcard .tw")) $(".fundcard .tw").scrollTop = boxY;
+    fundStick();
     if (keep) { const e = document.getElementById(keep); if (e && e.tagName === "INPUT" && e.type !== "checkbox") { e.focus(); try { e.setSelectionRange(e.value.length, e.value.length); } catch (x) {} } }
   }
+  // Khi cuộn: phần đầu trang, thanh tên bảng, tiêu đề cột xếp chồng dính nhau nên cần biết chiều cao từng phần.
+  function fundStick() { const c = document.querySelector(".fundcard"); if (!c) return; const h = document.querySelector(".stickhead"), top = h && getComputedStyle(h).position === "sticky" ? h.offsetHeight : 0; c.style.setProperty("--fct", top + "px"); c.style.setProperty("--fch", top + c.querySelector(".cardhead").offsetHeight + "px"); }
+  addEventListener("resize", fundStick);
   function view() {
     if (dbErr === "sql") return `<div class="card">${Shell.empty("alert", "Chưa bật phần Dòng tiền trên database", "Admin chạy file SQL <b>20261211000000_cash_flow.sql</b> trong Supabase → SQL Editor, rồi tải lại trang.", '<button type="button" class="btn ghost sm" id="reload2">Tải lại</button>')}</div>`;
     if (dbErr) return `<div class="card">${Shell.empty("alert", "Chưa tải được dòng tiền", esc(dbErr), '<button type="button" class="btn ghost sm" id="reload2">Thử lại</button>')}</div>`;
@@ -247,6 +256,18 @@
   const head = (title, h) => `<div class="bctitle"><h2>${title}${h ? " " + tip(h) : ""}</h2><p>${esc(perLabel())} · ${esc(scopeText())}</p></div>`;
 
   let SHOW_IDLE = false;
+  // Lọc quỹ của riêng bảng Tồn quỹ: rỗng = xem tất cả. Chỉ đổi bảng này, không đổi các ô tổng ở trên.
+  const FSEL = new Set(); let FQ = "";
+  const fqKey = (t) => String(t || "").toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/đ/g, "d").trim();
+  function fundFilter(ft, picked) {
+    const list = ft.slice().sort((a, b) => a.f.name.localeCompare(b.f.name, "vi")), q = fqKey(FQ), hit = (x) => !q || fqKey(x.f.name).includes(q);
+    const txt = !picked.length ? "Tất cả" : picked.length === 1 ? esc(picked[0].f.name) : `${N(picked.length)} quỹ`;
+    return `<div class="ffbar"><details class="cfsel" data-msel="fund"><summary aria-label="Chọn quỹ / tài khoản"><span class="muted">Quỹ:</span> <b>${txt}</b></summary><div class="msel-pop" role="group" aria-label="Quỹ / tài khoản">
+      <input type="search" id="ffQ" value="${esc(FQ)}" placeholder="Tìm tên quỹ" aria-label="Tìm tên quỹ" autocomplete="off">
+      <label class="all"><input type="checkbox" data-ffall ${picked.length ? "" : "checked"}> Tất cả quỹ</label>
+      ${list.map((x) => `<label data-ffn="${esc(fqKey(x.f.name))}" ${hit(x) ? "" : "hidden"}><input type="checkbox" data-ff="${esc(x.f.id)}" ${FSEL.has(String(x.f.id)) ? "checked" : ""}> ${esc(x.f.name)}${x.f.currency !== "VND" ? ` <span class="muted">· ${esc(x.f.currency)}</span>` : ""}</label>`).join("")}
+      <p class="muted" id="ffNone" ${list.some(hit) ? "hidden" : ""}>Không có quỹ tên như vậy.</p></div></details>${picked.length ? '<button type="button" class="btn ghost sm" id="ffClear">Bỏ lọc</button>' : ""}</div>`;
+  }
   function vOverview() {
     const T = totals(SUM), Pv = PREV ? totals(PREV) : null;
     const ft = fundTable().filter((x) => fundIn(x.f) && (x.used || x.f.active));
@@ -265,17 +286,17 @@
     // Tiền tệ của quỹ bên kia khi chuyển quỹ khác tiền tệ: "từ 300.000 PHP" (nhận) / "đổi ra 5.320 USD" (đi).
     const fxBy = (by, lead) => Object.entries(by || {}).filter(([, v]) => Math.abs(v) >= 0.005).map(([c, v]) => `<div class="sub2">${lead} ${qf.format(Math.round(v * 100) / 100)} ${esc(c)}</div>`).join("");
     const fxNote = (v) => Math.round(v) ? `<div class="sub2">bỏ chênh lệch tỷ giá ${v < 0 ? "−" : ""}${M(Math.abs(v))} ${tip("Số nguyên tệ của quỹ đã về 0 nên tồn quỹ quy đổi tính là 0. Số VNĐ còn lại chỉ do mua vào và chi ra ở các tỷ giá khác nhau (chênh lệch tỷ giá), không phải tiền thật còn trong quỹ.")}</div>` : "";
-    const idle = ft.filter((x) => !x.used), rows = ft.filter((x) => x.used || SHOW_IDLE).sort((a, b) => b.close - a.close);
+    const picked = ft.filter((x) => FSEL.has(String(x.f.id))), idle = picked.length ? [] : ft.filter((x) => !x.used), rows = (picked.length ? picked : ft.filter((x) => x.used || SHOW_IDLE)).sort((a, b) => b.close - a.close);
     const tr = rows.map((x) => { const d = fundDims(x.f);
       return `<tr><td class="l"><b>${esc(x.f.name)}</b><div class="sub2">${[x.f.currency !== "VND" ? x.f.currency : "", d.t ? dimName("t", d.t) : d.p ? dimName("p", d.p) : "Chung", d.ch ? dimName("ch", d.ch) : ""].filter(Boolean).map(esc).join(" · ")}</div></td>
         <td>${x.f.open_amount == null && x.open === 0 ? '<span class="pill p-warn">chưa có</span>' : Mc(x.open) + fxs(x, x.oA) + fxNote(x.fxOpen)}</td><td>${x.thu ? M(x.thu) + fxs(x, x.thuA) : '<span class="muted">–</span>'}</td><td>${x.chi ? M(x.chi) + fxs(x, x.chiA) : '<span class="muted">–</span>'}</td>
         <td>${x.cin || x.cout ? (x.cin ? `<div><span class="muted">nhận</span> +${M(x.cin)}</div>${fxs(x, x.cinA)}${fxBy(x.cinBy, "từ")}` : "") + (x.cout ? `<div${x.cin ? ' style="margin-top:4px"' : ""}><span class="muted">đi</span> −${M(x.cout)}</div>${fxs(x, -x.coutA)}${fxBy(x.coutBy, "đổi ra")}` : "") : '<span class="muted">–</span>'}</td><td><b>${Mc(x.close)}</b>${Math.round(x.close) < 0 ? ' <span class="pill p-bad">âm</span>' : ""}${fxs(x, x.closeA)}${fxNote(x.fxClose)}</td></tr>`; }).join("");
     const S = rows.reduce((s, x) => { s.open += x.open; s.thu += x.thu; s.chi += x.chi; s.cin += x.cin; s.cout += x.cout; s.close += x.close; return s; }, { open: 0, thu: 0, chi: 0, cin: 0, cout: 0, close: 0 });
-    const fundCard = `<div class="card"><div class="cardhead"><div><h2>Tồn quỹ theo từng quỹ / tài khoản ${tip("Số quy đổi ra VNĐ. Quỹ ngoại tệ (USD, Peso, CNY…) hiện thêm số tiền nguyên tệ ở dòng dưới. Đầu kỳ + Thu − Chi ± Chuyển quỹ = Cuối kỳ. Quỹ ngoại tệ có số nguyên tệ bằng 0 thì số dư quy đổi tính là 0; phần chênh lệch tỷ giá còn lại ghi ở dòng nhỏ “bỏ chênh lệch tỷ giá”. Chuyển quỹ: tiền chuyển giữa các quỹ của công ty — dòng “nhận” là tiền quỹ nhận vào, dòng “đi” là tiền quỹ chuyển đi, đều quy ra VNĐ (dưới là số nguyên tệ quỹ thực nhận / thực chuyển; chuyển giữa hai quỹ khác tiền tệ thì có thêm dòng “từ … PHP” / “đổi ra … USD” là số tiền theo tiền tệ của quỹ bên kia). Đầu kỳ + Thu − Chi + Nhận − Đi = Cuối kỳ.")}</h2></div></div>
-      <div class="tw"><table><thead><tr><th class="l">Quỹ / tài khoản</th><th>Đầu kỳ</th><th>Thu</th><th>Chi</th><th>Chuyển quỹ</th><th>Cuối kỳ</th></tr></thead><tbody>${tr || `<tr><td class="l muted" colspan="6">Không có quỹ nào trong phạm vi đang chọn.</td></tr>`}</tbody>
+    const fundCard = `<div class="card fundcard"><div class="cardhead"><div><h2>Tồn quỹ theo từng quỹ / tài khoản ${tip("Ô “Quỹ” để chọn xem một hoặc nhiều quỹ; chỉ lọc bảng này, các ô tổng phía trên giữ nguyên. Số quy đổi ra VNĐ. Quỹ ngoại tệ (USD, Peso, CNY…) hiện thêm số tiền nguyên tệ ở dòng dưới. Đầu kỳ + Thu − Chi ± Chuyển quỹ = Cuối kỳ. Quỹ ngoại tệ có số nguyên tệ bằng 0 thì số dư quy đổi tính là 0; phần chênh lệch tỷ giá còn lại ghi ở dòng nhỏ “bỏ chênh lệch tỷ giá”. Chuyển quỹ: tiền chuyển giữa các quỹ của công ty — dòng “nhận” là tiền quỹ nhận vào, dòng “đi” là tiền quỹ chuyển đi, đều quy ra VNĐ (dưới là số nguyên tệ quỹ thực nhận / thực chuyển; chuyển giữa hai quỹ khác tiền tệ thì có thêm dòng “từ … PHP” / “đổi ra … USD” là số tiền theo tiền tệ của quỹ bên kia). Đầu kỳ + Thu − Chi + Nhận − Đi = Cuối kỳ.")}</h2></div>${fundFilter(ft, picked)}</div>
+      <div class="tw" tabindex="0" role="region" aria-label="Bảng tồn quỹ theo từng quỹ"><table><thead><tr><th class="l">Quỹ / tài khoản</th><th>Đầu kỳ</th><th>Thu</th><th>Chi</th><th>Chuyển quỹ</th><th>Cuối kỳ</th></tr></thead><tbody>${tr || `<tr><td class="l muted" colspan="6">Không có quỹ nào trong phạm vi đang chọn.</td></tr>`}</tbody>
       <tfoot><tr><td class="l"><b>Tổng cộng</b> <span class="muted">${N(rows.length)} quỹ</span></td><td><b>${Mc(S.open)}</b></td><td><b>${M(S.thu)}</b></td><td><b>${M(S.chi)}</b></td><td><div><span class="muted">nhận</span> <b>+${M(S.cin)}</b></div><div><span class="muted">đi</span> <b>−${M(S.cout)}</b></div></td><td><b>${Mc(S.close)}</b></td></tr></tfoot></table></div>
       ${idle.length ? `<p class="hint keep" style="margin-top:8px">${SHOW_IDLE ? "" : `Đang ẩn ${N(idle.length)} quỹ không có số dư và không phát sinh trong kỳ. `}<button type="button" class="lnk" id="cfIdle" aria-pressed="${SHOW_IDLE}">${SHOW_IDLE ? "Ẩn quỹ không phát sinh" : "Hiện tất cả"}</button></p>` : ""}
-      ${Math.abs(S.cin - S.cout) >= 1 ? `<p class="hint keep" style="margin-top:8px">Chuyển quỹ cộng lại khác 0 vì có tiền chuyển sang quỹ ngoài phạm vi đang xem.</p>` : ""}</div>`;
+      ${Math.abs(S.cin - S.cout) >= 1 ? `<p class="hint keep" style="margin-top:8px">Chuyển quỹ cộng lại khác 0 vì có tiền chuyển sang quỹ không nằm trong bảng này.</p>` : ""}</div>`;
     // Theo phạm vi: dự án / team / kênh, mỗi dòng thu – chi – thuần.
     const g = new Map(); (SUM || []).forEach((r) => { if (r.m === "truoc" || r.k === "chuyen" || !inScope(r)) return; const k = r[F.by] || ""; const a = g.get(k) || { thu: 0, chi: 0 }; a[r.k] += r.v; g.set(k, a); });
     // Tồn quỹ đầu / cuối kỳ theo nhóm: cộng số dư các quỹ thuộc dự án / team / kênh đó (quỹ không gắn → "Chung").
@@ -1708,9 +1729,12 @@
     if (e.target.closest("#feCancel")) { FE = null; return paint(); }
     if (e.target.closest("#feDel")) return delFund();
     if (e.target.closest("#feMerge")) return mergeFund();
+    if (e.target.closest("#ffClear")) { FSEL.clear(); FQ = ""; paint(); const m = $('details[data-msel="fund"] summary'); if (m) m.focus({ preventScroll: true }); return; }
     if (e.target.closest("#cfIdle")) { SHOW_IDLE = !SHOW_IDLE; return paint(); }
   });
   document.addEventListener("change", (e) => {
+    if (e.target.dataset && e.target.dataset.ffall != null) { FSEL.clear(); return paint(); }
+    if (e.target.dataset && e.target.dataset.ff != null) { if (e.target.checked) FSEL.add(e.target.dataset.ff); else FSEL.delete(e.target.dataset.ff); return paint(); }
     if (e.target.name === "impMode" && L.imp) { L.imp.mode = e.target.value; return paint(); }
     if (e.target.classList && e.target.classList.contains("mlPick") && L.imp && L.imp.pick) { const i = +e.target.dataset.i; e.target.checked ? L.imp.pick.add(i) : L.imp.pick.delete(i); const b = $("#impSave"); if (b) { b.textContent = `Thêm lại ${N(L.imp.pick.size)} dòng đã chọn`; b.disabled = !L.imp.pick.size; } const c = document.querySelector("#mlAll"); if (c && c.previousElementSibling) c.previousElementSibling.textContent = `${N(L.imp.pick.size)} / ${N(L.imp.miss.length)} dòng được chọn`; return; }
     if (e.target.classList && e.target.classList.contains("lSel")) { const id = +e.target.dataset.id; e.target.checked ? L.sel.add(id) : L.sel.delete(id); L.del = null; return paint(); }
@@ -1752,6 +1776,7 @@
   });
   let qT = null;
   document.addEventListener("input", (e) => {
+    if (e.target.id === "ffQ") { FQ = e.target.value; const q = fqKey(FQ); let n = 0; document.querySelectorAll("[data-ffn]").forEach((l) => { const ok = !q || l.dataset.ffn.includes(q); l.hidden = !ok; if (ok) n++; }); $("#ffNone").hidden = n > 0; return; }
     if (e.target.id === "preRate") { L.pre.rate = e.target.value; const m = L.imp;
       if (m && m.wallet && L.pre.cur === m.w.cur && num(e.target.value) > 0) { m.rate = e.target.value; const w = $("#wRate"); if (w) w.value = m.rate; document.querySelectorAll(".wV").forEach((el) => { el.textContent = M(+el.dataset.a * num(m.rate)); }); }
       return; }

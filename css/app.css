@@ -1658,3 +1658,25 @@ details.kgcard>summary:focus-visible{outline:2px solid var(--accent);outline-off
 /* Ô tích chọn đơn để xuất Excel (danh sách nghi trùng / khách hay hoàn) */
 .flpick{display:inline-flex;align-items:center;gap:8px;min-height:32px;cursor:pointer}
 .flpick input{width:18px;height:18px;margin:0;flex:none;accent-color:var(--accent)}
+
+/* Dòng tiền, bảng tồn quỹ: thanh tên bảng + ô lọc, tiêu đề cột và dòng tổng đứng yên khi cuộn */
+.ffbar{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.ffbar .msel-pop{left:auto;right:0;color:var(--ink);font-weight:400}
+.ffbar .msel-pop label[hidden]{display:none}
+.ffbar #ffQ{width:100%;min-height:36px;margin-bottom:4px}
+.fundcard thead th{background:var(--panel-2)}
+.fundcard tfoot td{background:var(--panel-2);border-top:2px solid var(--line-2)}
+@media (min-width:1100px){
+  .fundcard>.cardhead:first-child{position:sticky;top:var(--fct,0px);z-index:12;align-items:center;background-color:var(--panel)}
+  .fundcard .tw{overflow:visible}
+  .fundcard thead th{position:sticky;top:var(--fch,56px);z-index:3;box-shadow:inset 0 -1px 0 var(--line-2)}
+  .fundcard tfoot td{position:sticky;bottom:0;z-index:3}
+}
+@media (max-width:1099px){
+  .fundcard .tw{max-height:max(320px,calc(100vh - 200px));overflow:auto}
+  .fundcard thead th{position:sticky;top:0;z-index:3}
+  .fundcard thead th:first-child{z-index:4}
+  .fundcard tfoot td{position:sticky;bottom:0;z-index:2}
+  .fundcard tfoot td:first-child{z-index:4;background:var(--panel-2)}
+}
+@media (max-width:600px){.fundcard .cardhead{position:relative}.ffbar{width:100%}.ffbar details{flex:1 1 auto}.ffbar details>summary{width:100%}.ffbar .msel-pop{left:16px;right:16px;max-width:none}}
