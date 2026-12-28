@@ -9,7 +9,7 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Be+Vietnam+Pro:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap">
-<script src="js/i18n.js?v=20261228g"></script>
+<script src="js/i18n.js?v=20261228h"></script>
 <link rel="icon" type="image/png" href="img/favicon.png">
 <link rel="stylesheet" href="css/app.css?v=20261228b">
 </head>
@@ -539,12 +539,33 @@
         if (error) { if (!/recompute_batch/.test(error.message)) say(el, "Tính lại đơn lỗi: " + esc(error.message), "neg"); else say(el, "Chưa chạy SQL 20261025040000_recompute_batches.sql.", "neg"); break; }
         const r = data && data[0]; if (!r) break;
         done += Number(r.done) || 0; remaining = Number(r.remaining) || 0;
-        if (!remaining) { if (done) say(el, `Đã tính lại ${nf.format(done)} đơn.`, "pos"); break; }
+        if (!remaining) { if (done) { say(el, `Đã tính lại ${nf.format(done)} đơn.`, "pos"); setTimeout(() => refreshDaily(el, done)); } break; }
         const pct = done / (done + remaining) * 100;
         say(el, `<span class="spin" aria-hidden="true"></span> Đang tính lại phân bổ đơn: ${nf.format(done)} / ${nf.format(done + remaining)} (${pct.toFixed(0)}%)<div class="bar" style="max-width:360px;margin-top:6px"><i style="width:${pct.toFixed(1)}%"></i></div>`, "muted");
       }
     } finally { draining = false; }
     if (then) then();
+  }
+
+  // Đơn đổi người thì bảng số cộng sẵn theo ngày phải dựng lại. Chưa dựng xong, báo cáo của mọi người phải cộng từ đơn gốc
+  // nên rất chậm: dựng lại ngay ở đây, không chờ lần kéo đơn từ POS sau.
+  let refreshing = false;
+  async function refreshDaily(el, n) {
+    if (refreshing) return; refreshing = true;
+    const box = () => el && el.isConnected ? el : (el && el.id && document.getElementById(el.id)), base = `Đã tính lại ${nf.format(n)} đơn.`;
+    let done = 0, bad = 0, ok = false;
+    try {
+      while (!draining) {
+        const { data, error } = await sb.rpc("order_daily_refresh", { p_ms: 2000 });
+        if (error) { if (isSlow(error) && ++bad < 3) continue; break; }
+        const r = data && data[0]; if (!r) break;
+        done += Number(r.done) || 0; const left = Number(r.remaining) || 0;
+        if (!left) { ok = true; break; }
+        if (!Number(r.done)) break;
+        if (box()) say(box(), `<span class="spin" aria-hidden="true"></span> ${base} Đang cập nhật số trên báo cáo: ${(done / (done + left) * 100).toFixed(0)}%. Trong lúc này báo cáo có thể mở chậm.`, "muted");
+      }
+    } catch (e) {} finally { refreshing = false; }
+    if (!draining && box()) say(box(), base + (ok ? " Báo cáo đã có số mới." : " Báo cáo sẽ có số mới sau ít phút."), "pos");
   }
 
   // ---------- chưa khai báo ----------
