@@ -47,11 +47,18 @@ end $f$;
 -- Đơn hàng, chi phí ads, đơn nghi trùng…: vai trò rd không đọc được dòng nào (giống kế toán viên).
 select pg_temp.va('public.my_scope()', 'when p.role = ''ke_toan_vien'' then', 'when p.role::text in (''ke_toan_vien'', ''rd'') then', 1);
 
+-- Bảng sản phẩm có hai bản đang dùng: đọc bảng tổng hợp ngày (f.) hoặc đọc từng dòng hàng (o. / l., khi chưa chạy file 20261223170000). Nhận cả hai.
+-- Gặp bản khác nữa thì bỏ qua: nhân viên R&D không thấy dòng nào (không lộ số), dòng kết quả cuối sẽ báo.
 select pg_temp.va('public.dash_products(timestamptz,timestamptz,text,text,text)',
   'when ''self'' then f.staff_id = sc.staff_id
           else false',
   'when ''self'' then f.staff_id = sc.staff_id
-          else lower(btrim(f.name)) = any((select public.rd_my_pks())::text[])', 1);
+          else lower(btrim(f.name)) = any((select public.rd_my_pks())::text[])', 1, true);
+select pg_temp.va('public.dash_products(timestamptz,timestamptz,text,text,text)',
+  'when ''self'' then o.staff_id = sc.staff_id
+          else false',
+  'when ''self'' then o.staff_id = sc.staff_id
+          else lower(btrim(l.name)) = any((select public.rd_my_pks())::text[])', 1, true);
 
 select pg_temp.va('public.product_stats(timestamptz,timestamptz,text,text,text,text,text)',
   'or (sc.scope = ''self'' and f.staff_id = sc.staff_id))',
@@ -77,12 +84,22 @@ select pg_temp.va('public.kpi_report(timestamptz,timestamptz,text,text,text,text
   'is distinct from ''rd'' or (p_mode is distinct from ''rd'' and j.who = sc.staff_id)',
   'is distinct from ''rd'' or (p_mode is distinct from ''rd'' and j.pk = any((select public.rd_my_pks())::text[]))', 1);
 
-select pg_temp.va('public.kpi_products(integer)', 'if (select public.my_role()) is null then return; end if;',
-  'if (select public.my_role()) is null then return; end if;
+-- Danh sách tên sản phẩm: bản có bảng tính sẵn, hoặc bản cũ đọc thẳng từ đơn.
+do $do$
+begin
+  if pg_get_functiondef('public.kpi_products(integer)'::regprocedure) like '%kpi_products_cache%' then
+    perform pg_temp.va('public.kpi_products(integer)', 'if (select public.my_role()) is null then return; end if;',
+      'if (select public.my_role()) is null then return; end if;
   if (select public.my_role())::text = ''rd'' then
     return query select c.product_key, c.name, c.orders from public.kpi_products_cache c where c.product_key = any((select public.rd_my_pks())::text[]);
     return;
   end if;', 1);
+  else
+    perform pg_temp.va('public.kpi_products(integer)', 'and (select public.my_role()) is not null',
+      'and (select public.my_role()) is not null
+    and ((select public.my_role())::text is distinct from ''rd'' or lower(btrim(i->>''name'')) = any((select public.rd_my_pks())::text[]))', 1);
+  end if;
+end $do$;
 
 select pg_temp.va('public.product_images_all()', 'where (select public.my_role()) is not null',
   'where (select public.my_role()) is not null
@@ -112,5 +129,9 @@ select coalesce(nullif(btrim(p.full_name), ''), 'Chưa đặt tên') as tai_khoa
        coalesce((select string_agg(r.name, ', ') from public.rd_people r where r.user_id = p.id), 'CHƯA GẮN: vào Danh sách R&D chọn tài khoản này') as gan_voi,
        (select count(*) from (select distinct on (g.product_key) g.rd_id from public.product_groups g
           where g.month <= date_trunc('month', now() at time zone 'Asia/Ho_Chi_Minh')::date order by g.product_key, g.month desc) x
-        where x.rd_id in (select r.id from public.rd_people r where r.user_id = p.id)) as so_san_pham
-from public.profiles p where p.role::text = 'rd' order by 1;
+        where x.rd_id in (select r.id from public.rd_people r where r.user_id = p.id)) as so_san_pham,
+       case when pg_get_functiondef('public.dash_products(timestamptz,timestamptz,text,text,text)'::regprocedure) like '%rd_my_pks%' then 'Đã xong' else 'Bảng sản phẩm chưa mở được, gửi ảnh này cho người hỗ trợ' end as tinh_trang
+from public.profiles p where p.role::text = 'rd'
+union all
+select 'Chưa có tài khoản Nhân viên R&D nào', '', 0, 'Đã xong' where not exists (select 1 from public.profiles where role::text = 'rd')
+order by 1;
