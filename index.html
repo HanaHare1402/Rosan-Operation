@@ -9,7 +9,7 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Be+Vietnam+Pro:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap">
-<script src="js/i18n.js?v=20261228g"></script>
+<script src="js/i18n.js?v=20261228h"></script>
 <link rel="icon" type="image/png" href="img/favicon.png">
 <link rel="stylesheet" href="css/app.css?v=20261228b">
 </head>
@@ -188,9 +188,20 @@ async function rpcAll(fn,args,ord){
   return fetchAll(()=>ord.reduce((q,c)=>q.order(c,{nullsFirst:true}),sbc.rpc(fn,args)));
 }
 try{localStorage.removeItem('tv_cache_dash')}catch(e){}
+// Máy chủ quá giờ (thường do đang tính lại đơn vừa gán người): chờ vài giây rồi tự thử lại, tối đa 2 lần, và báo cho người xem biết đang chờ.
+let waitBusy=false,silentWait=false;
+const isSlow=m=>/timeout|canceling statement|57014/i.test(m||'');
+async function rpcRetry(fn,args,ord,still){
+  for(let i=0;;i++){const r=await rpcAll(fn,args,ord);if(!r.error||!isSlow(r.error.message)||i>=2||!still())return r;
+    if(!waitBusy){waitBusy=true;if(loading)render()}
+    await new Promise(ok=>setTimeout(ok,3000+2000*i));if(!still())return r}
+}
+const slowMsg='Máy chủ đang bận tính lại số liệu nên chưa trả kịp. Dữ liệu không bị ảnh hưởng, đợi 1–2 phút rồi bấm Thử lại.';
 const mapRow=r=>({day:r.day,proj:r.project_id,team:r.team_id,staff:r.staff_id,mk:r.marketer,ch:r.channel_id,mkt:r.market_id,shop:r.shop_id,g:r.st_group,n:+r.orders,rev:+r.revenue_vnd,cogs:+r.cogs_vnd||0,miss:+r.cogs_missing||0});
 // silent: tự tải lại sau khi kéo đơn mới từ POS — giữ số đang hiện cho tới khi có số mới, không hiện thanh tải.
 async function loadData(silent){
+  if(silent&&loading){silentWait=true;return}   // lần tải đầu chưa xong: không bắt đầu lại, tải xong rồi mới tải thêm số mới
+  if(!silent)silentWait=false;
   const seq=++loadSeq;loadErr='';
   // Chưa xác định kênh: lấy mọi kênh rồi giữ đơn chưa gán kênh (chạy được cả khi database chưa có bản lọc '__none').
   // Chọn nhiều kênh / thị trường hoặc "Chưa xác định kênh": lấy rộng rồi lọc tại đây (chạy được cả khi database chưa có bản lọc nhiều).
@@ -199,7 +210,7 @@ async function loadData(silent){
   const [from,to]=rangeDates(),[pf,pt]=prevDates();
   // Máy chủ trả tối đa 1.000 dòng mỗi lần: đọc từng trang cho đủ (sắp theo đủ các cột gộp để trang sau không trùng / sót).
   const DO=['day','project_id','team_id','staff_id','marketer','channel_id','market_id','shop_id','st_group'];
-  const dash=a=>rpcAll('dash_orders',a,DO);
+  const dash=a=>rpcRetry('dash_orders',a,DO,()=>seq===loadSeq);
   // Không hiện số của lần mở trước (người xem lướt nhanh dễ đọc nhầm số cũ): chờ số mới, phần nào về trước hiện trước.
   if(!silent)loading=true;
   // Bảng sản phẩm tải cùng lúc với số đơn (trước đây chờ số đơn xong mới tải).
@@ -207,9 +218,9 @@ async function loadData(silent){
   if(['sanpham','nhansu','tongquan','team','kqkd'].includes(view)||(SEE_COST&&view==='canhbao'))loadProducts();
   render();
   const [cur,prev]=await Promise.all([dash({...base,p_from:dayISO(from),p_to:dayISO(to)}),
-    F.cmp?dash({...base,p_from:dayISO(pf),p_to:dayISO(pt)}):Promise.resolve({data:[]})]);
+    F.cmp?rpcAll('dash_orders',{...base,p_from:dayISO(pf),p_to:dayISO(pt)},DO):Promise.resolve({data:[]})]);
   if(seq!==loadSeq)return;
-  loading=false;
+  loading=false;waitBusy=false;if(silentWait){silentWait=false;if(!cur.error)setTimeout(()=>loadData(true))}
   const keep=r=>(!chs.length||chs.includes(r.ch||'__none'))&&(!mks.length||mks.includes(r.mkt));
   if(cur.error){loadErr=cur.error.message;ROWS=[]}else ROWS=cur.data.map(mapRow).filter(keep);
   PREV=prev.error?[]:(prev.data||[]).map(mapRow).filter(keep);
@@ -223,7 +234,7 @@ async function loadProducts(){
   const ps=++prodSeq,[from,to]=rangeDates();
   const pa={p_from:dayISO(from),p_to:dayISO(to),p_project:F.proj||null,p_market:F.mkt||null,p_channel:F.ch==='all'?null:F.ch},po=['code','team_id','staff_id','st_group'];
   // Nhân viên R&D đọc hàm riêng (chỉ sản phẩm của mình); database chưa có hàm này thì đọc như cũ.
-  let {data,error}=await rpcAll(RD_OWN?'rd_products':'dash_products',pa,po);
+  let {data,error}=await rpcRetry(RD_OWN?'rd_products':'dash_products',pa,po,()=>ps===prodSeq);
   let old=false;
   if(RD_OWN&&error&&/function|schema cache|could not find/i.test(error.message)){old=true;({data,error}=await rpcAll('dash_products',pa,po))}
   if(ps!==prodSeq)return;
@@ -427,8 +438,8 @@ function legend(list,keyFn,nameFn,colorFn){
 }
 const crumbs=items=>`<div class="crumbs" role="navigation" aria-label="Vị trí">${items.map(([l,go],i)=>i<items.length-1?`<button class="lnk" data-go="${esc(go)}">${esc(l)}</button><span aria-hidden="true">›</span>`:`<span>${esc(l)}</span>`).join('')}</div>`;
 function empty(){
-  if(loadErr)return `<div class="card">${Shell.empty('alert','Không tải được số liệu',esc(loadErr)+'<br>Kiểm tra đã chạy đủ các file SQL trên Supabase chưa.')}</div>`;
-  if(loading&&!ROWS.length)return skeleton();
+  if(loadErr)return `<div class="card">${Shell.empty('alert','Chưa tải được số liệu',isSlow(loadErr)?slowMsg:/failed to fetch|network|load failed/i.test(loadErr)?'Không kết nối được máy chủ. Kiểm tra mạng rồi bấm Thử lại.':ME.role==='admin'?esc(loadErr)+'<br>Kiểm tra đã chạy đủ các file SQL trên Supabase chưa.':'Bấm Thử lại. Nếu vẫn vậy, báo admin.','<button class="btn ghost sm" data-retry>Thử lại</button>')}</div>`;
+  if(loading&&!ROWS.length)return (waitBusy?'<div class="msg warn" role="status"><span class="spin" aria-hidden="true"></span> Máy chủ đang bận tính lại số liệu, web đang tự thử lại…</div>':'')+skeleton();
   const why=ME.scope==='self'&&!ME.staff_id?'Tài khoản này chưa được liên kết với nhân sự nào. Nhờ admin liên kết ở Quản trị → Tài khoản.'
     :ME.scope==='all'?'Thử chọn khoảng ngày dài hơn, hoặc kiểm tra Quản trị → Kết nối POS đã có shop, API key và đã đồng bộ chưa.'
     :'Thử chọn khoảng ngày dài hơn. Nếu vẫn trống, có thể marketer chưa được khai báo vào team (Quản trị → Chưa khai báo).';
@@ -671,7 +682,7 @@ function rdGate(){
 V.sanpham=()=>{
   if(RD_OWN){const g=rdGate();if(g)return g}
   if(!PRODS)return `<div class="card"><div class="skel" style="height:14px;width:30%"></div>${'<div class="skel" style="height:12px;margin-top:16px"></div>'.repeat(6)}</div>`;
-  if(PRODS.err)return `<div class="card"><p class="neg">${esc(PRODS.err)}</p></div>`;
+  if(PRODS.err)return `<div class="card"><p class="neg">${isSlow(PRODS.err)?slowMsg:esc(PRODS.err)}</p>${isSlow(PRODS.err)?'<button class="btn ghost sm" data-retry>Thử lại</button>':''}</div>`;
   ensureKP();ensureNames();
   if(pDetail)return prodDetail(pDetail);
   const tabs=`<div class="seg" role="group" aria-label="Cách xem sản phẩm">${[['all','Tất cả sản phẩm'],['niche','Theo ngách'],['new','Sản phẩm mới']].map(([k,l])=>`<button type="button" data-ptab="${k}" class="${pTab===k?'on':''}" aria-pressed="${pTab===k}">${l}</button>`).join('')}</div>`;
@@ -2197,6 +2208,7 @@ document.addEventListener('click',e=>{
   const n=e.target.closest('#nav a[data-v]');if(n){e.preventDefault();if(n.dataset.v==='sanpham')pDetail='';go(n.dataset.v);return}
   const pt=e.target.closest('[data-ptab]');if(pt){pTab=pt.dataset.ptab;store.set('ptab',pTab);pDetail='';render();return}
   if(e.target.closest('#pNicheX')){pNiche='';render();return}
+  if(e.target.closest('[data-retry]')){loadData();return}
   const rg=e.target.closest('[data-range]');if(rg){const k=rg.dataset.range;if(k==='custom'&&!(F.from&&F.to)){const [f,t]=rangeDates();F.from=isoD(f);F.to=isoD(addD(t,-1));store.set('from',F.from);store.set('to',F.to)}setF('range',k);return}
   const dg=e.target.closest('[data-dlygrp]');if(dg){dlyGrp=dg.dataset.dlygrp==='1';store.set('dlyGrp',dlyGrp?'1':'0');render();return}
   const mt=e.target.closest('[data-metric]');if(mt){chartMetric=mt.dataset.metric;store.set('cmetric',chartMetric);render();return}
