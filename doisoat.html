@@ -71,6 +71,10 @@
   };
   const ORDER = ["lech", "sai_tt", "chua_tra", "khong_don", "khop"];
 
+  // Tỷ giá peso của thị trường Philippines, cùng số các báo cáo đang dùng. Chưa đọc được thì không hiện phần tiền Việt.
+  let RATE = 0;
+  sb.from("markets").select("id,currency,rate_vnd").then(({ data }) => { const m = (data || []).find((x) => x.id === "ph") || (data || []).find((x) => String(x.currency || "").toUpperCase() === "PHP"); RATE = m ? +m.rate_vnd || 0 : 0; if (RATE) paint(); });
+  const VND = (v, pre) => RATE ? `<div class="sub2">${pre || ""}≈ ${N(v * RATE)} đ</div>` : "";
   // ---------- trạng thái ----------
   const TABS = ["tq", "dot", "file"];
   let tab = TABS.includes(location.hash.slice(1)) ? location.hash.slice(1) : "tq";
@@ -169,7 +173,7 @@
       : NO_DOT ? "" : `<div class="stkbar"><label class="sr-only" for="dsMon">Tháng</label><select id="dsMon">${months.map((m) => `<option value="${m}" ${m === MON ? "selected" : ""}>Các đợt tháng ${mLabel(m)}${m === curMonth ? " (tháng này)" : ""}</option>`).join("")}</select></div>`) : FILE
       ? `<nav class="crumbs" aria-label="Đường dẫn"><button type="button" class="lnk" id="dsBack">Đối soát theo tháng</button><span aria-hidden="true">›</span><b>File ${esc(FILE)}</b></nav>`
       : `<div class="stkbar"><label class="sr-only" for="dsMon">Tháng gửi hàng</label><select id="dsMon">${months.map((m) => `<option value="${m}" ${m === MON ? "selected" : ""}>Đơn gửi tháng ${mLabel(m)}${m === curMonth ? " (tháng này)" : ""}</option>`).join("")}</select>
-        ${MON === curMonth ? `<span class="muted">Tính đến ${fmtD(today)}</span>` : ""}</div>`;
+        ${MON === curMonth ? `<span class="muted">Tính đến ${fmtD(today)}</span>` : ""}${RATE ? `<span class="muted">1 peso = ${mf.format(RATE)} đ</span>` : ""}</div>`;
     $("#tabs").innerHTML = dbErr === "sql" ? "" : [["tq", "Từng đơn"], ["dot", "Tiền J&amp;T chuyển"], ["file", "File J&amp;T"]].map(([k, l]) => `<button type="button" role="tab" data-tab="${k}" class="${tab === k ? "on" : ""}" aria-selected="${tab === k}">${l}</button>`).join("");
     $("#fresh").innerHTML = loading ? '<span class="muted"><span class="spin" aria-hidden="true"></span>Đang đối soát…</span>' : loadedAt ? `<span class="muted">Cập nhật ${pad(loadedAt.getHours())}:${pad(loadedAt.getMinutes())}</span><button type="button" class="ibtn sm" id="reload" aria-label="Tải lại" title="Tải lại">${Shell.icon("refresh")}</button>` : "";
     // Vẽ lại (VD dữ liệu vừa tải xong) thì giữ số đang gõ dở ở form nhập tiền về và con trỏ.
@@ -190,17 +194,17 @@
     const k = (x) => sumOf(x), paid = k("khop").n + k("lech").n + k("sai_tt").n, due = paid + k("chua_tra").n;
     const jt = ORDER.reduce((t, x) => t + +k(x).jt_cod, 0);
     if (!FILE && !due && !k("khong_don").n) return `<div class="card">${Shell.empty("inbox", `Chưa có gì để đối soát tháng ${mLabel(MON)}`, "Chưa có đơn đã giao có COD gửi trong tháng này, và chưa có file J&T nào trả tiền trong tháng.", CAN_UP ? '<button type="button" class="btn sm" data-tab="file">Tải file J&amp;T</button>' : "")}</div>`;
-    const tile = (kind, label, val, note, t) => `<div class="kpi"><div class="l">${label} ${tip(t)}</div><div class="v">${val}</div><div class="n">${note}</div>
+    const tile = (kind, label, val, note, t, php) => `<div class="kpi"><div class="l">${label} ${tip(t)}</div><div class="v">${val}</div><div class="n">${note}</div>${php ? VND(Math.abs(php)) : ""}
       ${kind ? `<button type="button" class="lnk" data-kind="${kind}" aria-pressed="${KIND === kind}" style="margin-top:6px">${KIND === kind ? "Đang xem ✓" : "Xem danh sách"}</button>` : ""}</div>`;
     const diff = +k("lech").jt_cod - +k("lech").order_cod;
     return `<div class="kpis">
-      ${FILE ? tile("", "Tiền J&T trả trong file", M(jt), `${N(ORDER.reduce((t, x) => t + +k(x).n, 0))} mã vận đơn · <span class="pill ${k("khop").n === paid && !k("khong_don").n ? "p-good" : "p-warn"}">${N(k("khop").n)} mã khớp</span>`, "Tổng tiền COD trong file J&T này, và số mã khớp đúng tiền với đơn trên web.")
-        : tile("", "Đã nhận tiền COD", due ? P(paid / due) : "–", `${N(paid)} / ${N(due)} đơn đã giao · <span class="pill ${paid === due ? "p-good" : "p-warn"}">${paid === due ? "✓ đủ" : "▼ còn " + N(due - paid) + " đơn"}</span>`, "Số đơn gửi trong tháng có trong file J&T trả tiền ÷ số đơn đã giao có COD (cộng cả đơn hoàn / huỷ mà J&T vẫn trả).")}
-      ${tile("khop", "Khớp", N(k("khop").n), `J&amp;T trả ${M(k("khop").jt_cod)}`, KINDS.khop.desc)}
-      ${tile("lech", "Lệch tiền", N(k("lech").n), k("lech").n ? `<span class="pill p-bad">${diff < 0 ? "▼ J&T trả thiếu " + M(-diff) : "▲ J&T trả thừa " + M(diff)}</span>` : '<span class="pill p-good">✓ không có</span>', KINDS.lech.desc + " Số bên dưới = tiền J&T trả − COD trên đơn.")}
-      ${FILE ? "" : tile("chua_tra", "Đã giao, chưa nhận tiền", N(k("chua_tra").n), k("chua_tra").n ? `<span class="pill p-warn">COD ${M(k("chua_tra").order_cod)}</span>` : '<span class="pill p-good">✓ không có</span>', KINDS.chua_tra.desc)}
-      ${tile("sai_tt", "Hoàn / huỷ vẫn trả", N(k("sai_tt").n), k("sai_tt").n ? `<span class="pill p-warn">J&amp;T trả ${M(k("sai_tt").jt_cod)}</span>` : '<span class="pill p-good">✓ không có</span>', KINDS.sai_tt.desc)}
-      ${tile("khong_don", "Mã J&T không có đơn", N(k("khong_don").n), k("khong_don").n ? `<span class="pill p-info">J&amp;T trả ${M(k("khong_don").jt_cod)}</span>` : '<span class="pill p-good">✓ không có</span>', KINDS.khong_don.desc + (FILE ? "" : " Tính theo ngày J&T trả trong tháng."))}
+      ${FILE ? tile("", "Tiền J&T trả trong file", M(jt), `${N(ORDER.reduce((t, x) => t + +k(x).n, 0))} mã vận đơn · <span class="pill ${k("khop").n === paid && !k("khong_don").n ? "p-good" : "p-warn"}">${N(k("khop").n)} mã khớp</span>`, "Tổng tiền COD trong file J&T này, và số mã khớp đúng tiền với đơn trên web.", jt)
+        : tile("", "Đã nhận tiền COD", due ? P(paid / due) : "–", `${N(paid)} / ${N(due)} đơn đã giao · <span class="pill ${paid === due ? "p-good" : "p-warn"}">${paid === due ? "✓ đủ" : "▼ còn " + N(due - paid) + " đơn"}</span>`, "Số đơn gửi trong tháng có trong file J&T trả tiền ÷ số đơn đã giao có COD (cộng cả đơn hoàn / huỷ mà J&T vẫn trả). Dòng tiền Việt là tổng COD J&T đã trả của các đơn này.", +k("khop").jt_cod + +k("lech").jt_cod + +k("sai_tt").jt_cod)}
+      ${tile("khop", "Khớp", N(k("khop").n), `J&amp;T trả ${M(k("khop").jt_cod)}`, KINDS.khop.desc, +k("khop").jt_cod)}
+      ${tile("lech", "Lệch tiền", N(k("lech").n), k("lech").n ? `<span class="pill p-bad">${diff < 0 ? "▼ Trả thiếu " + M(-diff) : "▲ Trả thừa " + M(diff)}</span>` : '<span class="pill p-good">✓ không có</span>', KINDS.lech.desc + " Số bên dưới = tiền J&T trả − COD trên đơn.", diff)}
+      ${FILE ? "" : tile("chua_tra", "Đã giao, chưa nhận tiền", N(k("chua_tra").n), k("chua_tra").n ? `<span class="pill p-warn">COD ${M(k("chua_tra").order_cod)}</span>` : '<span class="pill p-good">✓ không có</span>', KINDS.chua_tra.desc, +k("chua_tra").order_cod)}
+      ${tile("sai_tt", "Hoàn / huỷ vẫn trả", N(k("sai_tt").n), k("sai_tt").n ? `<span class="pill p-warn">J&amp;T trả ${M(k("sai_tt").jt_cod)}</span>` : '<span class="pill p-good">✓ không có</span>', KINDS.sai_tt.desc, +k("sai_tt").jt_cod)}
+      ${tile("khong_don", "Mã J&T không có đơn", N(k("khong_don").n), k("khong_don").n ? `<span class="pill p-info">J&amp;T trả ${M(k("khong_don").jt_cod)}</span>` : '<span class="pill p-good">✓ không có</span>', KINDS.khong_don.desc + (FILE ? "" : " Tính theo ngày J&T trả trong tháng."), +k("khong_don").jt_cod)}
     </div>`;
   }
   function vRows() {
