@@ -281,7 +281,7 @@
   async function saveDot() {
     const v = (id) => $(id).value.trim(), d = DOTS.find((x) => x.id === DOT), neg = (s) => { const m = /^[-−]/.test(s), n = numVi(s.replace(/^[-−+]\s*/, "")); return n == null ? null : m ? -n : n; };
     const got = v("#dGot") ? numVi(v("#dGot")) : null, mid = v("#dMid") ? numVi(v("#dMid")) : 0, adj = v("#dAdj") ? neg(v("#dAdj")) : 0;
-    const bad = v("#dGot") && got == null ? "Tiền thực về: chỉ gõ số, VD 777.220,82." : mid == null || mid >= 100 ? "Phí GIP: gõ số phần trăm, VD 1,25." : adj == null ? "Khoản khác: chỉ gõ số, thêm dấu trừ nếu J&T trừ." : adj && !v("#dNote") ? "Có khoản khác thì ghi rõ lý do ở ô Ghi chú." : got != null && !v("#dOn") ? "Chọn ngày tiền về." : "";
+    const bad = v("#dGot") && got == null ? "Tiền thực về: chỉ gõ số, VD 777.220,82." : mid == null || mid >= 100 ? "Phí GIP: gõ số phần trăm, VD 1." : adj == null ? "Khoản khác: chỉ gõ số, thêm dấu trừ nếu J&T trừ." : adj && !v("#dNote") ? "Có khoản khác thì ghi rõ lý do ở ô Ghi chú." : got != null && !v("#dOn") ? "Chọn ngày tiền về." : "";
     const keep = { received: got, received_on: v("#dOn") || null, mid_pct: mid, adjust: adj, note: v("#dNote") || null };
     if (bad) { dotMsg = null; Shell.toast(bad, { err: true }); return; }
     dotBusy = true; Object.assign(d, keep); paint();
