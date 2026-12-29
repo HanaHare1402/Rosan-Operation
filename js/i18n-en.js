@@ -2042,7 +2042,7 @@ window.I18N_EN = {
 "III. Lợi nhuận gộp = I − II": "III. Gross profit = I − II",
 "Khai báo": "Declare",
 "Kho trên POS": "POS warehouse",
-"Khoản và cách tính": "Item and how it is calculated",
+"Khoản và cách tính": "Item and how it is calculated", "Đơn vị: peso. So các số này với bảng của cậu, đúng thì lưu một lần.": "Unit: peso. Compare these figures with your sheet, then save them all at once.", "Cước": "Freight", "chờ lưu": "waiting", "đang lưu…": "saving…", "✓ đã lưu": "✓ saved", "bỏ qua": "skipped", "Xem các đợt": "View batches", "Bỏ, không lưu": "Discard", "chỉ admin và kế toán lưu được file cước": "only admin and accountants can save freight files", "COD − phí thu hộ − VAT của phí − cước đơn gửi trong đợt.": "COD − collection fee − VAT on the fee − freight of parcels shipped in the batch.",
 "Khoản chi lớn: từ 10% doanh số gửi đi": "Large expense: 10% or more of dispatched revenue",
 "Khách hàng": "Customer",
 "Khó đẩy": "Hard to scale",
