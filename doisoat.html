@@ -80,7 +80,7 @@
   let SUM = null, ROWS = null, MORE = false, FILES = null, dbErr = "", loading = false, rowsBusy = false, loadedAt = null, xBusy = "";
   let UP = null;                            // file đang tải lên: { name, rows, keys, kWb, kCod, kDay, kOk, dmy, busy, done, total, err }
   let arm = "";                             // nút xoá đang chờ bấm lần hai
-  let seq = 0;
+  let seq = 0, NO_PAGE = false;
 
   const range = () => FILE ? { p_from: null, p_to: null, p_file: FILE } : { p_from: MON, p_to: mEnd(MON) < today ? mEnd(MON) : today, p_file: null };
   const sumOf = (k) => (SUM || []).find((x) => x.kind === k) || { n: 0, order_cod: 0, jt_cod: 0 };
@@ -88,23 +88,28 @@
   // ---------- tải dữ liệu ----------
   async function load() {
     const my = ++seq; loading = true; SUM = null; ROWS = null; paint();
-    const r = await sb.rpc("cod_recon_sum", range());
+    // Một lượt ghép trả cả tổng và bảng chi tiết; chưa chạy SQL 20261229030000 thì dùng cách cũ (hai lượt).
+    let r = NO_PAGE ? null : await sb.rpc("cod_recon_page", { ...range(), p_kind: KIND, p_limit: PER + 1 });
     if (my !== seq) return;
+    if (r && isMissing(r.error)) { NO_PAGE = true; r = null; }
+    const one = !!r;
+    if (!one) { r = await sb.rpc("cod_recon_sum", range()); if (my !== seq) return; }
     loading = false;
     if (r.error) { dbErr = isMissing(r.error) ? "sql" : r.error.message; return paint(); }
-    dbErr = ""; SUM = r.data || []; loadedAt = new Date();
-    if (KIND && !sumOf(KIND).n) KIND = null;
+    dbErr = ""; SUM = (one ? r.data && r.data.sum : r.data) || []; loadedAt = new Date();
+    const reset = KIND && !sumOf(KIND).n; if (reset) KIND = null;
+    if (one && !reset && PAGE === 0) { rowsBusy = false; setRows(r.data.rows); return paint(); }
     paint(); loadRows();
   }
+  // Mặc định (chưa chọn nhóm) chỉ hiện các đơn cần xử lý, bỏ nhóm Khớp.
+  function setRows(data) { MORE = (data || []).length > PER; ROWS = (data || []).filter((x) => KIND || x.kind !== "khop").slice(0, PER); }
   async function loadRows() {
     const my = seq; rowsBusy = true; paint();
     const r = await sb.rpc("cod_recon_rows", { ...range(), p_kind: KIND, p_limit: PER + 1, p_offset: PAGE * PER });
     if (my !== seq) return;
     rowsBusy = false;
     if (r.error) { ROWS = []; Shell.toast("Chưa tải được danh sách đơn: " + r.error.message, { err: true }); return paint(); }
-    // Mặc định (chưa chọn nhóm) chỉ hiện các đơn cần xử lý, bỏ nhóm Khớp.
-    const list = (r.data || []).filter((x) => KIND || x.kind !== "khop");
-    MORE = (r.data || []).length > PER; ROWS = list.slice(0, PER); paint();
+    setRows(r.data); paint();
   }
   async function loadFiles() {
     const r = await sb.rpc("cod_receipt_files");
