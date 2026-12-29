@@ -11,7 +11,7 @@
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Be+Vietnam+Pro:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap">
 <script src="js/i18n.js?v=20261229i"></script>
 <link rel="icon" type="image/png" href="img/favicon.png">
-<link rel="stylesheet" href="css/app.css?v=20261229a">
+<link rel="stylesheet" href="css/app.css?v=20261229b">
 </head>
 <body>
 <div class="app">
@@ -30,7 +30,7 @@
 <script src="config.js?v=20261212c"></script>
 <script src="js/supabase-js-2.109.0.js"></script>
 <script src="js/auth.js?v=20261229a"></script>
-<script src="js/shell.js?v=20261228a"></script>
+<script src="js/shell.js?v=20261229a"></script>
 <script>
 (async function () {
   const ME = await Auth.requireAuth();
@@ -83,8 +83,8 @@
   let MON = store.get("mon", curMonth); if (MON > curMonth) MON = curMonth;
   let FILE = null;                          // đang xem riêng một file J&T
   let KIND = null;                          // nhóm đang xem trong bảng chi tiết (null = cần xử lý: mọi nhóm trừ Khớp)
-  let PAGE = 0; const PER = 50;
-  let SUM = null, ROWS = null, MORE = false, FILES = null, dbErr = "", loading = false, rowsBusy = false, loadedAt = null, xBusy = "";
+  let PAGE = 0, PER = [25, 50, 100, 200, 500].find((v) => v === +store.get("per", "")) || 50, paging = false, rseq = 0;   // paging: đang sang trang, giữ bảng cũ mờ đi
+  let SUM = null, ROWS = null, FILES = null, dbErr = "", loading = false, rowsBusy = false, loadedAt = null, xBusy = "";
   let UP = null;                            // file đang tải lên: { name, rows, keys, kWb, kCod, kDay, kOk, dmy, busy, done, total, err }
   let UPQ = [];                             // các file còn chờ xem trước (chọn nhiều file một lúc)
   let READING = "";                         // tên file đang đọc
@@ -103,14 +103,14 @@
   const errVi = (e) => isSlow(e) ? "Máy chủ đang bận nên chưa tính xong. Đợi khoảng 1 phút rồi thử lại." : e.message || String(e);
   async function ask(fn, q, my) { let r = await sb.rpc(fn, q); if (isSlow(r.error) && my === seq) r = await sb.rpc(fn, q); return r; }
   async function load() {
-    const my = ++seq; loading = true; SUM = null; ROWS = null; paint();
+    const my = ++seq; loading = true; paging = false; SUM = null; ROWS = null; paint();
     // Chưa có file J&T nào thì không có gì để so: báo ngay, khỏi bắt máy chủ đọc hết đơn trong tháng.
     const jt = await sb.from("cod_receipts").select("tracking").limit(1);
     if (my !== seq) return;
     NO_JT = !jt.error && !(jt.data || []).length;
     if (NO_JT) { loading = false; dbErr = ""; loadedAt = new Date(); return paint(); }
     // Một lượt ghép trả cả tổng và bảng chi tiết; chưa chạy SQL 20261229030000 thì dùng cách cũ (hai lượt).
-    let r = NO_PAGE ? null : await ask("cod_recon_page", { ...range(), p_kind: KIND, p_limit: PER + 1 }, my);
+    let r = NO_PAGE ? null : await ask("cod_recon_page", { ...range(), p_kind: KIND, p_limit: PER }, my);
     if (my !== seq) return;
     if (r && isMissing(r.error)) { NO_PAGE = true; r = null; }
     const one = !!r;
@@ -119,18 +119,30 @@
     if (r.error) { dbErr = isMissing(r.error) ? "sql" : errVi(r.error); return paint(); }
     dbErr = ""; SUM = (one ? r.data && r.data.sum : r.data) || []; loadedAt = new Date();
     const reset = KIND && !sumOf(KIND).n; if (reset) KIND = null;
+    PAGE = Math.min(PAGE, Math.max(0, Math.ceil(totalRows() / PER) - 1));
     if (one && !reset && PAGE === 0) { rowsBusy = false; setRows(r.data.rows); return paint(); }
     paint(); loadRows();
   }
   // Mặc định (chưa chọn nhóm) chỉ hiện các đơn cần xử lý, bỏ nhóm Khớp.
-  function setRows(data) { MORE = (data || []).length > PER; ROWS = (data || []).filter((x) => KIND || x.kind !== "khop").slice(0, PER); }
+  function setRows(data) { ROWS = (data || []).filter((x) => KIND || x.kind !== "khop").slice(0, PER); }
   async function loadRows() {
-    const my = seq; rowsBusy = true; paint();
-    const r = await ask("cod_recon_rows", { ...range(), p_kind: KIND, p_limit: PER + 1, p_offset: PAGE * PER }, my);
-    if (my !== seq) return;
-    rowsBusy = false;
+    const my = seq, mine = ++rseq; rowsBusy = true; paint();
+    const r = await ask("cod_recon_rows", { ...range(), p_kind: KIND, p_limit: PER, p_offset: PAGE * PER }, my);
+    if (my !== seq || mine !== rseq) return;
+    rowsBusy = false; const moved = paging; paging = false;
     if (r.error) { ROWS = []; Shell.toast("Chưa tải được danh sách đơn: " + errVi(r.error), { err: true }); return paint(); }
-    setRows(r.data); paint();
+    setRows(r.data); paint(); if (moved) toListTop();
+  }
+  const totalRows = () => KIND ? sumOf(KIND).n : ORDER.filter((x) => x !== "khop").reduce((t, x) => t + sumOf(x).n, 0);
+  function goPage(p) {
+    const n = Math.max(1, Math.ceil(totalRows() / PER)); p = Math.min(n - 1, Math.max(0, p)); if (p === PAGE) return paint();
+    PAGE = p; paging = !!(ROWS && ROWS.length); return loadRows();
+  }
+  // Sang trang thì đưa về đầu danh sách, ngay dưới phần đứng yên ở đầu màn hình.
+  function toListTop() {
+    const c = $("#view .card"); if (!c) return;
+    const off = [$(".stickhead"), $("#topk")].reduce((h, e) => e && getComputedStyle(e).position === "sticky" ? h + e.offsetHeight : h, 0) || 64, y = c.getBoundingClientRect().top - off;
+    if (y < 0) window.scrollBy(0, y - 8);
   }
   async function loadFiles() {
     const r = await sb.rpc("cod_receipt_files");
@@ -186,6 +198,8 @@
     const html = view(), cut = html.indexOf("<!--/kpi-->"); $("#topk").innerHTML = cut < 0 ? "" : html.slice(0, cut);
     $("#view").innerHTML = cut < 0 ? html : html.slice(cut); $("#view").dataset.dot = String(DOT); dotKeep = false;
     if (form && $("#dGot")) { form.forEach(([i, v]) => { $("#" + i).value = v; }); if (/^d(Got|On|Mid|Adj|Note)$/.test(foc)) $("#" + foc).focus(); }
+    // Đang ở thanh chọn trang thì giữ vị trí cho người dùng bàn phím.
+    if (/^pg/.test(foc || "")) { const e = $("#" + foc); (e && !e.disabled && foc !== "pgGo" && !/^pgN/.test(foc) ? e : $(".pager .on") || document.body).focus({ preventScroll: true }); }
   }
   function view() {
     if (dbErr === "sql") return `<div class="card">${Shell.empty("alert", "Chưa bật phần Đối soát COD trên database", "Admin chạy file SQL <b>20261223160000_doi_soat_cod.sql</b> trong Supabase → SQL Editor, rồi tải lại trang.", '<button type="button" class="btn ghost sm" id="reload2">Tải lại</button>')}</div>`;
@@ -215,10 +229,10 @@
   }
   function vRows() {
     const title = KIND ? KINDS[KIND].label : "Đơn cần xử lý";
-    const total = KIND ? sumOf(KIND).n : ORDER.filter((x) => x !== "khop").reduce((t, x) => t + sumOf(x).n, 0);
-    const body = !ROWS || rowsBusy ? `<div class="skel" style="height:14px;margin-top:8px"></div><div class="skel" style="height:160px;margin-top:10px"></div>`
+    const total = totalRows();
+    const body = !ROWS || (rowsBusy && !paging) ? `<div class="skel" style="height:14px;margin-top:8px"></div><div class="skel" style="height:160px;margin-top:10px"></div>`
       : !ROWS.length ? Shell.empty("check", KIND ? "Không có đơn nào trong nhóm này" : "Không có đơn nào cần xử lý", KIND ? "" : "Mọi đơn đã giao đều khớp tiền với file J&T.", "")
-      : `<div class="tw"><table><thead><tr><th class="l">Mã vận đơn</th><th class="l">Đơn hàng</th><th class="l">Kết quả</th><th>COD trên đơn</th><th>J&amp;T trả</th><th>Chênh lệch ${tip("Tiền J&T trả − COD trên đơn. Âm: J&T trả thiếu.")}</th></tr></thead><tbody>
+      : `<div class="tw ${paging ? "pgbusy" : ""}" aria-busy="${paging}"><table><thead><tr><th class="l">Mã vận đơn</th><th class="l">Đơn hàng</th><th class="l">Kết quả</th><th>COD trên đơn</th><th>J&amp;T trả</th><th>Chênh lệch ${tip("Tiền J&T trả − COD trên đơn. Âm: J&T trả thiếu.")}</th></tr></thead><tbody>
         ${ROWS.map((x) => { const d = x.jt_cod != null && x.order_cod != null ? +x.jt_cod - +x.order_cod : null;
           return `<tr><td class="l mono">${esc(x.tracking)}</td>
           <td class="l">${x.order_id ? `<b>${esc(x.order_id)}</b><div class="sub2">${x.ship_day ? "Gửi " + fmtD(x.ship_day) : ""}${x.status != null ? " · " + esc(ST[x.status] || "Trạng thái " + x.status) : ""}${x.customer ? " · " + esc(x.customer) : ""}</div>` : '<span class="muted">Không có đơn trên web</span>'}</td>
@@ -227,7 +241,7 @@
           <td>${x.jt_cod != null ? M(x.jt_cod) + `<div class="sub2">${x.paid_on ? "ngày " + fmtD(x.paid_on) : ""}</div>` : '<span class="muted">chưa trả</span>'}</td>
           <td>${d == null ? "–" : Math.abs(d) < 1 ? "0" : `<b class="${d < 0 ? "neg" : ""}">${d > 0 ? "+" : "−"}${M(Math.abs(d))}</b>`}</td></tr>`; }).join("")}
         </tbody></table></div>
-        <nav class="pager" aria-label="Trang"><span>Trang ${PAGE + 1}${total ? " / " + N(Math.max(1, Math.ceil(total / PER))) : ""}</span><button type="button" id="pgPrev" ${PAGE ? "" : "disabled"}>‹ Trước</button><button type="button" id="pgNext" ${MORE ? "" : "disabled"}>Sau ›</button></nav>`;
+        ${Shell.pager({ page: PAGE, per: PER, total, cls: "stick" })}`;
     return `<div class="card"><div class="cardhead"><div><h2>${title} · ${N(total)} mã</h2><p class="hint keep">${KIND ? esc(KINDS[KIND].desc) : "Lệch tiền, đơn hoàn / huỷ mà J&T vẫn trả, đơn đã giao chưa nhận tiền, mã J&T không có đơn. Bấm “Xem danh sách” ở từng ô để lọc."}</p></div>
       <div class="formrow" style="margin:0">${KIND ? '<button type="button" class="btn ghost sm" id="kAll">Bỏ lọc</button>' : ""}<button type="button" class="btn ghost sm" id="dsXlsx" ${xBusy ? "disabled" : ""}>${xBusy || "Tải file đối soát (Excel)"}</button></div></div>${body}</div>`;
   }
@@ -630,10 +644,9 @@
     if (b.id === "dotBack") { DOT = null; dotMsg = null; return paint(); }
     if (b.id === "dSave") return saveDot();
     if (b.id === "reload" || b.id === "reload2") { dbErr = ""; if (tab !== "tq") { FILES = null; DOTS = null; needTab(); if (DOT) openDot(DOT); } return load(); }
-    if (b.dataset.kind) { KIND = KIND === b.dataset.kind ? null : b.dataset.kind; PAGE = 0; return loadRows(); }
+    if (b.dataset.kind) { paging = false; KIND = KIND === b.dataset.kind ? null : b.dataset.kind; PAGE = 0; return loadRows(); }
     if (b.id === "kAll") { KIND = null; PAGE = 0; return loadRows(); }
-    if (b.id === "pgPrev") { PAGE = Math.max(0, PAGE - 1); return loadRows(); }
-    if (b.id === "pgNext") { PAGE++; return loadRows(); }
+    if (b.dataset.pgto) return goPage(+b.dataset.pgto);
     if (b.id === "dsBack") { FILE = null; KIND = null; PAGE = 0; return load(); }
     if (b.dataset.view != null) { FILE = b.dataset.view; KIND = null; PAGE = 0; tab = "tq"; history.replaceState(null, "", "#tq"); window.scrollTo(0, 0); return load(); }
     if (b.id === "dsXlsx") return exportXlsx();
@@ -654,6 +667,8 @@
   document.addEventListener("change", (e) => {
     const t = e.target;
     if (t.id === "dsMon") { MON = t.value; store.set("mon", MON); KIND = null; PAGE = 0; if (tab === "dot") paint(); return load(); }
+    if (t.id === "pgPer") { const at = PAGE * PER; PER = +t.value; store.set("per", String(PER)); PAGE = Math.floor(at / PER); paging = true; return loadRows(); }
+    if (t.id === "pgGo") { const v = parseInt(t.value, 10); return isFinite(v) ? goPage(v - 1) : undefined; }
     if (t.id === "uFile" && t.files && t.files[0]) return readFiles([...t.files]);
     if (UP && t.id === "uKind") { UP.kind = t.value; UP.dot = null; pickCols(UP); return checkDup(); }
     if (UP && t.id === "uDot") { UP.dot = t.value; return paint(); }
