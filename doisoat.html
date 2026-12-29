@@ -9,7 +9,7 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Be+Vietnam+Pro:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap">
-<script src="js/i18n.js?v=20261229e"></script>
+<script src="js/i18n.js?v=20261229f"></script>
 <link rel="icon" type="image/png" href="img/favicon.png">
 <link rel="stylesheet" href="css/app.css?v=20261228b">
 </head>
@@ -80,7 +80,7 @@
   let SUM = null, ROWS = null, MORE = false, FILES = null, dbErr = "", loading = false, rowsBusy = false, loadedAt = null, xBusy = "";
   let UP = null;                            // file đang tải lên: { name, rows, keys, kWb, kCod, kDay, kOk, dmy, busy, done, total, err }
   let arm = "";                             // nút xoá đang chờ bấm lần hai
-  let seq = 0, NO_PAGE = false;
+  let seq = 0, NO_PAGE = false, NO_JT = false;   // NO_JT: chưa có mã vận đơn J&T nào trên web
 
   const range = () => FILE ? { p_from: null, p_to: null, p_file: FILE } : { p_from: MON, p_to: mEnd(MON) < today ? mEnd(MON) : today, p_file: null };
   const sumOf = (k) => (SUM || []).find((x) => x.kind === k) || { n: 0, order_cod: 0, jt_cod: 0 };
@@ -92,6 +92,11 @@
   async function ask(fn, q, my) { let r = await sb.rpc(fn, q); if (isSlow(r.error) && my === seq) r = await sb.rpc(fn, q); return r; }
   async function load() {
     const my = ++seq; loading = true; SUM = null; ROWS = null; paint();
+    // Chưa có file J&T nào thì không có gì để so: báo ngay, khỏi bắt máy chủ đọc hết đơn trong tháng.
+    const jt = await sb.from("cod_receipts").select("tracking").limit(1);
+    if (my !== seq) return;
+    NO_JT = !jt.error && !(jt.data || []).length;
+    if (NO_JT) { loading = false; dbErr = ""; loadedAt = new Date(); return paint(); }
     // Một lượt ghép trả cả tổng và bảng chi tiết; chưa chạy SQL 20261229030000 thì dùng cách cũ (hai lượt).
     let r = NO_PAGE ? null : await ask("cod_recon_page", { ...range(), p_kind: KIND, p_limit: PER + 1 }, my);
     if (my !== seq) return;
@@ -136,6 +141,7 @@
     if (dbErr === "sql") return `<div class="card">${Shell.empty("alert", "Chưa bật phần Đối soát COD trên database", "Admin chạy file SQL <b>20261223160000_doi_soat_cod.sql</b> trong Supabase → SQL Editor, rồi tải lại trang.", '<button type="button" class="btn ghost sm" id="reload2">Tải lại</button>')}</div>`;
     if (tab === "file") return vFiles();
     if (dbErr) return `<div class="card">${Shell.empty("alert", "Chưa đối soát được", esc(dbErr), '<button type="button" class="btn ghost sm" id="reload2">Thử lại</button>')}</div>`;
+    if (NO_JT && !loading) return `<div class="card">${Shell.empty("inbox", "Chưa có file J&T nào để đối soát", CAN_UP ? "Tải file Excel J&T trả tiền (có cột mã vận đơn và tiền COD) thì web mới so được với đơn hàng." : "Kế toán tải file J&T trả tiền thì web mới so được với đơn hàng.", CAN_UP ? '<button type="button" class="btn sm" data-tab="file">Tải file J&amp;T</button>' : "")}</div>`;
     if (!SUM) return `<div class="kpis">${'<div class="kpi"><div class="skel" style="height:12px;width:55%"></div><div class="skel" style="height:26px;width:70%;margin-top:10px"></div></div>'.repeat(6)}</div><div class="card"><p class="muted" role="status"><span class="spin" aria-hidden="true"></span>Đang ghép file J&amp;T với đơn hàng…</p><div class="skel" style="height:220px;margin-top:12px"></div></div>`;
     return vTiles() + vRows();
   }
