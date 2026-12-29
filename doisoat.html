@@ -9,7 +9,7 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Be+Vietnam+Pro:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap">
-<script src="js/i18n.js?v=20261229d"></script>
+<script src="js/i18n.js?v=20261229e"></script>
 <link rel="icon" type="image/png" href="img/favicon.png">
 <link rel="stylesheet" href="css/app.css?v=20261228b">
 </head>
@@ -86,16 +86,20 @@
   const sumOf = (k) => (SUM || []).find((x) => x.kind === k) || { n: 0, order_cod: 0, jt_cod: 0 };
 
   // ---------- tải dữ liệu ----------
+  // Máy chủ bận làm quá giờ: tự thử lại một lần, vẫn lỗi thì báo bằng lời dễ hiểu.
+  const isSlow = (e) => e && (e.code === "57014" || /statement timeout|upstream request timeout|gateway time/i.test(e.message || ""));
+  const errVi = (e) => isSlow(e) ? "Máy chủ đang bận nên chưa tính xong. Đợi khoảng 1 phút rồi thử lại." : e.message || String(e);
+  async function ask(fn, q, my) { let r = await sb.rpc(fn, q); if (isSlow(r.error) && my === seq) r = await sb.rpc(fn, q); return r; }
   async function load() {
     const my = ++seq; loading = true; SUM = null; ROWS = null; paint();
     // Một lượt ghép trả cả tổng và bảng chi tiết; chưa chạy SQL 20261229030000 thì dùng cách cũ (hai lượt).
-    let r = NO_PAGE ? null : await sb.rpc("cod_recon_page", { ...range(), p_kind: KIND, p_limit: PER + 1 });
+    let r = NO_PAGE ? null : await ask("cod_recon_page", { ...range(), p_kind: KIND, p_limit: PER + 1 }, my);
     if (my !== seq) return;
     if (r && isMissing(r.error)) { NO_PAGE = true; r = null; }
     const one = !!r;
-    if (!one) { r = await sb.rpc("cod_recon_sum", range()); if (my !== seq) return; }
+    if (!one) { r = await ask("cod_recon_sum", range(), my); if (my !== seq) return; }
     loading = false;
-    if (r.error) { dbErr = isMissing(r.error) ? "sql" : r.error.message; return paint(); }
+    if (r.error) { dbErr = isMissing(r.error) ? "sql" : errVi(r.error); return paint(); }
     dbErr = ""; SUM = (one ? r.data && r.data.sum : r.data) || []; loadedAt = new Date();
     const reset = KIND && !sumOf(KIND).n; if (reset) KIND = null;
     if (one && !reset && PAGE === 0) { rowsBusy = false; setRows(r.data.rows); return paint(); }
@@ -105,10 +109,10 @@
   function setRows(data) { MORE = (data || []).length > PER; ROWS = (data || []).filter((x) => KIND || x.kind !== "khop").slice(0, PER); }
   async function loadRows() {
     const my = seq; rowsBusy = true; paint();
-    const r = await sb.rpc("cod_recon_rows", { ...range(), p_kind: KIND, p_limit: PER + 1, p_offset: PAGE * PER });
+    const r = await ask("cod_recon_rows", { ...range(), p_kind: KIND, p_limit: PER + 1, p_offset: PAGE * PER }, my);
     if (my !== seq) return;
     rowsBusy = false;
-    if (r.error) { ROWS = []; Shell.toast("Chưa tải được danh sách đơn: " + r.error.message, { err: true }); return paint(); }
+    if (r.error) { ROWS = []; Shell.toast("Chưa tải được danh sách đơn: " + errVi(r.error), { err: true }); return paint(); }
     setRows(r.data); paint();
   }
   async function loadFiles() {

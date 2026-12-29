@@ -642,6 +642,7 @@ window.I18N_EN = {
 "Thêm từng việc của bạn trong tháng này. Quản lý sẽ thấy ngay khi bạn lưu.": "Add your tasks for this month one by one. Your manager sees them as soon as you save.",
 "Việc bạn tự thêm: sửa kế hoạch và ghi kết quả.": "A task you added: edit the plan and record results.",
 "Tự thêm": "Self-added",
+"Máy chủ đang bận nên chưa tính xong. Đợi khoảng 1 phút rồi thử lại.": "The server is busy and could not finish. Wait about a minute and try again.",
 "Phần tự thêm việc chưa được bật nên chưa có nút Thêm việc. Nhờ quản lý bật giúp nhé.": "Adding your own tasks is not switched on yet, so there is no Add task button. Ask your manager to turn it on.",
 "Nhân sự tự thêm việc này, không phải quản lý giao": "Added by the staff member, not assigned by a manager",
 "Chép các việc lặp lại và việc chưa xong từ tháng {0}, hoặc thêm từng việc mới.": "Copy recurring and unfinished tasks from month {0}, or add new tasks one by one.",
