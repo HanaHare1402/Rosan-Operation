@@ -1685,3 +1685,11 @@ details.kgcard>summary:focus-visible{outline:2px solid var(--accent);outline-off
 .sub2.trf{display:flex;flex-direction:column;align-items:flex-end;white-space:nowrap;font-weight:600}
 .sub2.trf .in{color:var(--info)}
 .sub2.trf .out{color:var(--warn)}
+
+/* Các ô tổng đứng yên dưới đầu trang khi cuộn (Đối soát COD); màn hẹp hoặc thấp thì cuộn bình thường để còn chỗ xem bảng */
+@media (min-width:1281px) and (min-height:680px){
+  .stickkpi{position:sticky;top:calc(var(--sh,0px) - 1px);z-index:29;background:var(--bg);margin:0 -32px;padding:0 32px}
+  .stickkpi:not(:empty){padding-top:2px;border-bottom:1px solid var(--line);margin-bottom:16px}
+  .stickkpi .kpis{margin-bottom:12px}
+  .stickhead.scrolled:has(+.stickkpi:not(:empty)){box-shadow:none}
+}
