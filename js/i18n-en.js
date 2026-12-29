@@ -660,7 +660,7 @@ window.I18N_EN = {
 "Nhập tiền về": "Enter money received",
 "Tiền thực về (peso)": "Money received (peso)",
 "Ngày tiền về": "Date received",
-"Phí GIP (% trên COD)": "GIP fee (% of COD)",
+"Phí GIP (% trên số J&T chuyển)": "GIP fee (% of J&T transfer)",
 "Khoản khác J&T cộng / trừ (peso)": "Other J&T additions / deductions (peso)",
 "Chia theo shop": "By shop",
 "Mã không có đơn trên web": "Codes with no order on the web",

@@ -9,7 +9,7 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Be+Vietnam+Pro:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap">
-<script src="js/i18n.js?v=20261229g"></script>
+<script src="js/i18n.js?v=20261229h"></script>
 <link rel="icon" type="image/png" href="img/favicon.png">
 <link rel="stylesheet" href="css/app.css?v=20261228b">
 </head>
@@ -141,13 +141,14 @@
     SHOPS = r.error ? { err: errVi(r.error) } : r.data || []; paint();
   }
   // Số của một đợt. Cước trong file COD không cộng vào: đó là cước của đơn gửi các ngày trước, J&T đã trừ ở đợt trước.
+  // Phí GIP tính trên số J&T thực chuyển (sau phí thu hộ, VAT, cước), không tính trên COD gốc.
   const r2 = (v) => Math.round((+v + Number.EPSILON) * 100) / 100;
   function calc(d) {
     const cs = (d.jt_files || []).filter((f) => f.kind === "cod"), ss = (d.jt_files || []).filter((f) => f.kind === "ship");
     const cod = r2(cs.reduce((t, f) => t + +f.amount, 0)), nCod = cs.reduce((t, f) => t + f.n, 0), ship = r2(ss.reduce((t, f) => t + +f.amount, 0)), nShip = ss.reduce((t, f) => t + f.n, 0);
     let fee = 0, vat = 0; cs.forEach((f) => { const x = +f.amount * +(f.fee_pct == null ? 1 : f.fee_pct) / 100; fee += x; vat += x * +(f.vat_pct == null ? 12 : f.vat_pct) / 100; });
     fee = r2(fee); vat = r2(vat);
-    const adj = +d.adjust || 0, jt = r2(cod - fee - vat - ship + adj), gip = r2(cod * +d.mid_pct / 100), due = r2(jt - gip);
+    const adj = +d.adjust || 0, jt = r2(cod - fee - vat - ship + adj), gip = r2(Math.max(0, jt) * +d.mid_pct / 100), due = r2(jt - gip);
     const full = cs.length > 0 && ss.length > 0, got = d.received == null ? null : +d.received, diff = full && got != null ? r2(got - due) : null;
     return { cs, ss, cod, nCod, ship, nShip, fee, vat, adj, jt, gip, due, full, got, diff };
   }
@@ -236,7 +237,7 @@
       ${tile("Chênh lệch", done.length ? S2(diff) || "0" : "–", !done.length ? "chưa có đợt nào nhập tiền về" : Math.abs(diff) < 1 ? '<span class="pill p-good">✓ khớp</span>' : `<span class="pill ${diff < 0 ? "p-bad" : "p-warn"}">${diff < 0 ? "▼ về thiếu" : "▲ về thừa"}</span>`, "Thực về − phải về, chỉ cộng các đợt đủ file và đã nhập tiền về.")}
       ${tile("Đợt cần xử lý", N(lack + wait + off), lack + wait + off ? "thiếu file, chưa nhập tiền về hoặc lệch tiền" : '<span class="pill p-good">✓ xong hết</span>', "Số đợt thiếu file, chưa nhập tiền về, hoặc tiền về lệch từ 1 peso trở lên.")}
     </div><div class="card"><div class="cardhead"><div><h2>Các đợt J&amp;T trả tiền</h2><p class="hint keep">Đơn vị: peso. Bấm vào đợt để xem cách tính và nhập tiền về.</p></div></div>
-      <div class="tw"><table><thead><tr><th class="l">Đợt</th><th>COD</th><th>J&amp;T phải chuyển ${tip("COD − phí thu hộ − VAT − cước các đơn gửi trong đợt ± khoản khác.")}</th><th>Phải về mình ${tip("J&T phải chuyển − phí GIP (% trên COD) của bên trung gian nhận tiền.")}</th><th>Thực về</th><th class="l">Kết quả</th></tr></thead><tbody>
+      <div class="tw"><table><thead><tr><th class="l">Đợt</th><th>COD</th><th>J&amp;T phải chuyển ${tip("COD − phí thu hộ − VAT − cước các đơn gửi trong đợt ± khoản khác.")}</th><th>Phải về mình ${tip("J&T phải chuyển − phí GIP của bên trung gian nhận tiền (% tính trên số J&T phải chuyển).")}</th><th>Thực về</th><th class="l">Kết quả</th></tr></thead><tbody>
       ${L.map(({ d, c }) => `<tr><td class="l"><button type="button" class="lnk" data-dot="${d.id}">${dotName(d)}</button></td><td>${c.cs.length ? M(c.cod) : "–"}</td><td>${c.full ? M(c.jt) : "–"}</td><td>${c.full ? `<b>${M(c.due)}</b>` : "–"}</td><td>${c.got == null ? "–" : M(c.got)}</td><td class="l">${dotPill(c)}</td></tr>`).join("")}</tbody></table></div></div>`;
   }
   function vDot(d) {
@@ -251,7 +252,7 @@
       ${row(`Cước vận chuyển ${tip("Chỉ lấy file cước, tức các đơn GỬI trong đợt. Cột cước trong file COD là cước của đơn gửi các ngày trước, đã trừ ở đợt trước nên không trừ lại.")}`, c.ss.length ? `${N(c.nShip)} đơn gửi trong đợt, trung bình ${M(c.ship / c.nShip)} / đơn` : "chưa có file cước", c.ss.length ? S2(-c.ship) : "–")}
       ${c.adj ? row("Khoản khác", esc(d.note || "nhập tay"), S2(c.adj)) : ""}
       ${row("<b>J&amp;T phải chuyển</b>", "", c.full ? `<b>${M(c.jt)}</b>` : "–", "tot")}
-      ${row("Phí GIP", `${pct(d.mid_pct)} COD, bên trung gian nhận tiền giữ lại`, c.cs.length ? S2(-c.gip) : "–")}
+      ${row("Phí GIP", `${pct(d.mid_pct)} số J&amp;T phải chuyển, bên trung gian nhận tiền giữ lại`, c.full ? S2(-c.gip) : "–")}
       ${row("<b>Phải về mình</b>", "", c.full ? `<b>${M(c.due)}</b>` : "–", "tot")}
       ${row("Thực về", d.received_on ? "ngày " + fmtD(d.received_on) : "", c.got == null ? '<span class="muted">chưa nhập</span>' : M(c.got))}
       ${row("<b>Chênh lệch</b>", "thực về − phải về", c.diff == null ? "–" : `<b class="${c.diff <= -1 ? "neg" : ""}">${Math.abs(c.diff) < 0.005 ? "0" : S2(c.diff)}</b>`, "tot")}
@@ -259,14 +260,14 @@
     const form = !CAN_UP ? "" : `<div class="card"><h2>Nhập tiền về</h2><div class="stkform" style="margin-top:12px"><div class="frow">
         <label class="grow">Tiền thực về (peso)<input type="text" inputmode="decimal" id="dGot" value="${d.received == null ? "" : M(d.received)}" placeholder="VD 777.220,82"></label>
         <label class="grow">Ngày tiền về<input type="date" id="dOn" value="${esc(d.received_on || "")}"></label>
-        <label class="grow">Phí GIP (% trên COD)<input type="text" inputmode="decimal" id="dMid" value="${mf.format(+d.mid_pct)}"></label></div>
+        <label class="grow">Phí GIP (% trên số J&amp;T chuyển)<input type="text" inputmode="decimal" id="dMid" value="${mf.format(+d.mid_pct)}"></label></div>
       <div class="frow"><label class="grow">Khoản khác J&amp;T cộng / trừ (peso)<input type="text" id="dAdj" value="${+d.adjust ? mf.format(+d.adjust) : ""}" placeholder="VD -500 nếu J&T trừ thêm"></label>
         <label class="grow">Ghi chú<input type="text" id="dNote" maxlength="300" value="${esc(d.note || "")}"></label></div>
       ${dotMsg ? `<div class="msg ${dotMsg.cls}" role="status">${esc(dotMsg.t)}</div>` : ""}
       <div class="formrow"><button type="button" class="btn" id="dSave" ${dotBusy ? "disabled" : ""}>${dotBusy ? "Đang lưu…" : "Lưu"}</button><span class="muted">Chỉ để đối chiếu, không tự ghi vào sổ thu chi.</span></div></div></div>`;
-    const cut = (x) => r2(+x.cod * (c.cod ? (c.fee + c.vat + c.gip) / c.cod : 0));
+    const cut = (x) => { const f = +x.cod * (c.cod ? (c.fee + c.vat) / c.cod : 0); return r2(f + (+x.cod - f - +x.fee) * (c.jt > 0 ? +d.mid_pct / 100 : 0)); };
     const shops = `<div class="card"><div class="cardhead"><div><h2>Chia theo shop</h2><p class="hint keep">Web tự nhận shop và kho theo mã vận đơn của đơn hàng.</p></div></div>${!SHOPS ? '<div class="skel" style="height:80px"></div>' : SHOPS.err ? `<div class="msg warn" role="status">${esc(SHOPS.err)}</div>` : !SHOPS.length ? '<p class="muted">Chưa có đơn nào.</p>'
-      : `<div class="tw"><table><thead><tr><th class="l">Shop</th><th>COD</th><th>Phí ${tip("Phí thu hộ + VAT + phí GIP, chia theo tiền COD.")}</th><th>Cước</th><th>Còn lại ${tip("COD − phí − cước của shop, chưa gồm khoản khác nhập tay.")}</th></tr></thead><tbody>
+      : `<div class="tw"><table><thead><tr><th class="l">Shop</th><th>COD</th><th>Phí ${tip("Phí thu hộ + VAT theo tiền COD, cộng phí GIP theo số còn lại sau phí và cước của shop.")}</th><th>Cước</th><th>Còn lại ${tip("COD − phí − cước của shop, chưa gồm khoản khác nhập tay.")}</th></tr></thead><tbody>
         ${SHOPS.map((x) => `<tr><td class="l">${x.shop ? `<b translate="no">${esc(x.name || x.shop)}</b>${x.kho ? `<div class="sub2" translate="no">${esc(x.kho)}</div>` : ""}` : "<b>Mã không có đơn trên web</b>"}</td><td>${M(x.cod)}<div class="sub2">${N(x.n_cod)} đơn</div></td><td>${M(cut(x))}</td><td>${M(x.fee)}<div class="sub2">${N(x.n_ship)} đơn</div></td><td>${c.full ? S2(r2(+x.cod - cut(x) - +x.fee)).replace("+", "") || "0" : "–"}</td></tr>`).join("")}</tbody></table></div>`}</div>`;
     const lv = new Map(); c.ss.forEach((f) => (f.levels || []).forEach((l) => lv.set(+l.fee, (lv.get(+l.fee) || 0) + l.n)));
     const prev = DOTS.filter((x) => x.d2 < d.d2 && calc(x).ss.length).sort((a, b) => a.d2 < b.d2 ? 1 : -1)[0], old = new Set(); if (prev) calc(prev).ss.forEach((f) => (f.levels || []).forEach((l) => old.add(+l.fee)));
