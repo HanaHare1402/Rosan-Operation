@@ -1693,3 +1693,9 @@ details.kgcard>summary:focus-visible{outline:2px solid var(--accent);outline-off
   .stickkpi .kpis{margin-bottom:12px}
   .stickhead.scrolled:has(+.stickkpi:not(:empty)){box-shadow:none}
 }
+
+/* Thanh chọn trang đứng ở đáy màn hình khi danh sách dài, khỏi cuộn xuống cuối mới đổi được trang */
+@media (min-width:961px){.pager.stick{position:sticky;bottom:0;z-index:4;background:var(--panel);margin-bottom:-18px;padding-bottom:12px;border-radius:0 0 var(--r-lg) var(--r-lg)}}
+.pager.stick .pg-nav button:focus-visible{outline-offset:0}
+@media (max-width:640px){.pager.stick #pgFirst,.pager.stick #pgLast{display:none}}
+.pgbusy{opacity:.45;pointer-events:none}

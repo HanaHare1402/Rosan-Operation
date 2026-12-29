@@ -604,7 +604,19 @@
   // Bản trước từng lưu số lần trước trên máy (IndexedDB "tv_cache"); đã bỏ vì người xem lướt nhanh dễ đọc nhầm số cũ: xoá phần còn sót.
   try { indexedDB.deleteDatabase("tv_cache"); } catch (e) {}
 
-  window.Shell = { render, icon, badge, settings, counts: CNT, empty, toast, fixHeads, online: ONLINE, signedImages: signed, FB_CAT, FB_ST };
+  // Thanh chọn trang: « ‹ 1 … 5 [6] 7 … 120 › » + số dòng mỗi trang + ô nhập số trang.
+  // Nút mang data-pgto (trang đếm từ 0); ô chọn #pgPer, ô nhập #pgGo.
+  function pager({ page, per, total, opts = [25, 50, 100, 200, 500], cls = "" }) {
+    const F = (v) => v.toLocaleString("vi-VN"), n = Math.max(1, Math.ceil(total / per)), p = Math.min(page, n - 1);
+    const btn = (id, to, label, aria, dis) => `<button type="button" id="${id}" data-pgto="${to}" aria-label="${aria}" title="${aria}" ${dis ? "disabled" : ""}>${label}</button>`;
+    const at = Math.max(0, Math.min(p - 1, n - 3)), nums = [...new Set([0, at, at + 1, at + 2, n - 1])].filter((x) => x < n).sort((a, b) => a - b);
+    return `<nav class="pager ${cls}" aria-label="Phân trang"><span class="pg-info">Hiển thị <b>${F(total ? p * per + 1 : 0)}–${F(Math.min(total, (p + 1) * per))}</b> / ${F(total)}</span>
+      <label class="pg-per">Mỗi trang <select id="pgPer" aria-label="Số dòng mỗi trang">${opts.map((v) => `<option value="${v}" ${v === per ? "selected" : ""}>${v}</option>`).join("")}</select></label>
+      ${n > 1 ? `<div class="pg-nav">${btn("pgFirst", 0, "«", "Trang đầu", p === 0)}${btn("pgPrev", p - 1, "‹", "Trang trước", p === 0)}${nums.map((x, i) => (i && x - nums[i - 1] > 1 ? '<span class="pg-gap" aria-hidden="true">…</span>' : "")
+        + `<button type="button" id="pgN${x}" data-pgto="${x}" aria-label="Trang ${x + 1}" ${x === p ? 'aria-current="page" class="on"' : ""}>${F(x + 1)}</button>`).join("")}${btn("pgNext", p + 1, "›", "Trang sau", p >= n - 1)}${btn("pgLast", n - 1, "»", "Trang cuối", p >= n - 1)}</div>
+      <label class="pg-go">Đến trang <input type="number" id="pgGo" min="1" max="${n}" inputmode="numeric" placeholder="${p + 1}" aria-label="Nhập số trang, từ 1 đến ${n}"> / ${F(n)}</label>` : ""}</nav>`;
+  }
+  window.Shell = { render, pager, icon, badge, settings, counts: CNT, empty, toast, fixHeads, online: ONLINE, signedImages: signed, FB_CAT, FB_ST };
 })();
 
 // Ô ngày: trình duyệt báo "đổi" sau từng phím số, trang vẽ lại ngay thì con trỏ nhảy và năm thành 0002.
