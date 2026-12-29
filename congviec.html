@@ -9,7 +9,7 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Be+Vietnam+Pro:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap">
-<script src="js/i18n.js?v=20261229a"></script>
+<script src="js/i18n.js?v=20261229b"></script>
 <link rel="icon" type="image/png" href="img/favicon.png">
 <link rel="stylesheet" href="css/app.css?v=20261228b">
 </head>
@@ -127,7 +127,7 @@
     HAS_APPR = !!o.ap; APPR = (o.ap || []).map((a) => ({ ...a, month: String(a.month).slice(0, 10) }));
   }
   function fixMonth() {
-    const ms = months(); if (ms.length && !ms.includes(MON)) MON = ms.includes(curMonth) ? curMonth : ms[ms.length - 1];
+    const ms = months(); if (ms.length && !ms.includes(MON) && !(MON === picked && pickMons().includes(MON))) MON = ms.includes(curMonth) ? curMonth : ms[ms.length - 1];
     if (!TABS().some(([k]) => k === tab)) tab = "tq";
   }
   async function load() {
@@ -155,6 +155,10 @@
     loading = false; fixMonth(); paint();
   }
   const months = () => [...new Set(TASKS.map((t) => t.month))].sort();
+  // Quản lý chọn được cả tháng này và tháng sau khi chưa có việc nào, để lập kế hoạch trước.
+  let picked = "";
+  const pickMons = () => [...new Set([...months(), ...(IS_MGR && TASKS.length ? [curMonth, mAdd(curMonth, 1)] : [])])].sort();
+  const srcMon = (m) => months().filter((x) => x < m).pop() || "";
 
   // ---------- mục tiêu đo được ----------
   // Đọc số người dùng gõ: "30", "30,5", "1.500.000", "73 000 000", "30%". Không đọc được thì trả NaN.
@@ -253,9 +257,9 @@
   const grade = (k) => { const g = GRADE(k); return g ? `<span class="pill ${g[1]}">${g[0]}</span>` : '<span class="pill p-mute">Chưa có số</span>'; };
   const stPill = (t) => isLate(t) ? `<span class="pill p-bad">Quá hạn</span>` : `<span class="pill ${STATUS[t.status][1]}">${STATUS[t.status][0]}</span>`;
   function paint() {
-    const ms = months();
+    const ms = pickMons(), have = new Set(months());
     $("#bar").innerHTML = dbErr || loading || !ms.length ? "" : `<div class="stkbar"><label class="sr-only" for="kMon">Tháng</label>
-      <select id="kMon">${[...new Set([...ms, ...(IS_MGR ? [] : [])])].slice().reverse().map((m) => `<option value="${m}" ${m === MON ? "selected" : ""}>Tháng ${mLabel(m)}${m === curMonth ? " (tháng này)" : ""}</option>`).join("")}</select>
+      <select id="kMon">${ms.slice().reverse().map((m) => `<option value="${m}" ${m === MON ? "selected" : ""}>Tháng ${mLabel(m)}${!have.has(m) ? " (chưa có kế hoạch)" : m === curMonth ? " (tháng này)" : ""}</option>`).join("")}</select>
       ${MON === curMonth ? `<span class="muted">Tạm tính đến ${fmtD(today)}</span>` : ""}</div>`;
     $("#tabs").innerHTML = TABS().map(([k, l]) => `<button type="button" role="tab" data-tab="${k}" class="${tab === k ? "on" : ""}" aria-selected="${tab === k}">${l}</button>`).join("");
     $("#fresh").innerHTML = loading ? `<span class="muted" role="status">${loadedAt ? `Đang cập nhật số mới… (đang hiện số lúc ${pad(loadedAt.getHours())}:${pad(loadedAt.getMinutes())}${fmtD(isoD(loadedAt)) !== fmtD(today) ? " " + fmtD(isoD(loadedAt)) : ""})` : "Đang tải…"}</span>` : loadedAt ? `<span class="muted">${stale ? "Số lần trước, cập nhật " : "Cập nhật "}${pad(loadedAt.getHours())}:${pad(loadedAt.getMinutes())}</span><button type="button" class="ibtn sm" id="reload" aria-label="Tải lại" title="Tải lại">${Shell.icon("refresh")}</button>` : "";
@@ -277,7 +281,14 @@
     if (tab === "cc") return vRule();
     if (IMP) return vImport();
     if (!TASKS.length) return `<div class="card">${Shell.empty("inbox", "Chưa có kế hoạch nào", IS_MGR ? "Tải file Excel kế hoạch hằng tháng (mẫu Plan &amp; Report) hoặc thêm việc đầu tiên." : "Quản lý chưa tạo kế hoạch tháng.", IS_MGR ? '<button type="button" class="btn sm" id="impBtn">Tải file kế hoạch (Excel)</button> <button type="button" class="btn ghost sm" data-add>Thêm việc</button>' : "")}</div>`;
+    if (IS_MGR && !monTasks(MON).length) return vEmptyMonth();
     return tab === "kh" ? vPlan() : vOverview();
+  }
+  // Tháng chưa có việc: mời quản lý lập kế hoạch ngay tại đây.
+  function vEmptyMonth() {
+    const src = srcMon(MON);
+    return `<div class="card">${Shell.empty("inbox", `Tháng ${mLabel(MON)} chưa có kế hoạch`, src ? `Chép các việc lặp lại và việc chưa xong từ tháng ${mLabel(src)}, hoặc thêm từng việc mới.` : "Thêm từng việc mới hoặc tải file Excel kế hoạch.",
+      `${src ? `<button type="button" class="btn sm" id="newFrom">Chép việc từ tháng ${mLabel(src)}</button> ` : ""}<button type="button" class="btn ${src ? "ghost " : ""}sm" data-add>${Shell.icon("plus")} Thêm việc</button> <button type="button" class="btn ghost sm" id="impBtn">Tải file kế hoạch (Excel)</button>`)}</div>`;
   }
 
   function vOverview() {
@@ -602,10 +613,10 @@
   }
 
   // ---------- tạo tháng mới từ tháng đang xem ----------
-  async function newMonth() {
-    const src = MON, dst = mAdd(MON, 1), srcEnd = mEnd(src), dstEnd = mEnd(dst);
+  async function newMonth(src, dst) {
+    const srcEnd = mEnd(src), dstEnd = mEnd(dst);
     const list = monTasks(src).filter((t) => t.status !== "cancel" && (t.freq !== "Phát sinh" || t.status !== "done"));
-    if (!list.length) return Shell.toast("Tháng này không có việc lặp lại hay việc dở dang để chép.", { err: true });
+    if (!list.length) return Shell.toast(`Tháng ${mLabel(src)} không có việc lặp lại hay việc dở dang để chép.`, { err: true });
     if (!confirm(`Tạo kế hoạch tháng ${mLabel(dst)} với ${list.length} việc: các việc lặp lại (hằng ngày / tuần / tháng / quý) và việc phát sinh chưa xong của tháng ${mLabel(src)}.\nHạn được dời sang tháng ${mLabel(dst)}; trạng thái, kết quả và điểm chất lượng để trống.`)) return;
     const shift = (dl) => { if (!dl) return null; if (dl === srcEnd) return dstEnd; const day = Math.min(+dl.slice(8, 10), +dstEnd.slice(8, 10)); return dst.slice(0, 8) + pad(day); };
     const rows = list.map((t, i) => ({ month: dst, section: t.section, title: t.title, freq: t.freq, priority: t.priority, person_id: t.person_id, deadline: t.freq === "Phát sinh" && t.deadline && t.deadline > srcEnd ? t.deadline : shift(t.deadline), target: t.target, link: t.link, status: "todo", sort: i + 1, ...(HAS_GOAL ? { goal_metric: t.goal_metric || "", goal_op: t.goal_op || "ge", goal_value: t.goal_value, goal_unit: t.goal_unit || "" } : {}) }));
@@ -911,7 +922,8 @@
     if (b.dataset.open) return openTask(b.dataset.open, b.hasAttribute("data-goal"));
     if (b.hasAttribute("data-add")) return openTask(null);
     if (b.id === "kClr") { FL.who = FL.st = FL.q = ""; return paint(); }
-    if (b.id === "newMon") return newMonth();
+    if (b.id === "newMon") return newMonth(MON, mAdd(MON, 1));
+    if (b.id === "newFrom") return newMonth(srcMon(MON), MON);
     if (b.id === "impBtn") { $("#impFile").value = ""; return $("#impFile").click(); }
     if (b.id === "xlsx") return exportXlsx();
     if (b.dataset.appr) return approve([b.dataset.appr]);
@@ -949,7 +961,11 @@
   });
   document.addEventListener("change", async (e) => {
     const t = e.target;
-    if (t.id === "kMon") { MON = t.value; store.set("kpi_month", MON); return paint(); }
+    if (t.id === "kMon") {
+      MON = picked = t.value; store.set("kpi_month", MON);
+      if (!monTasks(MON).length && (tab === "tq" || tab === "dk")) { tab = "kh"; history.replaceState(null, "", "#kh"); }
+      return paint();
+    }
     if (t.id === "rcP") return ruleCalc(true);
     if (t.id === "kWho") { FL.who = t.value; return paint(); }
     if (t.id === "kSt") { FL.st = t.value; return paint(); }
