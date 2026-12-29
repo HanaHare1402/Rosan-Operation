@@ -9,7 +9,7 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Be+Vietnam+Pro:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap">
-<script src="js/i18n.js?v=20261228h"></script>
+<script src="js/i18n.js?v=20261229a"></script>
 <link rel="icon" type="image/png" href="img/favicon.png">
 <link rel="stylesheet" href="css/app.css?v=20261228b">
 </head>
@@ -27,7 +27,7 @@
 <script defer src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
 <script src="config.js?v=20261212c"></script>
 <script src="js/supabase-js-2.109.0.js"></script>
-<script src="js/auth.js?v=20261228c"></script>
+<script src="js/auth.js?v=20261229a"></script>
 <script src="js/shell.js?v=20261228a"></script>
 <script>
 (async function () {
@@ -67,6 +67,8 @@
   const BIG = (diff, web) => Math.abs(diff) >= 5 && Math.abs(diff) >= 0.02 * Math.max(Math.abs(web), 1);   // lệch lớn: từ 5 cái và từ 2% trở lên
 
   const CAN_WRITE = ["admin", "quan_ly", "ke_toan", "kho", "ke_toan_vien"].includes(ME.role);
+  // Lập phiếu Nhập kho / Chuyển kho / Điều chỉnh tồn: thêm vai trò Vận đơn (chỉ thêm phiếu, không sửa / xoá; file SQL 20261229000000_van_don_lap_phieu_kho.sql).
+  const CAN_SLIP = CAN_WRITE || ME.role === "van_don";
   // Kế toán viên: đủ quyền kho như kế toán, kể cả xoá phiếu / số kiểm kho, combo, gộp mã, mốc hàng hoàn (chủ dự án quyết định 21/12/2026).
   const NO_DEL = false, CAN_SETUP = CAN_WRITE && !NO_DEL;
   // Cấu hình kho: admin, quản lý, kế toán (database: file SQL 20261225000000_ke_toan_cau_hinh_kho.sql; xoá kho chỉ admin, quản lý).
@@ -940,7 +942,7 @@
         <td>${r.as_of ? Q(r.base) : "–"}</td><td>${sg(r.nhap)}</td><td>${sg(r.chuyen + r.dc)}${trfLine(r)}${r.dc && hasTrf(r) ? `<div class="sub2">điều chỉnh ${sg(r.dc)}</div>` : ""}</td><td>${sg(-r.ban + r.hoan)}${r.ban || r.hoan ? `<div class="sub2">gửi đi −${Q(r.ban || 0)} · hoàn về +${Q(r.hoan || 0)}${retFrom(r.wh) ? ` <span title="Hàng hoàn bấm trên POS trước ngày này đã nằm trong số kiểm kho nên không cộng lại">(bấm từ ${fmtD(retFrom(r.wh))})</span>` : ""}</div>` : ""}</td><td>${onTxt(r.on)}</td><td>${r.pend ? "−" + Q(r.pend) : '<span class="z">–</span>'}</td><td>${avTxt(av)}</td><td class="l">${stPill(st)}</td></tr>`;
     }).join("");
     const mv = MOVES.filter((m) => m.product_key === key).slice(0, 30);
-    const acts = CAN_WRITE ? `<div class="formrow" style="margin:0">${[["nhap", "+ Nhập kho"], ["chuyen", "Chuyển kho"], ["dieu_chinh", "Điều chỉnh"]].map(([k, l]) => `<button type="button" class="btn ${k === "nhap" ? "" : "ghost "}sm" data-newform="${k}" data-code="${esc(a.code)}">${l}</button>`).join("")}</div>` : "";
+    const acts = CAN_SLIP ? `<div class="formrow" style="margin:0">${[["nhap", "+ Nhập kho"], ["chuyen", "Chuyển kho"], ["dieu_chinh", "Điều chỉnh"]].map(([k, l]) => `<button type="button" class="btn ${k === "nhap" ? "" : "ghost "}sm" data-newform="${k}" data-code="${esc(a.code)}">${l}</button>`).join("")}</div>` : "";
     return `${back}
       <div class="statstrip ist" style="margin-bottom:16px">
         <div>${ico("box", "i-green")}<div><span class="l">Tồn thực tế ${tip(DEF.on)}</span><b>${a.on == null ? "–" : Q(a.on)}</b><span class="muted">${esc(a.code)}</span></div></div>
@@ -1039,7 +1041,7 @@
     </form>`;
   }
   function vPhieu() {
-    const acts = CAN_WRITE ? `<div class="formrow" style="margin:0">${[["nhap", "+ Nhập kho"], ["chuyen", "Chuyển kho"], ["dieu_chinh", "Điều chỉnh tồn"]].map(([k, l]) => `<button type="button" class="btn ${k === "nhap" ? "" : "ghost "}sm" data-newform="${k}">${l}</button>`).join("")}<button type="button" class="btn ghost sm" id="posPull" ${posPull.busy ? "disabled" : ""} title="Lấy các phiếu nhập kho đã làm trên POS về web. Web cũng tự lấy khoảng 30 phút một lần.">${posPull.busy ? '<span class="spin" aria-hidden="true"></span> Đang lấy từ POS…' : "Lấy phiếu nhập từ POS"}</button></div>` : "";
+    const acts = CAN_SLIP ? `<div class="formrow" style="margin:0">${[["nhap", "+ Nhập kho"], ["chuyen", "Chuyển kho"], ["dieu_chinh", "Điều chỉnh tồn"]].map(([k, l]) => `<button type="button" class="btn ${k === "nhap" ? "" : "ghost "}sm" data-newform="${k}">${l}</button>`).join("")}${CAN_WRITE ? `<button type="button" class="btn ghost sm" id="posPull" ${posPull.busy ? "disabled" : ""} title="Lấy các phiếu nhập kho đã làm trên POS về web. Web cũng tự lấy khoảng 30 phút một lần.">${posPull.busy ? '<span class="spin" aria-hidden="true"></span> Đang lấy từ POS…' : "Lấy phiếu nhập từ POS"}</button>` : ""}</div>` : "";
     // Gộp cặp chuyển kho thành một dòng.
     const seen = new Set(), rows = [];
     MOVES.forEach((m) => {
@@ -1159,7 +1161,8 @@
       if (!rows.length) return bad("Số thực tế khớp với tồn trên web, không cần điều chỉnh.");
       res = await sb.from("stock_moves").insert(rows);
     }
-    if (res.error) return bad("Chưa lưu được: " + esc(res.error.message));
+    if (res.error) return bad(ME.role === "van_don" && /row-level security|không có quyền chuyển kho/i.test(res.error.message)
+      ? "Vận đơn chưa được mở quyền lập phiếu kho. Nhờ admin chạy file SQL 20261229000000_van_don_lap_phieu_kho.sql trên Supabase, rồi bấm Lưu phiếu lại." : "Chưa lưu được: " + esc(res.error.message));
     const kindTxt = { nhap: "phiếu nhập", chuyen: "phiếu chuyển kho", dieu_chinh: "phiếu điều chỉnh" }[f.kind];
     const atKiem = f.at === "kiem";
     form = null; Shell.toast(atKiem ? `Đã lưu số đếm của ${lines.length} mã. Tồn đã tính lại, xem ở tab Tồn kho; phiếu điều chỉnh nằm ở tab Phiếu kho.` : `Đã lưu ${kindTxt} (${lines.length} sản phẩm).`, atKiem ? { ms: 7000 } : undefined); await loadAll();
