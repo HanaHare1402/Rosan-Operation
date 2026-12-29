@@ -11,16 +11,17 @@
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Be+Vietnam+Pro:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap">
 <script src="js/i18n.js?v=20261229h"></script>
 <link rel="icon" type="image/png" href="img/favicon.png">
-<link rel="stylesheet" href="css/app.css?v=20261228b">
+<link rel="stylesheet" href="css/app.css?v=20261229a">
 </head>
 <body>
 <div class="app">
   <aside></aside>
   <main>
     <div class="stickhead"><header class="page-h"><div><h1 id="title">Đối soát COD</h1><p class="sub" id="subtitle">So tiền COD J&amp;T trả với từng đơn trên web theo mã vận đơn</p></div>
-      <div class="page-actions"><div class="fresh" id="fresh" role="status"></div></div></header></div>
-    <div id="bar"></div>
-    <div class="tabs" id="tabs" role="tablist" aria-label="Phần của trang Đối soát COD"></div>
+      <div class="page-actions"><div class="fresh" id="fresh" role="status"></div></div></header>
+      <div id="bar"></div>
+      <div class="tabs" id="tabs" role="tablist" aria-label="Phần của trang Đối soát COD"></div></div>
+    <div class="stickkpi" id="topk"></div>
     <div id="view"><div class="card"><div class="skel" style="height:14px"></div><div class="skel" style="height:220px;margin-top:12px"></div></div></div>
   </main>
 </div>
@@ -178,7 +179,9 @@
     $("#fresh").innerHTML = loading ? '<span class="muted"><span class="spin" aria-hidden="true"></span>Đang đối soát…</span>' : loadedAt ? `<span class="muted">Cập nhật ${pad(loadedAt.getHours())}:${pad(loadedAt.getMinutes())}</span><button type="button" class="ibtn sm" id="reload" aria-label="Tải lại" title="Tải lại">${Shell.icon("refresh")}</button>` : "";
     // Vẽ lại (VD dữ liệu vừa tải xong) thì giữ số đang gõ dở ở form nhập tiền về và con trỏ.
     const form = $("#dGot") && $("#view").dataset.dot === String(DOT) && !dotBusy && !dotKeep ? ["dGot", "dOn", "dMid", "dAdj", "dNote"].map((i) => [i, $("#" + i).value]) : null, foc = document.activeElement && document.activeElement.id;
-    $("#view").innerHTML = view(); $("#view").dataset.dot = String(DOT); dotKeep = false;
+    // Các ô tổng nằm riêng để đứng yên khi cuộn danh sách bên dưới (css .stickkpi, chỉ khi màn đủ rộng và cao).
+    const html = view(), cut = html.indexOf("<!--/kpi-->"); $("#topk").innerHTML = cut < 0 ? "" : html.slice(0, cut);
+    $("#view").innerHTML = cut < 0 ? html : html.slice(cut); $("#view").dataset.dot = String(DOT); dotKeep = false;
     if (form && $("#dGot")) { form.forEach(([i, v]) => { $("#" + i).value = v; }); if (/^d(Got|On|Mid|Adj|Note)$/.test(foc)) $("#" + foc).focus(); }
   }
   function view() {
@@ -187,7 +190,7 @@
     if (tab === "dot") return vDots();
     if (dbErr) return `<div class="card">${Shell.empty("alert", "Chưa đối soát được", esc(dbErr), '<button type="button" class="btn ghost sm" id="reload2">Thử lại</button>')}</div>`;
     if (NO_JT && !loading) return `<div class="card">${Shell.empty("inbox", "Chưa có file J&T nào để đối soát", CAN_UP ? "Tải file Excel J&T trả tiền (có cột mã vận đơn và tiền COD) thì web mới so được với đơn hàng." : "Kế toán tải file J&T trả tiền thì web mới so được với đơn hàng.", CAN_UP ? '<button type="button" class="btn sm" data-tab="file">Tải file J&amp;T</button>' : "")}</div>`;
-    if (!SUM) return `<div class="kpis">${'<div class="kpi"><div class="skel" style="height:12px;width:55%"></div><div class="skel" style="height:26px;width:70%;margin-top:10px"></div></div>'.repeat(6)}</div><div class="card"><p class="muted" role="status"><span class="spin" aria-hidden="true"></span>Đang ghép file J&amp;T với đơn hàng…</p><div class="skel" style="height:220px;margin-top:12px"></div></div>`;
+    if (!SUM) return `<div class="kpis">${'<div class="kpi"><div class="skel" style="height:12px;width:55%"></div><div class="skel" style="height:26px;width:70%;margin-top:10px"></div></div>'.repeat(6)}</div><!--/kpi--><div class="card"><p class="muted" role="status"><span class="spin" aria-hidden="true"></span>Đang ghép file J&amp;T với đơn hàng…</p><div class="skel" style="height:220px;margin-top:12px"></div></div>`;
     return vTiles() + vRows();
   }
   function vTiles() {
@@ -205,7 +208,7 @@
       ${FILE ? "" : tile("chua_tra", "Đã giao, chưa nhận tiền", N(k("chua_tra").n), k("chua_tra").n ? `<span class="pill p-warn">COD ${M(k("chua_tra").order_cod)}</span>` : '<span class="pill p-good">✓ không có</span>', KINDS.chua_tra.desc, +k("chua_tra").order_cod)}
       ${tile("sai_tt", "Hoàn / huỷ vẫn trả", N(k("sai_tt").n), k("sai_tt").n ? `<span class="pill p-warn">J&amp;T trả ${M(k("sai_tt").jt_cod)}</span>` : '<span class="pill p-good">✓ không có</span>', KINDS.sai_tt.desc, +k("sai_tt").jt_cod)}
       ${tile("khong_don", "Mã J&T không có đơn", N(k("khong_don").n), k("khong_don").n ? `<span class="pill p-info">J&amp;T trả ${M(k("khong_don").jt_cod)}</span>` : '<span class="pill p-good">✓ không có</span>', KINDS.khong_don.desc + (FILE ? "" : " Tính theo ngày J&T trả trong tháng."), +k("khong_don").jt_cod)}
-    </div>`;
+    </div><!--/kpi-->`;
   }
   function vRows() {
     const title = KIND ? KINDS[KIND].label : "Đơn cần xử lý";
