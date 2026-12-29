@@ -9,7 +9,7 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Be+Vietnam+Pro:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap">
-<script src="js/i18n.js?v=20261229f"></script>
+<script src="js/i18n.js?v=20261229g"></script>
 <link rel="icon" type="image/png" href="img/favicon.png">
 <link rel="stylesheet" href="css/app.css?v=20261228b">
 </head>
@@ -72,13 +72,17 @@
   const ORDER = ["lech", "sai_tt", "chua_tra", "khong_don", "khop"];
 
   // ---------- trạng thái ----------
-  let tab = ["tq", "file"].includes(location.hash.slice(1)) ? location.hash.slice(1) : "tq";
+  const TABS = ["tq", "dot", "file"];
+  let tab = TABS.includes(location.hash.slice(1)) ? location.hash.slice(1) : "tq";
   let MON = store.get("mon", curMonth); if (MON > curMonth) MON = curMonth;
   let FILE = null;                          // đang xem riêng một file J&T
   let KIND = null;                          // nhóm đang xem trong bảng chi tiết (null = cần xử lý: mọi nhóm trừ Khớp)
   let PAGE = 0; const PER = 50;
   let SUM = null, ROWS = null, MORE = false, FILES = null, dbErr = "", loading = false, rowsBusy = false, loadedAt = null, xBusy = "";
   let UP = null;                            // file đang tải lên: { name, rows, keys, kWb, kCod, kDay, kOk, dmy, busy, done, total, err }
+  let UPQ = [];                             // các file còn chờ xem trước (chọn nhiều file một lúc)
+  let DOTS = null, NO_DOT = false, dotErr = "";   // các đợt J&T kèm file; NO_DOT: chưa chạy SQL 20261229060000
+  let DOT = null, SHOPS = null, dotMsg = null, dotBusy = false, dotKeep = false;   // đợt đang xem, phần chia theo shop
   let arm = "";                             // nút xoá đang chờ bấm lần hai
   let seq = 0, NO_PAGE = false, NO_JT = false;   // NO_JT: chưa có mã vận đơn J&T nào trên web
 
@@ -126,20 +130,56 @@
     FILES = r.data || []; paint();
   }
 
+  async function loadDots() {
+    dotErr = ""; const r = await sb.from("jt_dots").select("*, jt_files(*)").order("d2", { ascending: false }).order("id", { ascending: false }).limit(200);
+    if (r.error) { DOTS = []; NO_DOT = isMissing(r.error); if (!NO_DOT) dotErr = errVi(r.error); } else { DOTS = r.data || []; NO_DOT = false; }
+    paint();
+  }
+  async function openDot(id) {
+    DOT = id; SHOPS = null; dotMsg = null; window.scrollTo(0, 0); paint();
+    const r = await sb.rpc("jt_dot_shops", { p_dot: id }); if (DOT !== id) return;
+    SHOPS = r.error ? { err: errVi(r.error) } : r.data || []; paint();
+  }
+  // Số của một đợt. Cước trong file COD không cộng vào: đó là cước của đơn gửi các ngày trước, J&T đã trừ ở đợt trước.
+  const r2 = (v) => Math.round((+v + Number.EPSILON) * 100) / 100;
+  function calc(d) {
+    const cs = (d.jt_files || []).filter((f) => f.kind === "cod"), ss = (d.jt_files || []).filter((f) => f.kind === "ship");
+    const cod = r2(cs.reduce((t, f) => t + +f.amount, 0)), nCod = cs.reduce((t, f) => t + f.n, 0), ship = r2(ss.reduce((t, f) => t + +f.amount, 0)), nShip = ss.reduce((t, f) => t + f.n, 0);
+    let fee = 0, vat = 0; cs.forEach((f) => { const x = +f.amount * +(f.fee_pct == null ? 1 : f.fee_pct) / 100; fee += x; vat += x * +(f.vat_pct == null ? 12 : f.vat_pct) / 100; });
+    fee = r2(fee); vat = r2(vat);
+    const adj = +d.adjust || 0, jt = r2(cod - fee - vat - ship + adj), gip = r2(cod * +d.mid_pct / 100), due = r2(jt - gip);
+    const full = cs.length > 0 && ss.length > 0, got = d.received == null ? null : +d.received, diff = full && got != null ? r2(got - due) : null;
+    return { cs, ss, cod, nCod, ship, nShip, fee, vat, adj, jt, gip, due, full, got, diff };
+  }
+  const dotName = (d) => d.d1 === d.d2 ? fmtD(d.d2) : `${fmtD(d.d1).slice(0, 5)} – ${fmtD(d.d2)}`;
+  const S2 = (v) => (v < 0 ? "−" : v > 0 ? "+" : "") + M(Math.abs(v));
+  function dotPill(c) {
+    if (!c.cs.length) return '<span class="pill p-warn">Thiếu file COD</span>';
+    if (!c.ss.length) return '<span class="pill p-warn">Thiếu file cước</span>';
+    if (c.got == null) return '<span class="pill p-info">Chưa nhập tiền về</span>';
+    return Math.abs(c.diff) < 1 ? '<span class="pill p-good">✓ Khớp</span>' : c.diff < 0 ? `<span class="pill p-bad">▼ Thiếu ${M(-c.diff)}</span>` : `<span class="pill p-warn">▲ Thừa ${M(c.diff)}</span>`;
+  }
+
   // ---------- vẽ ----------
   function paint() {
     const months = []; for (let i = 0; i < 12; i++) months.push(mAdd(curMonth, -i));
-    $("#bar").innerHTML = dbErr === "sql" || tab !== "tq" ? "" : FILE
+    $("#bar").innerHTML = dbErr === "sql" || (tab !== "tq" && tab !== "dot") ? "" : tab === "dot" ? (DOT && DOTS && DOTS.some((d) => d.id === DOT)
+      ? `<nav class="crumbs" aria-label="Đường dẫn"><button type="button" class="lnk" id="dotBack">Tiền J&amp;T chuyển</button><span aria-hidden="true">›</span><b>Đợt ${dotName(DOTS.find((d) => d.id === DOT))}</b></nav>`
+      : NO_DOT ? "" : `<div class="stkbar"><label class="sr-only" for="dsMon">Tháng</label><select id="dsMon">${months.map((m) => `<option value="${m}" ${m === MON ? "selected" : ""}>Các đợt tháng ${mLabel(m)}${m === curMonth ? " (tháng này)" : ""}</option>`).join("")}</select></div>`) : FILE
       ? `<nav class="crumbs" aria-label="Đường dẫn"><button type="button" class="lnk" id="dsBack">Đối soát theo tháng</button><span aria-hidden="true">›</span><b>File ${esc(FILE)}</b></nav>`
       : `<div class="stkbar"><label class="sr-only" for="dsMon">Tháng gửi hàng</label><select id="dsMon">${months.map((m) => `<option value="${m}" ${m === MON ? "selected" : ""}>Đơn gửi tháng ${mLabel(m)}${m === curMonth ? " (tháng này)" : ""}</option>`).join("")}</select>
         ${MON === curMonth ? `<span class="muted">Tính đến ${fmtD(today)}</span>` : ""}</div>`;
-    $("#tabs").innerHTML = dbErr === "sql" ? "" : [["tq", "Đối soát"], ["file", "File J&T"]].map(([k, l]) => `<button type="button" role="tab" data-tab="${k}" class="${tab === k ? "on" : ""}" aria-selected="${tab === k}">${l}</button>`).join("");
+    $("#tabs").innerHTML = dbErr === "sql" ? "" : [["tq", "Từng đơn"], ["dot", "Tiền J&amp;T chuyển"], ["file", "File J&amp;T"]].map(([k, l]) => `<button type="button" role="tab" data-tab="${k}" class="${tab === k ? "on" : ""}" aria-selected="${tab === k}">${l}</button>`).join("");
     $("#fresh").innerHTML = loading ? '<span class="muted"><span class="spin" aria-hidden="true"></span>Đang đối soát…</span>' : loadedAt ? `<span class="muted">Cập nhật ${pad(loadedAt.getHours())}:${pad(loadedAt.getMinutes())}</span><button type="button" class="ibtn sm" id="reload" aria-label="Tải lại" title="Tải lại">${Shell.icon("refresh")}</button>` : "";
-    $("#view").innerHTML = view();
+    // Vẽ lại (VD dữ liệu vừa tải xong) thì giữ số đang gõ dở ở form nhập tiền về và con trỏ.
+    const form = $("#dGot") && $("#view").dataset.dot === String(DOT) && !dotBusy && !dotKeep ? ["dGot", "dOn", "dMid", "dAdj", "dNote"].map((i) => [i, $("#" + i).value]) : null, foc = document.activeElement && document.activeElement.id;
+    $("#view").innerHTML = view(); $("#view").dataset.dot = String(DOT); dotKeep = false;
+    if (form && $("#dGot")) { form.forEach(([i, v]) => { $("#" + i).value = v; }); if (/^d(Got|On|Mid|Adj|Note)$/.test(foc)) $("#" + foc).focus(); }
   }
   function view() {
     if (dbErr === "sql") return `<div class="card">${Shell.empty("alert", "Chưa bật phần Đối soát COD trên database", "Admin chạy file SQL <b>20261223160000_doi_soat_cod.sql</b> trong Supabase → SQL Editor, rồi tải lại trang.", '<button type="button" class="btn ghost sm" id="reload2">Tải lại</button>')}</div>`;
     if (tab === "file") return vFiles();
+    if (tab === "dot") return vDots();
     if (dbErr) return `<div class="card">${Shell.empty("alert", "Chưa đối soát được", esc(dbErr), '<button type="button" class="btn ghost sm" id="reload2">Thử lại</button>')}</div>`;
     if (NO_JT && !loading) return `<div class="card">${Shell.empty("inbox", "Chưa có file J&T nào để đối soát", CAN_UP ? "Tải file Excel J&T trả tiền (có cột mã vận đơn và tiền COD) thì web mới so được với đơn hàng." : "Kế toán tải file J&T trả tiền thì web mới so được với đơn hàng.", CAN_UP ? '<button type="button" class="btn sm" data-tab="file">Tải file J&amp;T</button>' : "")}</div>`;
     if (!SUM) return `<div class="kpis">${'<div class="kpi"><div class="skel" style="height:12px;width:55%"></div><div class="skel" style="height:26px;width:70%;margin-top:10px"></div></div>'.repeat(6)}</div><div class="card"><p class="muted" role="status"><span class="spin" aria-hidden="true"></span>Đang ghép file J&amp;T với đơn hàng…</p><div class="skel" style="height:220px;margin-top:12px"></div></div>`;
@@ -180,64 +220,213 @@
     return `<div class="card"><div class="cardhead"><div><h2>${title} · ${N(total)} mã</h2><p class="hint keep">${KIND ? esc(KINDS[KIND].desc) : "Lệch tiền, đơn hoàn / huỷ mà J&T vẫn trả, đơn đã giao chưa nhận tiền, mã J&T không có đơn. Bấm “Xem danh sách” ở từng ô để lọc."}</p></div>
       <div class="formrow" style="margin:0">${KIND ? '<button type="button" class="btn ghost sm" id="kAll">Bỏ lọc</button>' : ""}<button type="button" class="btn ghost sm" id="dsXlsx" ${xBusy ? "disabled" : ""}>${xBusy || "Tải file đối soát (Excel)"}</button></div></div>${body}</div>`;
   }
+  function vDots() {
+    if (NO_DOT) return `<div class="card">${Shell.empty("alert", "Chưa bật phần Tiền J&T chuyển", "Admin chạy file SQL <b>20261229060000_doi_soat_jt_theo_dot.sql</b> trong Supabase → SQL Editor, rồi tải lại trang.", '<button type="button" class="btn ghost sm" id="reload2">Tải lại</button>')}</div>`;
+    if (dotErr) return `<div class="card">${Shell.empty("alert", "Chưa tải được các đợt", esc(dotErr), '<button type="button" class="btn ghost sm" id="reload2">Thử lại</button>')}</div>`;
+    if (!DOTS) return '<div class="card"><p class="muted" role="status"><span class="spin" aria-hidden="true"></span>Đang tải các đợt…</p><div class="skel" style="height:180px;margin-top:12px"></div></div>';
+    const cur = DOT && DOTS.find((d) => d.id === DOT); if (cur) return vDot(cur);
+    const L = DOTS.filter((d) => d.d2.slice(0, 7) === MON.slice(0, 7)).map((d) => ({ d, c: calc(d) }));
+    if (!L.length) return `<div class="card">${Shell.empty("inbox", `Chưa có đợt nào trong tháng ${mLabel(MON)}`, "Tải file COD và file cước J&T gửi, web tự ghép thành từng đợt theo ngày.", CAN_UP ? '<button type="button" class="btn sm" data-tab="file">Tải file J&amp;T</button>' : "")}</div>`;
+    const full = L.filter((x) => x.c.full), done = full.filter((x) => x.c.got != null), sum = (a, k) => r2(a.reduce((t, x) => t + (+x.c[k] || 0), 0));
+    const lack = L.length - full.length, wait = full.length - done.length, diff = sum(done, "diff"), off = done.filter((x) => Math.abs(x.c.diff) >= 1).length;
+    const tile = (l, v, n, t) => `<div class="kpi"><div class="l">${l} ${tip(t)}</div><div class="v">${v}</div><div class="n">${n}</div></div>`;
+    return `<div class="kpis kpis4">
+      ${tile("Phải về mình", full.length ? M(sum(full, "due")) : "–", `${N(full.length)} đợt đủ file${lack ? ` · <span class="pill p-warn">${N(lack)} đợt thiếu file</span>` : ""}`, "Cộng các đợt đã có đủ file COD và file cước: COD − phí thu hộ − VAT − cước ± khoản khác − phí GIP. Tính theo ngày cuối của đợt, đơn vị peso.")}
+      ${tile("Thực về", done.length ? M(sum(done, "got")) : "–", `${N(done.length)} đợt đã nhập${wait ? ` · <span class="pill p-info">${N(wait)} đợt chưa nhập</span>` : ""}`, "Số tiền thực nhận kế toán nhập ở từng đợt đủ file, đơn vị peso.")}
+      ${tile("Chênh lệch", done.length ? S2(diff) || "0" : "–", !done.length ? "chưa có đợt nào nhập tiền về" : Math.abs(diff) < 1 ? '<span class="pill p-good">✓ khớp</span>' : `<span class="pill ${diff < 0 ? "p-bad" : "p-warn"}">${diff < 0 ? "▼ về thiếu" : "▲ về thừa"}</span>`, "Thực về − phải về, chỉ cộng các đợt đủ file và đã nhập tiền về.")}
+      ${tile("Đợt cần xử lý", N(lack + wait + off), lack + wait + off ? "thiếu file, chưa nhập tiền về hoặc lệch tiền" : '<span class="pill p-good">✓ xong hết</span>', "Số đợt thiếu file, chưa nhập tiền về, hoặc tiền về lệch từ 1 peso trở lên.")}
+    </div><div class="card"><div class="cardhead"><div><h2>Các đợt J&amp;T trả tiền</h2><p class="hint keep">Đơn vị: peso. Bấm vào đợt để xem cách tính và nhập tiền về.</p></div></div>
+      <div class="tw"><table><thead><tr><th class="l">Đợt</th><th>COD</th><th>J&amp;T phải chuyển ${tip("COD − phí thu hộ − VAT − cước các đơn gửi trong đợt ± khoản khác.")}</th><th>Phải về mình ${tip("J&T phải chuyển − phí GIP (% trên COD) của bên trung gian nhận tiền.")}</th><th>Thực về</th><th class="l">Kết quả</th></tr></thead><tbody>
+      ${L.map(({ d, c }) => `<tr><td class="l"><button type="button" class="lnk" data-dot="${d.id}">${dotName(d)}</button></td><td>${c.cs.length ? M(c.cod) : "–"}</td><td>${c.full ? M(c.jt) : "–"}</td><td>${c.full ? `<b>${M(c.due)}</b>` : "–"}</td><td>${c.got == null ? "–" : M(c.got)}</td><td class="l">${dotPill(c)}</td></tr>`).join("")}</tbody></table></div></div>`;
+  }
+  function vDot(d) {
+    const c = calc(d), pct = (v) => mf.format(+v) + "%", one = (k, def) => { const s = [...new Set(c.cs.map((f) => +(f[k] == null ? def : f[k])))]; return s.map(pct).join(", "); };
+    const row = (l, how, v, cls) => `<tr class="${cls || ""}"><td class="l" style="white-space:normal">${l}${how ? `<div class="sub2">${how}</div>` : ""}</td><td>${v}</td></tr>`;
+    const miss = !c.full ? `<div class="msg warn" role="status">Đợt này còn thiếu <b>${c.cs.length ? "file cước (đơn gửi trong đợt)" : "file COD"}</b> nên chưa tính được số tiền phải về. ${CAN_UP ? '<button type="button" class="lnk" data-tab="file">Tải file J&amp;T</button>' : ""}</div>` : "";
+    const stm = `<div class="card"><div class="cardhead"><div><h2>Đợt ${dotName(d)} ${dotPill(c)}</h2><p class="hint keep">Đơn vị: peso.</p></div></div>${miss}
+      <div class="tw"><table><thead><tr><th class="l">Khoản và cách tính</th><th>Số tiền</th></tr></thead><tbody>
+      ${row("COD khách đã trả", c.cs.length ? `${N(c.nCod)} đơn khách ký nhận trong đợt` : "chưa có file COD", c.cs.length ? M(c.cod) : "–")}
+      ${row("Phí thu hộ", `${one("fee_pct", 1) || "–"} COD`, c.cs.length ? S2(-c.fee) : "–")}
+      ${row("VAT của phí thu hộ", `${one("vat_pct", 12) || "–"} phí thu hộ`, c.cs.length ? S2(-c.vat) : "–")}
+      ${row(`Cước vận chuyển ${tip("Chỉ lấy file cước, tức các đơn GỬI trong đợt. Cột cước trong file COD là cước của đơn gửi các ngày trước, đã trừ ở đợt trước nên không trừ lại.")}`, c.ss.length ? `${N(c.nShip)} đơn gửi trong đợt, trung bình ${M(c.ship / c.nShip)} / đơn` : "chưa có file cước", c.ss.length ? S2(-c.ship) : "–")}
+      ${c.adj ? row("Khoản khác", esc(d.note || "nhập tay"), S2(c.adj)) : ""}
+      ${row("<b>J&amp;T phải chuyển</b>", "", c.full ? `<b>${M(c.jt)}</b>` : "–", "tot")}
+      ${row("Phí GIP", `${pct(d.mid_pct)} COD, bên trung gian nhận tiền giữ lại`, c.cs.length ? S2(-c.gip) : "–")}
+      ${row("<b>Phải về mình</b>", "", c.full ? `<b>${M(c.due)}</b>` : "–", "tot")}
+      ${row("Thực về", d.received_on ? "ngày " + fmtD(d.received_on) : "", c.got == null ? '<span class="muted">chưa nhập</span>' : M(c.got))}
+      ${row("<b>Chênh lệch</b>", "thực về − phải về", c.diff == null ? "–" : `<b class="${c.diff <= -1 ? "neg" : ""}">${Math.abs(c.diff) < 0.005 ? "0" : S2(c.diff)}</b>`, "tot")}
+      </tbody></table></div></div>`;
+    const form = !CAN_UP ? "" : `<div class="card"><h2>Nhập tiền về</h2><div class="stkform" style="margin-top:12px"><div class="frow">
+        <label class="grow">Tiền thực về (peso)<input type="text" inputmode="decimal" id="dGot" value="${d.received == null ? "" : M(d.received)}" placeholder="VD 777.220,82"></label>
+        <label class="grow">Ngày tiền về<input type="date" id="dOn" value="${esc(d.received_on || "")}"></label>
+        <label class="grow">Phí GIP (% trên COD)<input type="text" inputmode="decimal" id="dMid" value="${mf.format(+d.mid_pct)}"></label></div>
+      <div class="frow"><label class="grow">Khoản khác J&amp;T cộng / trừ (peso)<input type="text" id="dAdj" value="${+d.adjust ? mf.format(+d.adjust) : ""}" placeholder="VD -500 nếu J&T trừ thêm"></label>
+        <label class="grow">Ghi chú<input type="text" id="dNote" maxlength="300" value="${esc(d.note || "")}"></label></div>
+      ${dotMsg ? `<div class="msg ${dotMsg.cls}" role="status">${esc(dotMsg.t)}</div>` : ""}
+      <div class="formrow"><button type="button" class="btn" id="dSave" ${dotBusy ? "disabled" : ""}>${dotBusy ? "Đang lưu…" : "Lưu"}</button><span class="muted">Chỉ để đối chiếu, không tự ghi vào sổ thu chi.</span></div></div></div>`;
+    const cut = (x) => r2(+x.cod * (c.cod ? (c.fee + c.vat + c.gip) / c.cod : 0));
+    const shops = `<div class="card"><div class="cardhead"><div><h2>Chia theo shop</h2><p class="hint keep">Web tự nhận shop và kho theo mã vận đơn của đơn hàng.</p></div></div>${!SHOPS ? '<div class="skel" style="height:80px"></div>' : SHOPS.err ? `<div class="msg warn" role="status">${esc(SHOPS.err)}</div>` : !SHOPS.length ? '<p class="muted">Chưa có đơn nào.</p>'
+      : `<div class="tw"><table><thead><tr><th class="l">Shop</th><th>COD</th><th>Phí ${tip("Phí thu hộ + VAT + phí GIP, chia theo tiền COD.")}</th><th>Cước</th><th>Còn lại ${tip("COD − phí − cước của shop, chưa gồm khoản khác nhập tay.")}</th></tr></thead><tbody>
+        ${SHOPS.map((x) => `<tr><td class="l">${x.shop ? `<b translate="no">${esc(x.name || x.shop)}</b>${x.kho ? `<div class="sub2" translate="no">${esc(x.kho)}</div>` : ""}` : "<b>Mã không có đơn trên web</b>"}</td><td>${M(x.cod)}<div class="sub2">${N(x.n_cod)} đơn</div></td><td>${M(cut(x))}</td><td>${M(x.fee)}<div class="sub2">${N(x.n_ship)} đơn</div></td><td>${c.full ? S2(r2(+x.cod - cut(x) - +x.fee)).replace("+", "") || "0" : "–"}</td></tr>`).join("")}</tbody></table></div>`}</div>`;
+    const lv = new Map(); c.ss.forEach((f) => (f.levels || []).forEach((l) => lv.set(+l.fee, (lv.get(+l.fee) || 0) + l.n)));
+    const prev = DOTS.filter((x) => x.d2 < d.d2 && calc(x).ss.length).sort((a, b) => a.d2 < b.d2 ? 1 : -1)[0], old = new Set(); if (prev) calc(prev).ss.forEach((f) => (f.levels || []).forEach((l) => old.add(+l.fee)));
+    const levels = !lv.size ? "" : `<div class="card"><h2>Mức cước ${tip("Số đơn theo từng mức cước trong file. Mức có nhãn “mới” là mức chưa thấy ở đợt liền trước: J&T vừa đổi giá hoặc tính sai.")}</h2><div class="tw" style="margin-top:12px"><table><thead><tr><th class="l">Cước / đơn</th><th>Số đơn</th><th>Tổng cước</th></tr></thead><tbody>
+      ${[...lv].sort((a, b) => b[1] - a[1]).slice(0, 12).map(([f, n]) => `<tr><td class="l">${M(f)} ${prev && !old.has(f) ? '<span class="pill p-warn">mới</span>' : ""}</td><td>${N(n)}</td><td>${M(r2(f * n))}</td></tr>`).join("")}</tbody></table></div>${lv.size > 12 ? `<p class="muted">Còn ${N(lv.size - 12)} mức khác.</p>` : ""}</div>`;
+    const dups = (d.jt_files || []).flatMap((f) => (f.dups || []).map((x) => ({ ...x, kind: f.kind, now: f.name })));
+    const dup = !dups.length ? "" : `<div class="card"><h2>Mã có ở hai file ${tip("COD: J&T trả hai lần cho một đơn, hoặc chia làm hai lần. Cước: một đơn bị tính cước hai lần. Từng đơn đang lấy số của file tải sau.")}</h2><p class="hint keep">Cần hỏi lại J&amp;T. ${dups.length >= 200 ? "Chỉ hiện tối đa 200 mã mỗi file." : ""}</p><div class="tw" style="max-height:360px"><table><thead><tr><th class="l">Mã vận đơn</th><th class="l">Loại</th><th class="l">File trước</th><th>Số trước</th><th>Số trong đợt này</th></tr></thead><tbody>
+      ${dups.map((x) => `<tr><td class="l mono">${esc(x.t)}</td><td class="l">${x.kind === "cod" ? "COD" : "Cước"}</td><td class="l">${esc(x.f)}</td><td>${M(x.a)}</td><td>${M(x.b)}</td></tr>`).join("")}</tbody></table></div></div>`;
+    const files = `<div class="card"><h2>File của đợt</h2><div class="tw" style="margin-top:12px"><table><thead><tr><th class="l">File</th><th class="l">Loại</th><th>Số mã</th><th>Tổng tiền</th><th></th></tr></thead><tbody>${(d.jt_files || []).map((f) => `<tr><td class="l">${esc(f.name)}</td><td class="l">${f.kind === "cod" ? "COD" : "Cước"}</td><td>${N(f.n)}</td><td>${M(f.amount)}</td><td class="actions">${f.kind === "cod" ? `<button type="button" class="lnk" data-view="${esc(f.name)}">Xem từng đơn</button>` : ""}</td></tr>`).join("")}</tbody></table></div></div>`;
+    return stm + form + shops + levels + dup + files;
+  }
+  async function saveDot() {
+    const v = (id) => $(id).value.trim(), d = DOTS.find((x) => x.id === DOT), neg = (s) => { const m = /^[-−]/.test(s), n = numVi(s.replace(/^[-−+]\s*/, "")); return n == null ? null : m ? -n : n; };
+    const got = v("#dGot") ? numVi(v("#dGot")) : null, mid = v("#dMid") ? numVi(v("#dMid")) : 0, adj = v("#dAdj") ? neg(v("#dAdj")) : 0;
+    const bad = v("#dGot") && got == null ? "Tiền thực về: chỉ gõ số, VD 777.220,82." : mid == null || mid >= 100 ? "Phí GIP: gõ số phần trăm, VD 1,25." : adj == null ? "Khoản khác: chỉ gõ số, thêm dấu trừ nếu J&T trừ." : adj && !v("#dNote") ? "Có khoản khác thì ghi rõ lý do ở ô Ghi chú." : got != null && !v("#dOn") ? "Chọn ngày tiền về." : "";
+    const keep = { received: got, received_on: v("#dOn") || null, mid_pct: mid, adjust: adj, note: v("#dNote") || null };
+    if (bad) { dotMsg = null; Shell.toast(bad, { err: true }); return; }
+    dotBusy = true; Object.assign(d, keep); paint();
+    const { error } = await sb.rpc("jt_dot_save", { p_id: d.id, p_received: got, p_on: keep.received_on, p_mid: mid, p_adjust: adj, p_note: keep.note, p_by: ME.full_name || ME.email || null });
+    dotBusy = false; dotMsg = error ? { cls: "neg", t: "Chưa lưu được: " + errVi(error) + " Bấm Lưu để thử lại." } : { cls: "pos", t: "Đã lưu." };
+    dotKeep = !error;   // lưu xong thì hiện số vừa lưu
+    if (!error) { await loadDots(); return; } paint();
+  }
   function vFiles() {
     let up = "";
     if (UP) {
       const p = parseUp(), opt = (sel, none) => (none ? `<option value="">${none}</option>` : "") + UP.keys.map((k) => `<option value="${esc(k)}" ${k === sel ? "selected" : ""}>${esc(k)}</option>`).join("");
-      up = `<div class="editor stkform" style="margin-top:12px"><h3 style="margin:0 0 8px">${esc(UP.name)}</h3>
-        <div class="frow"><label class="grow">Cột mã vận đơn<select id="uWb">${opt(UP.kWb)}</select></label><label class="grow">Cột tiền COD J&amp;T trả<select id="uCod">${opt(UP.kCod)}</select></label></div>
-        <div class="frow"><label class="grow">Cột ngày J&amp;T trả<select id="uDay">${opt(UP.kDay, "Không có")}</select></label><label class="grow">Cột đã trả (nếu có) ${tip("Dòng ghi FALSE / Không ở cột này sẽ bỏ qua, chỉ lấy dòng TRUE.")}<select id="uOk">${opt(UP.kOk, "Không có")}</select></label></div>
+      const ship = UP.kind === "ship", dayN = ship ? "Ngày gửi hàng" : "Ngày khách ký nhận", dl = p.d1 ? fmtD(p.d1) + (p.d2 !== p.d1 ? " – " + fmtD(p.d2) : "") : "–", dv = dupOf();
+      const noRight = ship && !CAN_DEL, chk = UP.checking, block = dv.block;
+      up = `<div class="editor stkform" style="margin-top:12px"><h3 style="margin:0 0 8px">${esc(UP.name)}${UPQ.length ? ` <span class="muted">· còn ${N(UPQ.length)} file chờ</span>` : ""}</h3>
+        <div class="frow"><label class="grow">Loại file<select id="uKind"><option value="cod" ${ship ? "" : "selected"}>File trả COD</option><option value="ship" ${ship ? "selected" : ""}>File thu cước</option></select></label>
+          ${NO_DOT || !DOTS || !p.d1 ? "" : `<label class="grow">Thuộc đợt<select id="uDot"><option value="">Đợt mới: ${dl}</option>${DOTS.slice(0, 40).map((d) => `<option value="${d.id}" ${dotFor(p) === d.id ? "selected" : ""}>Đợt ${dotName(d)}</option>`).join("")}</select></label>`}</div>
+        <details class="mgdone" id="uMap" ${UP.mapOpen || !p.tot || !p.d1 ? "open" : ""}><summary>Cột trong file: ${esc(UP.kWb)} · ${esc(UP.kCod || "chưa chọn cột tiền")} · ${esc(UP.kDay || "không có ngày")}</summary>
+        <div class="frow" style="margin-top:12px"><label class="grow">Cột mã vận đơn<select id="uWb">${opt(UP.kWb)}</select></label><label class="grow">${ship ? "Cột cước" : "Cột tiền COD J&amp;T trả"}<select id="uCod">${opt(UP.kCod, "Chưa chọn")}</select></label></div>
+        <div class="frow"><label class="grow">Cột ${dayN.toLowerCase()}<select id="uDay">${opt(UP.kDay, "Không có")}</select></label>${ship ? "" : `<label class="grow">Cột đã trả (nếu có) ${tip("Dòng ghi FALSE / Không ở cột này sẽ bỏ qua, chỉ lấy dòng TRUE.")}<select id="uOk">${opt(UP.kOk, "Không có")}</select></label>`}</div></details>
         ${p.ambig ? `<div class="frow"><label class="grow">Ngày trong file viết theo kiểu<select id="uDmy"><option value="dmy" ${UP.dmy === "dmy" ? "selected" : ""}>ngày/tháng/năm (VD 09/05 = 9 tháng 5)</option><option value="mdy" ${UP.dmy === "mdy" ? "selected" : ""}>tháng/ngày/năm (VD 09/05 = 5 tháng 9)</option></select></label></div>` : ""}
-        <div class="statstrip" style="margin:12px 0"><div><span class="l">Mã vận đơn</span><b>${N(p.map.size)}</b></div><div><span class="l">Tổng tiền COD</span><b>${M(p.tot)}</b></div>
-          <div><span class="l">Ngày J&amp;T trả</span><b>${p.d1 ? fmtD(p.d1) + (p.d2 !== p.d1 ? " – " + fmtD(p.d2) : "") : "–"}</b></div><div><span class="l">Dòng bỏ qua</span><b>${N(p.skip)}</b><span class="muted">${p.skipOk ? N(p.skipOk) + " dòng chưa trả" : ""}${p.skipOk && p.bad ? " · " : ""}${p.bad ? N(p.bad) + " dòng thiếu mã / tiền" : ""}</span></div></div>
-        ${!p.tot ? '<div class="msg warn" role="status">Tổng tiền đang bằng 0: kiểm tra đã chọn đúng cột tiền COD chưa.</div>' : ""}
-        ${p.badDay ? `<div class="msg warn" role="status">${N(p.badDay)} dòng có ngày không đọc được, sẽ lưu không có ngày trả.</div>` : ""}
+        <div class="statstrip" style="margin:12px 0"><div><span class="l">Mã vận đơn</span><b>${N(p.map.size)}</b></div><div><span class="l">${ship ? "Tổng cước" : "Tổng tiền COD"}</span><b>${M(p.tot)}</b>${ship && p.map.size ? `<span class="muted">trung bình ${M(p.tot / p.map.size)} / đơn</span>` : ""}</div>
+          <div><span class="l">${dayN}</span><b>${dl}</b></div><div><span class="l">Dòng bỏ qua</span><b>${N(p.skip)}</b><span class="muted">${p.skipOk ? N(p.skipOk) + " dòng chưa trả" : ""}${p.skipOk && p.bad ? " · " : ""}${p.bad ? N(p.bad) + " dòng thiếu mã / tiền" : ""}</span></div></div>
+        ${!ship && p.tot ? `<p class="muted">Phí thu hộ ${mf.format(p.feePct)}% COD, VAT ${mf.format(p.vatPct)}% của phí${p.feeRead ? ", đọc từ file." : ": file không có cột phí nên tạm lấy mức đang dùng."}</p>` : ""}
+        ${!ship && p.feeRead && (p.feePct !== 1 || p.vatPct !== 12) ? '<div class="msg warn" role="status">Mức phí trong file khác mức 1% và VAT 12% đang dùng: kiểm tra lại với J&amp;T.</div>' : ""}
+        ${ship && p.odd.length ? `<div class="msg warn" role="status">${N(p.odd.length)} nơi nhận có hơn một mức cước cho cùng cân nặng, VD ${esc(p.odd.slice(0, 3).join(", "))}: kiểm tra lại với J&amp;T.</div>` : ""}
+        ${ship && p.heavy ? `<div class="msg" role="status">${N(p.heavy)} đơn nặng hơn 0,5 kg.</div>` : ""}
+        ${!p.tot ? `<div class="msg warn" role="status">Tổng ${ship ? "cước" : "tiền"} đang bằng 0: kiểm tra đã chọn đúng loại file và cột tiền chưa.</div>` : ""}
+        ${!p.d1 && p.map.size ? '<div class="msg warn" role="status">Chưa đọc được ngày nên file sẽ lưu mà không xếp vào đợt nào. Chọn cột ngày để web tính được số tiền phải về.</div>' : ""}
+        ${p.badDay ? `<div class="msg warn" role="status">${N(p.badDay)} dòng có ngày không đọc được, sẽ lưu không có ngày.</div>` : ""}
+        ${chk ? '<div class="msg" role="status"><span class="spin" aria-hidden="true"></span>Đang kiểm tra mã trùng với các file đã tải…</div>' : ""}${dv.html}
+        ${noRight ? '<div class="msg warn" role="status">File cước chỉ admin và kế toán tải được, nhờ kế toán tải giúp.</div>' : ""}
         ${UP.err ? `<div class="msg neg" role="status">${UP.err}</div>` : ""}
         ${UP.busy ? `<div class="msg" role="status"><span class="spin" aria-hidden="true"></span>Đang lưu ${N(UP.done)} / ${N(UP.total)} mã…<div class="bar" role="progressbar" aria-valuemin="0" aria-valuemax="${UP.total}" aria-valuenow="${UP.done}"><i style="width:${Math.round(UP.done / Math.max(1, UP.total) * 100)}%"></i></div></div>` : ""}
-        <div class="formrow"><button type="button" class="btn" id="uSave" ${UP.busy || !p.map.size || !p.tot ? "disabled" : ""}>Lưu ${N(p.map.size)} mã và đối soát</button><button type="button" class="btn ghost" id="uCancel" ${UP.busy ? "disabled" : ""}>Bỏ file này</button></div></div>`;
+        <div class="formrow"><button type="button" class="btn" id="uSave" ${UP.busy || chk || block || noRight || !p.map.size || !p.tot ? "disabled" : ""}>Lưu ${N(p.map.size)} mã${UPQ.length ? " và xem file tiếp" : ""}</button><button type="button" class="btn ghost" id="uCancel" ${UP.busy ? "disabled" : ""}>Bỏ file này</button></div></div>`;
     }
+    const SH = (DOTS || []).flatMap((d) => (d.jt_files || []).filter((f) => f.kind === "ship").map((f) => ({ kind: "ship", file: f.name, d1: d.d1, d2: d.d2, n: f.n, cod: f.amount, at: f.created_at, by: f.created_by_name })));
+    const ALL = [...(FILES || []), ...SH].sort((a, b) => a.at < b.at ? 1 : -1);
     const list = FILES === null ? '<div class="skel" style="height:14px;margin-top:12px"></div><div class="skel" style="height:80px;margin-top:10px"></div>'
-      : !FILES.length ? Shell.empty("inbox", "Chưa tải file J&T nào", CAN_UP ? "Chọn file Excel J&T gửi (có cột mã vận đơn và tiền COD) ở ô bên trên." : "Kế toán tải file J&T gửi để đối soát.", "")
-      : `<div class="tw" style="margin-top:12px"><table><thead><tr><th class="l">File J&amp;T</th><th class="l">Ngày J&amp;T trả</th><th>Mã vận đơn</th><th>Tổng tiền COD</th><th class="l">Lúc tải</th><th></th></tr></thead><tbody>
-        ${FILES.map((f) => `<tr><td class="l"><b>${esc(f.file || "(không tên)")}</b></td><td class="l">${f.d1 ? fmtD(f.d1) + (f.d2 && f.d2 !== f.d1 ? " – " + fmtD(f.d2) : "") : '<span class="muted">không có</span>'}</td><td>${N(f.n)}</td><td>${M(f.cod)}</td>
-          <td class="l muted">${esc(new Date(f.at).toLocaleString("vi-VN"))}${f.by ? " · " + esc(f.by) : ""}</td>
-          <td class="actions"><button type="button" class="lnk" data-view="${esc(f.file)}">Xem đối soát</button>${CAN_DEL ? ` <button type="button" class="lnk ${arm === f.file ? "danger" : ""}" data-del="${esc(f.file)}">${arm === f.file ? "Bấm lần nữa để xoá file này" : "Xoá"}</button>` : ""}</td></tr>`).join("")}</tbody></table></div>`;
-    return `<div class="card"><div class="cardhead"><div><h2>File J&amp;T đã tải</h2><p class="hint keep">Mỗi lần J&amp;T gửi file trả tiền COD, tải lên đây. Web ghép với đơn theo <b>mã vận đơn</b>. Mã đã có trong file cũ thì được thay bằng số của file mới.${CAN_DEL ? "" : " Xoá file: nhờ kế toán hoặc admin."}</p></div></div>
-      ${CAN_UP && !UP ? `<div class="formrow"><label for="uFile" class="muted">Chọn file J&amp;T (.xlsx, .csv)</label><input type="file" id="uFile" accept=".xlsx,.xls,.csv" style="max-width:100%"></div>` : ""}${CAN_UP ? "" : '<p class="muted">Chỉ admin, kế toán, kế toán viên tải được file.</p>'}
+      : !ALL.length ? Shell.empty("inbox", "Chưa tải file J&T nào", CAN_UP ? "Chọn file COD và file cước J&T gửi ở ô bên trên." : "Kế toán tải file J&T gửi để đối soát.", "")
+      : `<div class="tw" style="margin-top:12px"><table><thead><tr><th class="l">File J&amp;T</th><th class="l">Loại</th><th class="l">Ngày ${tip("File COD: ngày khách ký nhận. File cước: ngày của đợt.")}</th><th>Mã vận đơn</th><th>Tổng tiền</th><th></th></tr></thead><tbody>
+        ${ALL.map((f) => { const sh = f.kind === "ship", id = (sh ? "ship:" : "cod:") + f.file; return `<tr><td class="l"><b>${esc(f.file || "(không tên)")}</b><div class="sub2">Tải ${esc(new Date(f.at).toLocaleString("vi-VN"))}${f.by ? " · " + esc(f.by) : ""}</div></td><td class="l">${sh ? "Cước" : "COD"}</td><td class="l">${f.d1 ? fmtD(f.d1) + (f.d2 && f.d2 !== f.d1 ? " – " + fmtD(f.d2) : "") : '<span class="muted">không có</span>'}</td><td>${N(f.n)}</td><td>${M(f.cod)}</td>
+          <td class="actions">${sh ? "" : `<button type="button" class="lnk" data-view="${esc(f.file)}">Xem từng đơn</button>`}${CAN_DEL ? ` <button type="button" class="lnk ${arm === id ? "danger" : ""}" data-del="${esc(id)}">${arm === id ? (sh ? "Bấm lần nữa: xoá cả cước trong Kết quả kinh doanh" : "Bấm lần nữa để xoá file này") : "Xoá"}</button>` : ""}</td></tr>`; }).join("")}</tbody></table></div>`;
+    return `<div class="card"><div class="cardhead"><div><h2>File J&amp;T đã tải</h2><p class="hint keep">Mỗi đợt tải <b>file COD</b> và <b>file cước</b>, chọn được nhiều file một lúc. Web tự nhận loại file, ghép với đơn theo mã vận đơn, và đưa cước từng đơn vào Kết quả kinh doanh.${CAN_DEL ? "" : " Xoá file: nhờ kế toán hoặc admin."}</p></div></div>
+      ${CAN_UP && !UP ? `<div class="formrow"><label for="uFile" class="muted">Chọn file J&amp;T (.xlsx, .csv)</label><input type="file" id="uFile" accept=".xlsx,.xls,.csv" multiple style="max-width:100%"></div>` : ""}${CAN_UP ? "" : '<p class="muted">Chỉ admin, kế toán, kế toán viên tải được file.</p>'}
       ${up}${list}</div>`;
   }
 
   // ---------- đọc file J&T ----------
   const nk = (k) => String(k).normalize("NFC").toLowerCase().replace(/\s+/g, " ").trim();
   const boolOf = (v) => { if (v === true || v === false) return v; const s = nk(v); if (["true", "yes", "y", "1", "có", "đã trả", "x", "✓"].includes(s)) return true; if (["false", "no", "n", "0", "không", "chưa trả"].includes(s)) return false; return null; };
-  function readFile(file) {
+  const readBuf = (file) => new Promise((ok, no) => { const fr = new FileReader(); fr.onload = (e) => ok(e.target.result); fr.onerror = () => no(new Error("trình duyệt không mở được file")); fr.readAsArrayBuffer(file); });
+  async function readFiles(files) {
     if (typeof XLSX === "undefined") return Shell.toast("Không tải được thư viện đọc Excel. Tải lại trang rồi thử lại.", { err: true });
-    const fr = new FileReader();
-    fr.onload = (e) => {
+    const out = [];
+    for (const file of files) {
       try {
-        const isCsv = /\.csv$/i.test(file.name);
-        const wb = isCsv ? XLSX.read(new TextDecoder("utf-8").decode(e.target.result).replace(/^\ufeff/, ""), { type: "string", raw: true }) : XLSX.read(new Uint8Array(e.target.result), { type: "array", cellDates: true });
-        // Bỏ dòng tiêu đề phụ phía trên: lấy dòng đầu tiên có chữ "waybill" / "vận đơn" làm tiêu đề.
-        const ws = wb.Sheets[wb.SheetNames[0]], aoa = XLSX.utils.sheet_to_json(ws, { header: 1, defval: "" });
-        let h = aoa.findIndex((r) => r.some((c) => /waybill|vận đơn|van don|tracking|awb/i.test(String(c))));
-        if (h < 0) h = 0;
-        const keys = aoa[h].map((k, i) => String(k).trim() || "Cột " + (i + 1));
-        const rows = aoa.slice(h + 1).filter((r) => r.some((c) => String(c).trim() !== "")).map((r) => Object.fromEntries(keys.map((k, i) => [k, r[i] == null ? "" : r[i]])));
-        if (!rows.length) return Shell.toast("File không có dòng dữ liệu nào.", { err: true });
-        const find = (...c) => keys.find((k) => c.some((x) => nk(k).includes(x))) || "";
-        const kOk = keys.find((k) => { const v = rows.map((r) => r[k]).filter((x) => String(x).trim() !== ""); return v.length && v.every((x) => boolOf(x) != null && !/^\d+$/.test(String(x).trim()) || x === true || x === false) && v.some((x) => x === true || x === false || /true|false/i.test(String(x))); }) || "";
-        const kDay = find("ngày", "date", "time", "ngay") || keys.find((k) => k !== kOk && rows.slice(0, 20).some((r) => r[k] instanceof Date)) || "";
-        UP = { name: file.name, rows, keys, kWb: find("waybill", "vận đơn", "van don", "tracking", "awb", "bill") || keys[0], kCod: find("cod", "thu hộ", "thu ho", "collection") || "", kDay, kOk, dmy: "dmy", busy: false, done: 0, total: 0, err: "" };
-        const p = parseUp(); if (p.ambig && p.hint) UP.dmy = p.hint;
-        paint();
-      } catch (x) { Shell.toast("Không đọc được file: " + (x.message || x), { err: true }); }
-    };
-    fr.readAsArrayBuffer(file);
+        const buf = await readBuf(file), isCsv = /\.csv$/i.test(file.name);
+        const wb = isCsv ? XLSX.read(new TextDecoder("utf-8").decode(buf).replace(/^\ufeff/, ""), { type: "string", raw: true }) : XLSX.read(new Uint8Array(buf), { type: "array", cellDates: true });
+        const got = wb.SheetNames.map((sn) => ({ sn, u: readSheet(wb.Sheets[sn], wb.SheetNames.length > 1) })).filter((x) => x.u);
+        if (!got.length) { Shell.toast(`File ${file.name} không có dòng dữ liệu nào.`, { err: true }); continue; }
+        got.forEach((x) => out.push({ ...x.u, name: got.length > 1 ? `${file.name} · ${x.sn}` : file.name }));
+      } catch (x) { Shell.toast(`Không đọc được file ${file.name}. Kiểm tra file là .xlsx hoặc .csv và không đặt mật khẩu.`, { err: true }); }
+    }
+    if (!out.length) return paint();
+    UPQ = out; nextUp();
+  }
+  // strict: file nhiều tab thì chỉ lấy tab có cột mã vận đơn.
+  function readSheet(ws, strict) {
+    const aoa = XLSX.utils.sheet_to_json(ws, { header: 1, defval: "" });
+    // Bỏ dòng tiêu đề phụ phía trên: lấy dòng đầu tiên có chữ "waybill" / "vận đơn" làm tiêu đề.
+    let h = aoa.findIndex((r) => r.some((c) => /waybill|vận đơn|van don|tracking|awb/i.test(String(c))));
+    if (h < 0) { if (strict || !aoa.length) return null; h = 0; }
+    const seen = {}, keys = Array.from(aoa[h], (k, i) => { let x = String(k == null ? "" : k).replace(/\s+/g, " ").trim() || "Cột " + (i + 1); if (seen[x]) x += ` (cột ${i + 1})`; seen[x] = 1; return x; });
+    const rows = aoa.slice(h + 1).filter((r) => r.some((c) => String(c).trim() !== "")).map((r) => Object.fromEntries(keys.map((k, i) => [k, r[i] == null ? "" : r[i]])));
+    if (!rows.length) return null;
+    const u = { rows, keys, dmy: "dmy", busy: false, done: 0, total: 0, err: "", dot: null };
+    u.kind = keys.some((k) => /cod commission/i.test(k)) ? "cod" : keys.some((k) => /total shipping cost|receivable freight|tổng cước/i.test(k)) ? "ship" : "cod";
+    pickCols(u); return u;
+  }
+  function pickCols(u) {
+    const { keys, rows } = u, find = (...res) => { for (const re of res) { const k = keys.find((x) => re.test(nk(x))); if (k) return k; } return ""; };
+    u.kWb = find(/waybill/, /vận đơn|van don/, /tracking|awb/, /bill/) || keys[0];
+    if (u.kind === "ship") {
+      u.kCod = find(/^total shipping cost/, /tổng cước|total freight/, /receivable freight/, /shipping fee|freight|cước/); u.kDay = find(/shipping date|ship date|ngày gửi/, /ngày|\bdate\b/); u.kOk = "";
+    } else {
+      u.kCod = find(/^cod$/, /^(tiền |cod )(cod|amount)|thu hộ|thu ho|collection amount/, /\bcod\b(?!.*(commission|fee|rate|phí))/);
+      u.kOk = keys.find((k) => { const v = rows.map((r) => r[k]).filter((x) => String(x).trim() !== ""); return v.length && v.every((x) => boolOf(x) != null && !/^\d+$/.test(String(x).trim()) || x === true || x === false) && v.some((x) => x === true || x === false || /true|false/i.test(String(x))); }) || "";
+      u.kDay = find(/signing ?time|sign.*(date|time)|pod (date|time)|ký nhận/, /ngày.*trả|paid|remit|settle/, /^(?!.*(ship|gửi|tạo|creat|order)).*(ngày|ngay|\bdate\b|\btime\b)/) || keys.find((k) => k !== u.kOk && rows.slice(0, 20).some((r) => r[k] instanceof Date)) || "";
+    }
+    u.kFee = u.kind === "cod" ? find(/^cod commission$/) : ""; u.kVat = u.kind === "cod" ? find(/commission vat/) : "";
+    u.kPlace = u.kind === "ship" ? find(/destination city/) : ""; u.kKg = u.kind === "ship" ? find(/billing weight/) : "";
+    u.memo = null;
+  }
+  function nextUp() {
+    UP = UPQ.shift() || null; if (!UP) return paint();
+    const p = parseUp(); if (p.ambig && p.hint) { UP.dmy = p.hint; UP.memo = null; }
+    checkDup(); window.scrollTo(0, 0);
+  }
+  // Tra các mã của file với dữ liệu đã lưu, để báo tải lại file cũ hoặc một mã có ở hai file.
+  async function checkDup() {
+    const u = UP; u.have = null; u.checking = false;
+    if (FILES === null) loadFiles();
+    if (DOTS === null) await loadDots();
+    if (NO_DOT || UP !== u || (u.kind === "ship" && !CAN_DEL)) return paint();
+    u.checking = true; paint(); const kind = u.kind, wb = u.kWb, ts = [...parseUp().map.keys()], have = [];
+    for (let i = 0; i < ts.length; i += 2000) {
+      const r = await sb.rpc("jt_have", { p_kind: kind, p_t: ts.slice(i, i + 2000) });
+      if (UP !== u || u.kind !== kind || u.kWb !== wb) return;
+      if (r.error) { u.checking = false; u.err = "Chưa kiểm tra được mã trùng: " + esc(errVi(r.error)); u.noChk = true; return paint(); }
+      have.push(...(r.data || []));
+    }
+    u.checking = false; u.have = have;
+    // J&T hay dùng lại một tên file cho nhiều đợt: khác nội dung thì thêm ngày vào tên, không ghi lẫn vào file cũ.
+    const names = new Set([...(FILES || []).map((f) => f.file), ...DOTS.flatMap((d) => (d.jt_files || []).map((f) => f.name))]), p = parseUp();
+    if (names.has(u.name) && have.filter((x) => x.f === u.name).length < ts.length / 2) {
+      const base = `${u.name} (${p.d2 ? fmtD(p.d2) : fmtD(today)})`; let nm = base, i = 2;
+      while (names.has(nm) && have.filter((x) => x.f === nm).length < ts.length / 2) nm = `${base} ${i++}`;
+      u.name = nm;
+    }
+    paint();
+  }
+  // File khác trong các đợt đã có cùng mã: quá nửa = tải lại file cũ (chặn); ít = nghi trả / tính cước hai lần (báo, vẫn lưu).
+  function dupList() {
+    const inDot = new Set((DOTS || []).flatMap((d) => (d.jt_files || []).filter((f) => f.kind === UP.kind).map((f) => f.name)));
+    return (UP.have || []).filter((x) => x.f !== UP.name && inDot.has(x.f));
+  }
+  function dupOf() {
+    if (!UP.have) return { block: !NO_DOT && !UP.noChk && !(UP.kind === "ship" && !CAN_DEL), html: "" };
+    const n = parseUp().map.size, d = dupList(), same = UP.have.filter((x) => x.f === UP.name).length, other = UP.have.length - d.length - same;
+    if (d.length && d.length >= n / 2) return { block: true, html: `<div class="msg neg" role="status">${N(d.length)} / ${N(n)} mã đã có trong file <b>${esc(d[0].f)}</b>: có vẻ file này đã tải rồi. Muốn thay thì xoá file cũ ở danh sách bên dưới trước.</div>` };
+    return { block: false, html: (d.length ? `<div class="msg warn" role="status">${N(d.length)} mã đã có ở file khác (VD ${esc(d[0].t)} trong file ${esc(d[0].f)}): J&amp;T có thể ${UP.kind === "cod" ? "trả hai lần" : "tính cước hai lần"}. Vẫn lưu được, web ghi lại danh sách ở phần chi tiết của đợt.</div>` : "")
+      + (same ? `<div class="msg" role="status">File cùng tên đã tải trước đó: ${N(same)} mã sẽ được ghi đè, không bị cộng hai lần.</div>` : "") + (other > 0 ? `<div class="msg" role="status">${N(other)} mã đã có số từ file tải trước đây (chưa xếp vào đợt): sẽ thay bằng số của file này, không bị cộng hai lần.</div>` : "") };
+  }
+  function dotFor(p) {
+    if (UP.dot != null) return UP.dot === "" ? null : +UP.dot;
+    const L = (DOTS || []).filter((d) => d.d1 <= p.d2 && d.d2 >= p.d1); if (!L.length) return null;
+    return (L.find((d) => d.d1 === p.d1 && d.d2 === p.d2) || L.find((d) => !(d.jt_files || []).some((f) => f.kind === UP.kind)) || L[0]).id;
   }
   const numOf = (v) => { if (typeof v === "number") return v; let x = String(v == null ? "" : v).replace(/[\s₱]|php|peso/gi, ""); if (!x) return null;
     if (x.includes(".") && x.includes(",")) x = x.lastIndexOf(",") > x.lastIndexOf(".") ? x.replace(/\./g, "").replace(",", ".") : x.replace(/,/g, "");
     else if (/^\d{1,3}(,\d{3})+$/.test(x)) x = x.replace(/,/g, ""); else x = x.replace(",", ".");
     return /^-?\d+(\.\d+)?$/.test(x) ? +x : null; };
+  // Số gõ tay kiểu Việt Nam: 777.220,82 (dấu chấm hàng nghìn, dấu phẩy lẻ); vẫn nhận 777220.82 và 777,220.82.
+  const numVi = (s) => { s = String(s).replace(/\s/g, ""); if (/^\d{1,3}(\.\d{3})+(,\d+)?$/.test(s) || /^\d+,\d+$/.test(s) && !/^\d{1,3},\d{3}$/.test(s)) s = s.replace(/\./g, "").replace(",", "."); else s = s.replace(/,(?=\d{3}(\D|$))/g, ""); return /^\d+(\.\d+)?$/.test(s) ? +s : null; };
   // Ngày: ô ngày của Excel, "yyyy-mm-dd", hoặc "dd/mm/yyyy" (hay "mm/dd/yyyy" tuỳ lựa chọn).
   function dayOf(v, dmy) {
     if (v instanceof Date && !isNaN(v)) return isoD(new Date(v.getTime() + 60000));   // +1 phút: tránh lệch giây của Excel
@@ -247,7 +436,9 @@
     if ((m = s.match(/^(\d{1,2})[\/.-](\d{1,2})[\/.-](\d{4})/))) { const [d, mo] = dmy === "mdy" ? [+m[2], +m[1]] : [+m[1], +m[2]]; return mo >= 1 && mo <= 12 && d >= 1 && d <= 31 ? `${m[3]}-${pad(mo)}-${pad(d)}` : null; }
     return null;
   }
-  function parseUp() {
+  function parseUp() { return UP.memo || (UP.memo = parseUp0()); }
+  function parseUp0() {
+    let feeS = 0, vatS = 0, heavy = 0; const place = new Map();
     const map = new Map(); let bad = 0, skipOk = 0, badDay = 0, d1 = "", d2 = "", ambig = false, a = 0, b = 0;
     for (const r of UP.rows) {
       if (UP.kDay) { const m = String(r[UP.kDay] || "").trim().match(/^(\d{1,2})[\/.-](\d{1,2})[\/.-]\d{4}/); if (m) { ambig = true; if (+m[1] > 12) a++; if (+m[2] > 12) b++; } }
@@ -255,24 +446,41 @@
     for (const r of UP.rows) {
       if (UP.kOk && boolOf(r[UP.kOk]) === false) { skipOk++; continue; }
       const t = String(r[UP.kWb] || "").replace(/\s+/g, "").toUpperCase(), c = UP.kCod ? numOf(r[UP.kCod]) : null;
+      if (!t && c == null) continue;                         // dòng chỉ có công thức / bảng tra bên cạnh
       if (!t || c == null) { bad++; continue; }
+      if (UP.kFee) feeS += numOf(r[UP.kFee]) || 0; if (UP.kVat) vatS += numOf(r[UP.kVat]) || 0;
+      if (UP.kPlace) { const kg = numOf(r[UP.kKg]) || 0, k = r[UP.kPlace] + "|" + kg; if (kg > 0.5) heavy++; if (!place.has(k)) place.set(k, new Set()); place.get(k).add(c); }
       const d = UP.kDay ? dayOf(r[UP.kDay], UP.dmy) : null; if (UP.kDay && String(r[UP.kDay]).trim() && !d) badDay++;
       const o = map.get(t) || { c: 0, d: null }; o.c += c; if (d) o.d = d; map.set(t, o);
       if (d) { if (!d1 || d < d1) d1 = d; if (!d2 || d > d2) d2 = d; }
     }
     const tot = [...map.values()].reduce((s, o) => s + o.c, 0);
-    return { map, tot, bad, skipOk, skip: bad + skipOk, badDay, d1, d2, ambig: ambig && !(a && !b) && !(b && !a), hint: a && !b ? "dmy" : b && !a ? "mdy" : "" };
+    const feeRead = feeS > 0 && tot > 0, feePct = feeRead ? Math.round(feeS / tot * 1e4) / 100 : 1, vatPct = feeRead && vatS > 0 ? Math.round(vatS / feeS * 1e3) / 10 : 12;
+    const odd = [...place].filter(([, v]) => v.size > 1).map(([k]) => k.split("|")[0]);
+    return { feeRead, feePct, vatPct, odd, heavy, map, tot: r2(tot), bad, skipOk, skip: bad + skipOk, badDay, d1, d2, ambig: ambig && !(a && !b) && !(b && !a), hint: a && !b ? "dmy" : b && !a ? "mdy" : "" };
   }
   async function saveUp() {
-    const p = parseUp(), list = [...p.map].map(([t, o]) => ({ t, c: o.c, d: o.d || "" }));
-    Object.assign(UP, { busy: true, done: 0, total: list.length, err: "" }); paint();
+    const u = UP, p = parseUp(), ship = u.kind === "ship", by = ME.full_name || ME.email || null, list = [...p.map].map(([t, o]) => ship ? { t, f: r2(o.c) } : { t, c: r2(o.c), d: o.d || "" });
+    const dot = p.d1 && !NO_DOT ? dotFor(p) : null, dups = dupList().slice(0, 200).map((x) => ({ ...x, b: r2(p.map.get(x.t).c) }));
+    Object.assign(u, { busy: true, done: 0, total: list.length, err: "" }); paint();
+    const stop = (error) => { u.busy = false; u.err = isMissing(error) ? `Database chưa có phần đối soát: admin chạy file SQL ${ship ? "20261210010000_kqkd_real.sql" : "20261223160000_doi_soat_cod.sql"} trên Supabase rồi bấm lưu lại.` : `Đã lưu ${N(u.done)} / ${N(u.total)} mã thì dừng: ${esc(errVi(error))} Bấm Lưu để chạy lại (mã đã lưu sẽ được ghi đè, không bị trùng).`; paint(); };
     for (let i = 0; i < list.length; i += 2000) {
-      const { error } = await sb.rpc("cod_receipts_save", { p_rows: list.slice(i, i + 2000), p_carrier: "J&T", p_file: UP.name, p_by: ME.full_name || ME.email || null });
-      if (error) { UP.busy = false; UP.err = isMissing(error) ? "Database chưa có phần đối soát: admin chạy file SQL 20261223160000_doi_soat_cod.sql trên Supabase rồi bấm lưu lại." : `Đã lưu ${N(UP.done)} / ${N(UP.total)} mã thì dừng: ${esc(error.message)}. Bấm Lưu để chạy lại (mã đã lưu sẽ được ghi đè, không bị trùng).`; return paint(); }
-      UP.done = Math.min(list.length, i + 2000); paint();
+      const { error } = await sb.rpc(ship ? "ship_fees_save" : "cod_receipts_save", { p_rows: list.slice(i, i + 2000), p_carrier: "J&T", p_file: u.name, p_by: by });
+      if (error) return stop(error);
+      u.done = Math.min(list.length, i + 2000); paint();
     }
-    const name = UP.name; UP = null; Shell.toast(`Đã lưu ${N(list.length)} mã vận đơn của file ${name}.`);
-    FILES = null; loadFiles(); FILE = name; KIND = null; PAGE = 0; tab = "tq"; history.replaceState(null, "", "#tq"); load();
+    let id = null;
+    if (p.d1 && !NO_DOT) {
+      const r = await sb.rpc("jt_file_done", { p_kind: u.kind, p_name: u.name, p_dot: dot, p_d1: p.d1, p_d2: p.d2, p_fee_pct: ship ? null : p.feePct, p_vat_pct: ship ? null : p.vatPct, p_dups: dups, p_by: by });
+      if (r.error) return stop(r.error); id = r.data;
+    }
+    Shell.toast(`Đã lưu ${N(list.length)} mã vận đơn của file ${u.name}.`);
+    UP = null; await Promise.all([loadFiles(), NO_DOT ? null : loadDots()]);
+    if (UPQ.length) return nextUp();
+    KIND = null; PAGE = 0;
+    if (id != null) { FILE = null; tab = "dot"; const d = (DOTS || []).find((x) => x.id === id); if (d) MON = d.d2.slice(0, 7) + "-01"; history.replaceState(null, "", "#dot"); openDot(id); return load(); }
+    if (!ship) { FILE = u.name; tab = "tq"; history.replaceState(null, "", "#tq"); }
+    load();
   }
 
   // ---------- tải Excel ----------
@@ -301,11 +509,15 @@
   }
 
   // ---------- sự kiện ----------
+  function needTab() { if (tab === "file" && FILES === null) loadFiles(); if (tab !== "tq" && DOTS === null) loadDots(); }
   document.addEventListener("click", async (e) => {
     const b = e.target.closest("button"); if (!b) { if (arm) { arm = ""; paint(); } return; }
     if (arm && !b.dataset.del) { arm = ""; }
-    if (b.dataset.tab) { tab = b.dataset.tab; history.replaceState(null, "", "#" + tab); if (tab === "file" && FILES === null) loadFiles(); return paint(); }
-    if (b.id === "reload" || b.id === "reload2") { dbErr = ""; if (tab === "file") { FILES = null; loadFiles(); } return load(); }
+    if (b.dataset.tab) { tab = b.dataset.tab; history.replaceState(null, "", "#" + tab); if (tab === "dot") DOT = null; needTab(); window.scrollTo(0, 0); return paint(); }
+    if (b.dataset.dot) return openDot(+b.dataset.dot);
+    if (b.id === "dotBack") { DOT = null; dotMsg = null; return paint(); }
+    if (b.id === "dSave") return saveDot();
+    if (b.id === "reload" || b.id === "reload2") { dbErr = ""; if (tab !== "tq") { FILES = null; DOTS = null; needTab(); if (DOT) openDot(DOT); } return load(); }
     if (b.dataset.kind) { KIND = KIND === b.dataset.kind ? null : b.dataset.kind; PAGE = 0; return loadRows(); }
     if (b.id === "kAll") { KIND = null; PAGE = 0; return loadRows(); }
     if (b.id === "pgPrev") { PAGE = Math.max(0, PAGE - 1); return loadRows(); }
@@ -314,25 +526,27 @@
     if (b.dataset.view != null) { FILE = b.dataset.view; KIND = null; PAGE = 0; tab = "tq"; history.replaceState(null, "", "#tq"); window.scrollTo(0, 0); return load(); }
     if (b.id === "dsXlsx") return exportXlsx();
     if (b.id === "uSave") return saveUp();
-    if (b.id === "uCancel") { UP = null; return paint(); }
+    if (b.id === "uCancel") return nextUp();
     if (b.dataset.del != null) {
       const f = b.dataset.del; if (arm !== f) { arm = f; return paint(); }
-      arm = ""; const { data, error } = await sb.rpc("cod_receipts_delete_file", { p_file: f });
-      if (error) return Shell.toast("Chưa xoá được: " + error.message, { err: true });
-      Shell.toast(`Đã xoá ${N(data)} mã của file ${f}. Tải lại file nếu xoá nhầm.`); if (FILE === f) FILE = null; FILES = null; loadFiles(); return load();
+      arm = ""; const { data, error } = await sb.rpc(f.startsWith("ship:") ? "ship_fees_delete_file" : "cod_receipts_delete_file", { p_file: f.slice(f.indexOf(":") + 1) });
+      if (error) return Shell.toast("Chưa xoá được: " + errVi(error), { err: true });
+      Shell.toast(`Đã xoá ${N(data)} mã của file ${f.slice(f.indexOf(":") + 1)}. Tải lại file nếu xoá nhầm.`); if ("cod:" + FILE === f) FILE = null; FILES = null; DOTS = null; needTab(); if (UP) checkDup(); return load();
     }
     paint();
   });
   document.addEventListener("change", (e) => {
     const t = e.target;
-    if (t.id === "dsMon") { MON = t.value; store.set("mon", MON); KIND = null; PAGE = 0; return load(); }
-    if (t.id === "uFile" && t.files && t.files[0]) return readFile(t.files[0]);
+    if (t.id === "dsMon") { MON = t.value; store.set("mon", MON); KIND = null; PAGE = 0; if (tab === "dot") paint(); return load(); }
+    if (t.id === "uFile" && t.files && t.files[0]) return readFiles([...t.files]);
+    if (UP && t.id === "uKind") { UP.kind = t.value; UP.dot = null; pickCols(UP); return checkDup(); }
+    if (UP && t.id === "uDot") { UP.dot = t.value; return paint(); }
     const map = { uWb: "kWb", uCod: "kCod", uDay: "kDay", uOk: "kOk", uDmy: "dmy" };
-    if (UP && map[t.id]) { UP[map[t.id]] = t.value; return paint(); }
+    if (UP && map[t.id]) { UP[map[t.id]] = t.value; UP.memo = null; UP.mapOpen = true; if (t.id === "uWb") return checkDup(); return paint(); }
   });
-  window.addEventListener("hashchange", () => { const h = location.hash.slice(1); if (["tq", "file"].includes(h)) { tab = h; if (tab === "file" && FILES === null) loadFiles(); paint(); } });
+  window.addEventListener("hashchange", () => { const h = location.hash.slice(1); if (TABS.includes(h)) { tab = h; needTab(); paint(); } });
 
-  if (tab === "file") loadFiles();
+  needTab();
   await load();
 })();
 </script>

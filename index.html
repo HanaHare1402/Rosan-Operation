@@ -9,7 +9,7 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Be+Vietnam+Pro:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap">
-<script src="js/i18n.js?v=20261229f"></script>
+<script src="js/i18n.js?v=20261229g"></script>
 <link rel="icon" type="image/png" href="img/favicon.png">
 <link rel="stylesheet" href="css/app.css?v=20261228b">
 </head>
@@ -1592,7 +1592,7 @@ function shipCard(){
       <div class="formrow"><button type="button" class="btn" id="sfSave" ${SF.busy||!m.size||!tot?'disabled':''}>${SF.busy||`Lưu cước của ${N(m.size)} vận đơn`}</button><button type="button" class="btn ghost" id="sfCancel" ${SF.busy?'disabled':''}>Bỏ file này</button></div>`}
   const list=SF.files&&SF.files.length?`<div class="tw" style="margin-top:12px"><table><thead><tr><th class="l">File đã tải</th><th class="l">Hãng</th><th>Vận đơn</th><th>Tổng cước</th><th class="l">Lúc tải</th>${CAN_KSET?'<th></th>':''}</tr></thead><tbody>
     ${SF.files.map(f=>`<tr><td class="l">${esc(f.file||'(không tên)')}</td><td class="l">${esc(f.carrier||'')}</td><td>${N(f.n)}</td><td>${N(Math.round(f.fee))}</td><td class="l muted">${esc(new Date(f.at).toLocaleString('vi-VN'))}${f.by?' · '+esc(f.by):''}</td>${CAN_KSET?`<td class="actions"><button type="button" class="lnk ${SF.arm===f.file?'danger':''}" data-sfdel="${esc(f.file)}">${SF.arm===f.file?'Bấm lần nữa để xoá cước của file này':'Xoá'}</button></td>`:''}</tr>`).join('')}</tbody></table></div>`:'';
-  return `<div class="card c-blue" id="sf"><div class="cardhead"><div><h2>Cước vận chuyển thực tế ${tipT('Dòng “1. Chi phí vận chuyển” của báo cáo lấy cước thật từ các file này, ghép với đơn theo mã vận đơn. Mức cước / đơn trong thông số KPI chỉ dùng cho bảng KPI nhân sự.')}</h2><p class="hint keep">Tải file đối soát / bảng kê cước của hãng vận chuyển (J&amp;T, GPX…): cần cột <b>mã vận đơn</b> và cột <b>cước</b>. Tải lại file mới thì mã trùng được thay bằng số mới.</p></div></div>
+  return `<div class="card c-blue" id="sf"><div class="cardhead"><div><h2>Cước vận chuyển thực tế ${tipT('Dòng “1. Chi phí vận chuyển” của báo cáo lấy cước thật từ các file này, ghép với đơn theo mã vận đơn. Mức cước / đơn trong thông số KPI chỉ dùng cho bảng KPI nhân sự.')}</h2><p class="hint keep">Tải file đối soát / bảng kê cước của hãng vận chuyển (J&amp;T, GPX…): cần cột <b>mã vận đơn</b> và cột <b>cước</b>. Tải lại file mới thì mã trùng được thay bằng số mới. File cước <b>J&amp;T</b>: tải ở <a href="doisoat#file">Đối soát COD</a> để tính luôn số tiền J&amp;T phải chuyển, không cần tải lại ở đây.</p></div></div>
     ${need?'<div class="msg warn" role="status">Chưa dùng được: admin chạy file SQL 20261210010000_kqkd_real.sql trên Supabase trước.</div>':''}
     ${CAN_KSET&&!SF.rows?`<div class="formrow"><label for="sfFile" class="muted">Chọn file cước (.xlsx, .csv)</label><input type="file" id="sfFile" accept=".xlsx,.xls,.csv" style="max-width:100%"></div>`:''}${CAN_KSET?'':'<p class="muted">Chỉ admin và kế toán tải được file cước.</p>'}
     ${SF.msg?`<div class="msg ${SF.cls}" role="status">${SF.msg}</div>`:''}${prev}${SF.files===null&&!need?'<div class="skel" style="height:12px;margin-top:12px"></div>':list||(need?'':'<p class="muted" style="margin-top:12px">Chưa có file cước nào: báo cáo chưa trừ cước vận chuyển.</p>')}</div>`;
@@ -1608,7 +1608,7 @@ function sfRead(file){
     const keys=Object.keys(data[0]),nk=k=>k.normalize('NFC').toLowerCase().replace(/\s+/g,' ').trim(),find=(...c)=>keys.find(k=>c.some(x=>nk(k).includes(x)))||'';
     SF.rows=data;SF.keys=keys;SF.file=file.name;SF.kFee2='';
     SF.kWb=find('waybill','mã vận đơn','ma van don','tracking','vận đơn','awb')||keys[0];
-    SF.kFee=find('tổng cước','total fee','total freight','shipping fee','freight','cước','cuoc','phí vận chuyển','fee')||keys[Math.min(1,keys.length-1)];
+    SF.kFee=find('tổng cước','total shipping cost','total fee','total freight','shipping fee','freight','cước','cuoc','phí vận chuyển')||find('fee')||keys[Math.min(1,keys.length-1)];
     if(!SF.carrier)SF.carrier=/gpx/i.test(file.name)?'GPX':/j&?t|jnt/i.test(file.name)?'J&T':'';
     render()}catch(x){SF.rows=null;SF.msg='Không đọc được file: '+esc(x.message)+'. Kiểm tra file là .xlsx hoặc .csv.';SF.cls='neg';render()}};
   fr.readAsArrayBuffer(file);
