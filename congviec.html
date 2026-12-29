@@ -9,7 +9,7 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Be+Vietnam+Pro:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap">
-<script src="js/i18n.js?v=20261229c"></script>
+<script src="js/i18n.js?v=20261229d"></script>
 <link rel="icon" type="image/png" href="img/favicon.png">
 <link rel="stylesheet" href="css/app.css?v=20261228b">
 </head>
@@ -433,7 +433,7 @@
   function vPlan() {
     const list = filtered(), all = monTasks(MON), whoIds = [...new Set(all.map((t) => t.person_id || "none"))];
     const nextFree = !monTasks(mAdd(MON, 1)).length;
-    const bar = `<div class="stkbar">
+    let bar = `<div class="stkbar">
       <label class="sr-only" for="kWho">Người phụ trách</label><select id="kWho"><option value="">Mọi người</option>${whoIds.map((id) => `<option value="${esc(id)}" ${FL.who === id ? "selected" : ""}>${esc(id === "none" ? "Chưa giao" : pName(id))}</option>`).join("")}</select>
       <label class="sr-only" for="kSt">Trạng thái</label><select id="kSt">${[["", "Mọi trạng thái"], ["open", "Chưa xong"], ["late", "Quá hạn"], ["todo", "Chưa bắt đầu"], ["doing", "Đang làm"], ["done", "Hoàn thành"], ["cancel", "Huỷ"]].map(([k, l]) => `<option value="${k}" ${FL.st === k ? "selected" : ""}>${l}</option>`).join("")}</select>
       <input type="search" id="kQ" placeholder="Tìm việc, kết quả…" aria-label="Tìm việc" value="${esc(FL.q)}">
@@ -443,6 +443,8 @@
         ${IS_MGR ? `<button type="button" id="newMon">${nextFree ? `Tạo kế hoạch tháng ${mLabel(mAdd(MON, 1))} từ tháng này` : `Chép thêm việc tháng này sang tháng ${mLabel(mAdd(MON, 1))}`}</button>` : ""}
         ${IS_MGR ? '<button type="button" id="impBtn">Tải file kế hoạch (Excel)</button>' : ""}
         <button type="button" id="xlsx">Tải Excel tháng ${mLabel(MON)}</button></div></details></div>`;
+    if (!HAS_OWN) bar += IS_MGR ? '<div class="msg warn" style="margin:0 0 12px">Nhân sự chưa tự thêm được việc của mình. Admin chạy file SQL <b>20261229010000_nhan_su_tu_them_viec.sql</b> trong Supabase → SQL Editor, rồi tải lại trang.</div>'
+      : myPerson() ? '<div class="msg muted" style="margin:0 0 12px">Phần tự thêm việc chưa được bật nên chưa có nút Thêm việc. Nhờ quản lý bật giúp nhé.</div>' : "";
     if (!list.length) return bar + `<div class="card">${Shell.empty("inbox", all.length ? "Không có việc khớp bộ lọc" : "Tháng này chưa có việc", all.length ? "Bỏ bớt bộ lọc để xem thêm." : IS_MGR ? "Thêm việc hoặc tạo kế hoạch từ tháng trước." : "Quản lý chưa giao việc cho tháng này.", all.length ? '<button type="button" class="btn ghost sm" id="kClr">Bỏ lọc</button>' : "")}</div>`;
     const secs = []; for (const t of list) { const s = t.section || "Việc khác"; let g = secs.find((x) => x.s === s); if (!g) secs.push(g = { s, items: [] }); g.items.push(t); }
     const me = myPerson();
