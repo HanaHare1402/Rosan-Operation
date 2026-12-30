@@ -9,7 +9,7 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Be+Vietnam+Pro:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap">
-<script src="js/i18n.js?v=20261230d"></script>
+<script src="js/i18n.js?v=20261230e"></script>
 <link rel="icon" type="image/png" href="img/favicon.png">
 <link rel="stylesheet" href="css/app.css?v=20261229b">
 </head>
@@ -326,7 +326,7 @@
       ${tile("Đã chuyển tiền trong kỳ", T.has ? M(T.no) : "–", d("no"), ADEF.no)}
       ${tile("Cước chờ chốt", N(wn) + " đơn", wn ? `<span class="pill p-warn">tạm tính ${M(wv)}</span>` : '<span class="pill p-good">✓ không có</span>', ADEF.wait)}</div>`;
     const rows = AP.partners.map((p) => { const x = apAtR(p, K.a, K.b);
-      const tag = [!p.open_date ? '<span class="pill p-warn">Chưa nhập số dư đầu kỳ</span>' : !x.has ? `<span class="pill p-mute">Theo dõi từ ${dmy(p.open_date)}</span>` : "", !p.pay_cat && !p.pay_kw && !p.pay_fund ? '<span class="pill p-warn">Chưa nối Sổ thu chi</span>' : ""].filter(Boolean).join(" ");
+      const tag = [!p.open_date ? (CAN_EDIT ? `<button type="button" class="btn sm" data-apopen="${esc(p.id)}" aria-label="Nhập số dư đầu kỳ ${esc(p.name)}">Nhập số dư đầu kỳ</button>` : '<span class="pill p-warn">Chưa nhập số dư đầu kỳ</span>') : !x.has ? `<span class="pill p-mute">Theo dõi từ ${dmy(p.open_date)}</span>` : "", !p.pay_cat && !p.pay_kw && !p.pay_fund ? '<span class="pill p-warn">Chưa nối Sổ thu chi</span>' : ""].filter(Boolean).join(" ");
       const b = (o) => x.has ? `<td>${aCell(p, o, -1)}</td><td>${aCell(p, o, 1)}</td>` : '<td><span class="muted">–</span></td><td><span class="muted">–</span></td>';
       return `<tr><td class="l"><button type="button" class="lnk" data-sub="${esc(p.id)}" style="font-weight:600;padding-left:0">${esc(p.name)}</button><div class="sub2">${esc(p.id)} · TK 331${isTe(p) ? " · theo dõi bằng tệ" : ""}</div>${tag ? `<div style="margin-top:2px">${tag}</div>` : ""}</td>
         ${b(x.dau)}<td>${aCell(p, x.no, 0)}</td><td>${aCell(p, x.co, 0)}</td>${b(x.cuoi).replace(/<td>/g, '<td style="font-weight:600">')}</tr>`; }).join("");
@@ -347,9 +347,9 @@
       ${tile("Đầu kỳ", x.has ? aBal(p, x.dau) : "–", "", ADEF.dau)}
       ${tile(coLbl([p]) + " trong kỳ", v2(x.co), `Tiền hàng ${M(x.hang)} · cước ${M(x.cuoc)}${x.way ? `<br><span class="pill p-info">hàng chưa về ${M(x.way)}</span>` : ""}`, ADEF.co)}
       ${tile("Đã chuyển tiền trong kỳ", v2(x.no), ok ? apDelta(x.no.v, pv.no.v, K) : "", ADEF.no)}</div>`;
-    const acts = CAN_EDIT && !apForm ? `<div class="ctl"><button type="button" class="btn ghost sm" data-ap="set">Thiết lập</button><button type="button" class="btn sm" data-ap="v">+ Ghi khoản tăng / giảm</button></div>` : "";
-    const msgs = (!p.open_date ? `<div class="msg warn" role="status">Chưa có số dư đầu kỳ nên chưa tính được số còn phải trả. ${CAN_EDIT ? "Bấm “Thiết lập”, nhập ngày bắt đầu và số dư theo MISA." : "Kế toán cần nhập số dư đầu kỳ."}</div>` : "")
-      + (!p.pay_cat && !p.pay_kw && !p.pay_fund ? `<div class="msg warn" role="status">Chưa nối Sổ thu chi nên chưa có khoản đã trả tự động.${CAN_EDIT ? " Bấm “Thiết lập” để khai từ khoá." : ""}</div>` : "")
+    const acts = CAN_EDIT && !apForm ? `<div class="ctl"><button type="button" class="btn ghost sm" data-ap="set">${p.open_date ? "Sửa số dư đầu kỳ, thiết lập" : "Nhập số dư đầu kỳ"}</button><button type="button" class="btn sm" data-ap="v">+ Ghi khoản tăng / giảm</button></div>` : "";
+    const msgs = (!p.open_date ? `<div class="msg warn" role="status">Chưa có số dư đầu kỳ nên chưa tính được số còn phải trả. ${CAN_EDIT ? "Bấm “Nhập số dư đầu kỳ”, nhập ngày bắt đầu và số dư theo MISA." : "Kế toán cần nhập số dư đầu kỳ."}</div>` : "")
+      + (!p.pay_cat && !p.pay_kw && !p.pay_fund ? `<div class="msg warn" role="status">Chưa nối Sổ thu chi nên chưa có khoản đã trả tự động.${CAN_EDIT ? " Bấm nút phía trên để khai quỹ, khoản mục hoặc từ khoá." : ""}</div>` : "")
       + (p.wait_n ? `<div class="msg muted" role="note">${N(p.wait_n)} đơn đã về nhưng chưa chốt cước, tạm tính ${M(p.wait_v)} đ, <b>chưa tính vào công nợ</b>. Chốt ở <a class="lnk" style="padding:0" href="muahang">Mua hàng → Cước vận chuyển</a>.</div>` : "");
     // Số dư chạy tính trên toàn bộ phát sinh của kỳ, rồi mới lọc và chia trang.
     let ra = x.dau.a, rv = x.dau.v; const all = x.list.map((r) => { ra += r.s * r.a; rv += r.s * r.v; return { r, a: Math.abs(ra) < .005 ? 0 : ra, v: rv }; });
@@ -372,7 +372,7 @@
   function vApSet(p) {
     const u = isTe(p) ? "tệ" : "đồng";
     return `<form class="card" id="apForm" novalidate><div class="cardhead"><div><h2>Thiết lập công nợ · ${esc(p.name)}</h2></div></div>
-      <h3 style="margin:0 0 8px">1. Số dư đầu kỳ</h3><div class="form">${fin("apOd", "Theo dõi từ ngày *", p.open_date || curMonth, { type: "date" })}${fin("apOa", `Số dư trước ngày đó (${u}) *`, p.open_date ? S2(p.open_amt) || "0" : "", { num: 1, ph: "lấy từ MISA" })}${isTe(p) ? fin("apOv", "Quy ra đồng *", p.open_date ? S2(p.open_vnd) || "0" : "", { num: 1, ph: "để trống: web tự nhân tỷ giá" }) : ""}${fsel("apSide", "Số dư này là", +p.open_amt < 0 ? "no" : "co", [["co", "Công ty còn phải trả"], ["no", "Công ty đã trả trước"]])}</div>
+      <h3 style="margin:0 0 8px">1. Số dư đầu kỳ</h3><div class="form">${fin("apOd", "Theo dõi từ ngày *", p.open_date || kyOf(KY).a, { type: "date" })}${fin("apOa", `Số dư trước ngày đó (${u}) *`, p.open_date ? S2(p.open_amt) || "0" : "", { num: 1, ph: "lấy từ MISA" })}${isTe(p) ? fin("apOv", "Quy ra đồng *", p.open_date ? S2(p.open_vnd) || "0" : "", { num: 1, ph: "để trống: web tự nhân tỷ giá" }) : ""}${fsel("apSide", "Số dư này là", +p.open_amt < 0 ? "no" : "co", [["co", "Công ty còn phải trả"], ["no", "Công ty đã trả trước"]])}</div>
       <h3 style="margin:16px 0 8px">2. Tiền hàng mua hộ</h3><div class="form">${fsel("apGb", "Tính tiền hàng vào số phải trả", p.goods_by, [["ve", "Khi hàng về kho"], ["dat", "Ngay khi đặt hàng"], ["khong", "Không tính, chỉ theo dõi cước"]])}${fin("apName", "Tên hiện trên báo cáo *", p.name, { max: 120 })}</div>
       <h3 style="margin:16px 0 8px">3. Tìm khoản đã trả trong Sổ thu chi</h3><p class="hint keep">Khai một hoặc nhiều ô; khoản chi phải khớp mọi ô đã khai.</p><div class="form">${fin("apKw", "Từ khoá trong nội dung chi (cách nhau bằng dấu phẩy)", p.pay_kw, { ph: "VD " + p.id })}${fin("apCat", "Hạng mục chi (nhiều mục cách nhau bằng dấu chấm phẩy)", p.pay_cat)}${fsel("apFund", "Chi từ quỹ", p.pay_fund || "", [["", "Mọi quỹ"], ...AP.funds.map((f) => [f.id, f.name])])}</div>
       <div class="formrow" style="margin-top:8px"><button type="button" class="btn ghost sm" data-ap="try">Xem khoản khớp</button></div><div id="apTry" role="status" aria-live="polite"></div>${fbtn("Lưu thiết lập")}`;
@@ -682,6 +682,7 @@ Số của tháng này sẽ tự tính lại theo đơn hàng và sổ thu chi h
     if (t.closest("#reload") || t.closest("#reload2")) return tab === "mua" ? apLoad() : load();
     if (tab === "mua") {
       if (t.closest("#apXls")) return apXls();
+      const oq = t.closest("[data-apopen]"); if (oq) { go(oq.dataset.apopen); return apOpen({ k: "set" }); }
       const b = t.closest("[data-ap],[data-aptype],[data-apv],[data-apoff],[data-pgto]"), d = b && b.dataset;
       if (d) {
         if (d.pgto != null) { apPage = +d.pgto; paint(); const c = $("#view .tw"); if (c && c.getBoundingClientRect().top < 0) c.scrollIntoView({ block: "start" }); return; }
