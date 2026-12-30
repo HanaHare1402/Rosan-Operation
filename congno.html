@@ -9,7 +9,7 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Be+Vietnam+Pro:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap">
-<script src="js/i18n.js?v=20261230c"></script>
+<script src="js/i18n.js?v=20261230d"></script>
 <link rel="icon" type="image/png" href="img/favicon.png">
 <link rel="stylesheet" href="css/app.css?v=20261229b">
 </head>
@@ -262,15 +262,17 @@
     wait: "Đơn đã về kho nhưng hãng chưa có hoá đơn chốt cước. Cước này chưa tính vào công nợ; chốt hoá đơn ở Mua hàng → Cước vận chuyển thì tự vào.",
   };
   const ATYPE = { hang: ["Tiền hàng", "p-info"], cuoc: ["Cước", "p-warn"], tra: ["Đã chuyển tiền", "p-good"], hoan: ["Hoàn tiền hàng", "p-good"], tay: ["Ghi tay", "p-mute"] };
+  // Nhà cung cấp chỉ theo dõi tiền hàng (kế toán chốt 30/12/2026): bỏ cước ở cả phía phải trả và phía đã trả.
+  const NO_CUOC = new Set(["AFG"]), isCuoc = (x) => x.t === "cuoc" || x.t === "tra" && (x.doc === "Trả cước" || x.doc === "Cấn trừ");
   // Tên cột phải trả đi theo cách ghi tiền hàng đã chọn trong Thiết lập.
-  const coLbl = (ps) => { const g = new Set(ps.map((p) => p.goods_by).filter((k) => k !== "khong")); return !g.size ? "Cước vận chuyển" : g.size > 1 ? "Tiền hàng + cước" : g.has("ve") ? "Tiền hàng đã về + cước" : "Tiền hàng đã đặt + cước"; };
+  const coLbl = (ps) => { const g = new Set(ps.map((p) => p.goods_by).filter((k) => k !== "khong")); if (ps.length && ps.every((p) => NO_CUOC.has(p.id))) return g.has("ve") ? "Tiền hàng đã về" : g.has("dat") ? "Tiền hàng đã đặt" : "Phải trả thêm"; return !g.size ? "Cước vận chuyển" : g.size > 1 ? "Tiền hàng + cước" : g.has("ve") ? "Tiền hàng đã về + cước" : "Tiền hàng đã đặt + cước"; };
   const isTe = (p) => p.cur === "CNY", te = (v) => nf.format(Math.round((+v || 0) * 100) / 100) + " tệ";
   const apP = (id) => AP && AP.partners.find((x) => x.id === id);
   const apErrTxt = (e) => /ap_report|ap_try|ap_partners|ap_vouchers|schema cache|does not exist/i.test(e.message || "") ? "sql" : /row-level|permission/i.test(e.message || "") ? "Tài khoản này không có quyền sửa công nợ mua hàng." : /duplicate|unique/i.test(e.message || "") ? "Mã này đã có trong danh sách." : e.message || String(e);
   async function apLoad() {
     if (apBusy) return; apBusy = true; paint();
     const r = await sb.rpc("ap_report"); apBusy = false;
-    if (r.error) apErr = apErrTxt(r.error); else { apErr = ""; AP = r.data; apAt = new Date(); AP.rows.forEach((x) => { x.a = +x.a; x.v = +x.v; }); }
+    if (r.error) apErr = apErrTxt(r.error); else { apErr = ""; AP = r.data; apAt = new Date(); AP.rows = AP.rows.filter((x) => !NO_CUOC.has(x.p) || !isCuoc(x)); AP.partners.forEach((x) => { if (NO_CUOC.has(x.id)) { x.wait_n = 0; x.wait_v = 0; } }); AP.rows.forEach((x) => { x.a = +x.a; x.v = +x.v; }); }
     if (AP && tab === "mua" && sub && !apP(sub)) sub = null;
     paint();
   }
@@ -345,7 +347,7 @@
     const tiles = `<div class="kpis" style="grid-template-columns:repeat(auto-fit,minmax(170px,1fr))">
       ${tile("Còn phải trả cuối kỳ", x.has ? aBal(p, x.cuoi) : "–", ok ? apDelta(x.cuoi.v, pv.cuoi.v, K, true) : x.has ? "" : "Chưa nhập số dư đầu kỳ", ADEF.cuoi + (isTe(p) ? " " + ADEF.te : ""))}
       ${tile("Đầu kỳ", x.has ? aBal(p, x.dau) : "–", "", ADEF.dau)}
-      ${tile(coLbl([p]) + " trong kỳ", v2(x.co), `Tiền hàng ${M(x.hang)} · cước ${M(x.cuoc)}${x.way ? `<br><span class="pill p-info">hàng chưa về ${M(x.way)}</span>` : ""}`, ADEF.co)}
+      ${tile(coLbl([p]) + " trong kỳ", v2(x.co), `${NO_CUOC.has(p.id) ? "Không gồm cước vận chuyển" : `Tiền hàng ${M(x.hang)} · cước ${M(x.cuoc)}`}${x.way ? `<br><span class="pill p-info">hàng chưa về ${M(x.way)}</span>` : ""}`, ADEF.co)}
       ${tile("Đã chuyển tiền trong kỳ", v2(x.no), ok ? apDelta(x.no.v, pv.no.v, K) : "", ADEF.no)}</div>`;
     const acts = CAN_EDIT && !apForm ? `<div class="ctl"><button type="button" class="btn ghost sm" data-ap="set">Thiết lập</button><button type="button" class="btn sm" data-ap="v">+ Ghi khoản tăng / giảm</button></div>` : "";
     const msgs = (!p.open_date ? `<div class="msg warn" role="status">Chưa có số dư đầu kỳ nên chưa tính được số còn phải trả. ${CAN_EDIT ? "Bấm “Thiết lập”, nhập ngày bắt đầu và số dư theo MISA." : "Kế toán cần nhập số dư đầu kỳ."}</div>` : "")
