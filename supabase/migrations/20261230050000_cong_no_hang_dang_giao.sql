@@ -1,7 +1,7 @@
 -- Công nợ bán hàng: hàng đã gửi cho đơn vị vận chuyển, chưa giao thành công (trạng thái đang giao trên POS), tính theo tiền COD.
 --   * Số tại thời điểm xem, cùng cách tính dòng "Đang giao (chưa có kết quả)" của KQKD. KHÔNG cộng vào số phải thu.
 --   * Nhóm: J&T - Phi = thị trường Philippines, kênh Facebook + Mess (đơn chưa gắn kênh); Shopee; TikTok; còn lại xếp vào "Khác" theo thị trường.
---   * Chỉ admin, lãnh đạo, kế toán xem được (như doanh thu). Chỉ đọc, không sửa số liệu nào. Chạy lại nhiều lần không lỗi.
+--   * Chỉ admin, lãnh đạo, kế toán, kế toán viên xem được (như doanh thu). Chỉ đọc, không sửa số liệu nào. Chạy lại nhiều lần không lỗi.
 begin;
 
 create or replace function public.cong_no_nhom(p_market text, p_channel text) returns text
@@ -12,7 +12,7 @@ language sql immutable as $$
 create or replace function public.cong_no_dang_giao()
 returns table (nhom text, ten text, thang date, n bigint, vnd numeric, na bigint, va numeric, nb bigint, vb numeric, nc bigint, vc numeric)
 language sql stable security definer set search_path = public set jit = off as $$
-  with ok as (select (select public.has_role('admin', 'lanh_dao', 'ke_toan')) v, (now() at time zone 'Asia/Ho_Chi_Minh')::date t),
+  with ok as (select (select public.has_role('admin', 'lanh_dao', 'ke_toan', 'ke_toan_vien')) v, (now() at time zone 'Asia/Ho_Chi_Minh')::date t),
   f as (
     select public.cong_no_nhom(x.market_id, x.channel_id) g, x.market_id mk, date_trunc('month', x.day)::date m, x.n, x.rev * coalesce(k.rate_vnd, 1) v, ok.t - x.day tuoi
     from ok cross join lateral public.order_facts(case when ok.v then date '2000-01-01' end, ok.t + 2) x left join public.markets k on k.id = x.market_id
@@ -27,7 +27,7 @@ language sql stable security definer set search_path = public set jit = off as $
 create or replace function public.cong_no_dang_giao_don(p_nhom text default null, p_tuoi text default null, p_limit int default 50, p_offset int default 0)
 returns table (nhom text, ma_don text, van_don text, ngay date, so_ngay int, peso numeric, vnd numeric)
 language sql stable security definer set search_path = public set jit = off as $$
-  with ok as (select (now() at time zone 'Asia/Ho_Chi_Minh')::date t where (select public.has_role('admin', 'lanh_dao', 'ke_toan')))
+  with ok as (select (now() at time zone 'Asia/Ho_Chi_Minh')::date t where (select public.has_role('admin', 'lanh_dao', 'ke_toan', 'ke_toan_vien')))
   select public.cong_no_nhom(o.market_id, o.channel_id), o.pos_order_id, o.tracking, o.local_day, ok.t - o.local_day,
     coalesce(o.cod, o.total_price, 0) + coalesce(o.platform_fee, 0), round((coalesce(o.cod, o.total_price, 0) + coalesce(o.platform_fee, 0)) * coalesce(k.rate_vnd, 1))
   from ok join public.orders o on o.status = 2 left join public.markets k on k.id = o.market_id
