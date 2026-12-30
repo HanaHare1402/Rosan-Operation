@@ -45,7 +45,9 @@
   const CAN_EDIT = ["admin", "ke_toan", "ke_toan_vien"].includes(ME.role);
   const CAN_DEL = ["admin", "ke_toan"].includes(ME.role);
   // Số tự tính (có doanh thu bán hàng): admin, lãnh đạo, kế toán. Chốt / mở chốt tháng: admin, kế toán (file SQL 20261224010000_cong_no_jt.sql).
-  const SEE_AUTO = ["admin", "lanh_dao", "ke_toan"].includes(ME.role);
+  let SEE_AUTO = ["admin", "lanh_dao", "ke_toan"].includes(ME.role);
+  // Kế toán viên: xem được sau khi chạy SQL 20261230080000. Hỏi thử một khoảng ngày rỗng; chưa chạy thì giữ như cũ (chưa chốt = ẩn).
+  async function ktvSee() { if (ME.role !== "ke_toan_vien" || SEE_AUTO) return; const r = await sb.rpc("cong_no_cuoc", { p_from: curMonth, p_to: curMonth }); if (!r.error) SEE_AUTO = true; }
   // Đối tác chỉ tự tính "Đã trả" từ sổ thu chi (Thuận Phong): kế toán viên cũng xem được.
   const seeAuto = (p) => SEE_AUTO || (p.auto === "co" && ME.role === "ke_toan_vien");
   const CAN_LOCK = ["admin", "ke_toan"].includes(ME.role);
@@ -113,7 +115,7 @@
 
   async function load() {
     loading = true; paint();
-    const r = await sb.from("cong_no").select("*").eq("kind", "ban").order("partner").order("month");
+    const [r] = await Promise.all([sb.from("cong_no").select("*").eq("kind", "ban").order("partner").order("month"), ktvSee()]);
     loading = false;
     if (r.error) { dbErr = /cong_no|relation|schema cache|does not exist/i.test(r.error.message || "") ? "sql" : r.error.message; ROWS = []; }
     else { dbErr = ""; ROWS = r.data || []; loadedAt = new Date(); AUTO.clear(); AUTO_HAVE.clear(); COP.clear(); }
@@ -144,8 +146,9 @@
   }
   // Chi phí vận chuyển J&T - Phi = dòng 1 + 3 của KQKD: thị trường Philippines, kênh Facebook + Mess (không gồm Shopee, TikTok).
   // Dùng đúng nguồn của KQKD, hỏi từng đợt 7 ngày vì hỏi cả tháng thì database quá giờ. Lỗi hẳn thì báo lỗi, không thay bằng số ước tính.
-  let NO_V2 = false, NO_SJ = false, shipRun = 0;
+  let NO_V2 = false, NO_SJ = false, NO_CC = false, shipRun = 0;
   async function shipRows(f, t) {
+    if (!NO_CC) { const r = await sb.rpc("cong_no_cuoc", { p_from: f.slice(0, 10), p_to: t.slice(0, 10) }); if (!r.error) return (r.data || []).map((x) => ({ ship_ok: x.fee, n_fee: x.n_fee, miss_ok: x.miss })); if (/schema cache|could not find/i.test(r.error.message || "")) NO_CC = true; else throw r.error; }
     const a = { p_from: f, p_to: t, p_project: null, p_market: "ph", p_channel: "fb,__none" };
     if (!NO_SJ) { const r = await sb.rpc("ship_real_report_json", a); if (!r.error) return r.data || []; if (/schema cache|could not find/i.test(r.error.message || "")) NO_SJ = true; else throw r.error; }
     const out = [];

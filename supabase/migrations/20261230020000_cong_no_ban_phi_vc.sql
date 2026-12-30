@@ -19,7 +19,7 @@ end $$;
 create or replace function public.cong_no_auto_v2(p_partner text, p_from date, p_to date)
 returns table (month date, ps_no numeric, ps_co numeric, php numeric, rate numeric, rate_closed boolean, n_don bigint, n_txn bigint)
 language sql stable security definer set search_path = public set jit = off as $$
-  with ok as (select (select public.has_role('admin', 'lanh_dao', 'ke_toan')) or (p_partner = 'thuan-phong' and (select public.has_role('ke_toan_vien'))) as v),
+  with ok as (select (select public.has_role('admin', 'lanh_dao', 'ke_toan', 'ke_toan_vien')) or (p_partner = 'thuan-phong' and (select public.has_role('ke_toan_vien'))) as v),
   mm as (select g::date as m from ok, generate_series(date_trunc('month', p_from)::date, (date_trunc('month', p_to) - interval '1 day')::date, interval '1 month') g
     where ok.v and p_partner in ('jt-phi', 'thuan-phong') and p_to > p_from and p_to <= p_from + 1200),
   rng as (select min(m) as a, (max(m) + interval '1 month')::date as b from mm),

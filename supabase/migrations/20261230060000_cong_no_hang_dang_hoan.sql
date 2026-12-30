@@ -1,6 +1,6 @@
 -- Công nợ bán hàng: hàng đang hoàn, chưa về kho = đơn trạng thái "Đang hoàn" trên POS (4), tính theo giá bán = tiền COD trên đơn (cùng cách tính với phần Hàng đang giao).
 --   * Khi POS chuyển sang "Đã hoàn" (5) thì đơn ra khỏi danh sách. Đơn "Hoàn 1 phần" (15) không tính vì không biết món nào quay về.
---   * Số tại thời điểm xem, để riêng, không cộng vào số phải thu. Chỉ admin, lãnh đạo, kế toán xem được. Chỉ đọc. Chạy lại nhiều lần không lỗi.
+--   * Số tại thời điểm xem, để riêng, không cộng vào số phải thu. Chỉ admin, lãnh đạo, kế toán, kế toán viên xem được. Chỉ đọc. Chạy lại nhiều lần không lỗi.
 --   * Cần chạy 20261230050000_cong_no_hang_dang_giao.sql trước (dùng chung cách chia nhóm đối tác).
 begin;
 do $$ begin if to_regprocedure('public.cong_no_nhom(text,text)') is null then
@@ -10,7 +10,7 @@ do $$ begin if to_regprocedure('public.cong_no_nhom(text,text)') is null then
 create or replace function public.cong_no_dang_hoan()
 returns table (nhom text, ten text, thang date, n bigint, vnd numeric, na bigint, va numeric, nb bigint, vb numeric, nc bigint, vc numeric)
 language sql stable security definer set search_path = public set jit = off as $$
-  with ok as (select (select public.has_role('admin', 'lanh_dao', 'ke_toan')) v, (now() at time zone 'Asia/Ho_Chi_Minh')::date t),
+  with ok as (select (select public.has_role('admin', 'lanh_dao', 'ke_toan', 'ke_toan_vien')) v, (now() at time zone 'Asia/Ho_Chi_Minh')::date t),
   f as (
     select public.cong_no_nhom(x.market_id, x.channel_id) g, x.market_id mk, date_trunc('month', x.day)::date m, x.n, x.rev * coalesce(k.rate_vnd, 1) v, ok.t - x.day tuoi
     from ok cross join lateral public.order_facts(case when ok.v then date '2000-01-01' end, ok.t + 2) x left join public.markets k on k.id = x.market_id
@@ -25,7 +25,7 @@ language sql stable security definer set search_path = public set jit = off as $
 create or replace function public.cong_no_dang_hoan_don(p_nhom text default null, p_tuoi text default null, p_limit int default 50, p_offset int default 0)
 returns table (nhom text, ma_don text, van_don text, ngay date, so_ngay int, peso numeric, vnd numeric, hang text)
 language sql stable security definer set search_path = public set jit = off as $$
-  with ok as (select (now() at time zone 'Asia/Ho_Chi_Minh')::date t where (select public.has_role('admin', 'lanh_dao', 'ke_toan'))),
+  with ok as (select (now() at time zone 'Asia/Ho_Chi_Minh')::date t where (select public.has_role('admin', 'lanh_dao', 'ke_toan', 'ke_toan_vien'))),
   d as materialized (
     select o.*, ok.t - o.local_day tuoi from ok join public.orders o on o.status = 4
     where (p_nhom is null or public.cong_no_nhom(o.market_id, o.channel_id) = p_nhom)
