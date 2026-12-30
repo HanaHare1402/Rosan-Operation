@@ -1,5 +1,9 @@
 // Từ điển Tiếng Việt → English cho js/i18n.js. Sinh tự động từ chữ trên các trang; sửa bản dịch ngay trong file này.
 window.I18N_EN = {
+"2. Tiền hàng mua hộ và cước": "2. Purchased goods and freight",
+"Tính cước vào số phải trả": "Add freight to payables",
+"Khi hàng về kho, theo cước nhập trên đơn": "When goods arrive, using freight entered on the order",
+"Khi chốt hoá đơn cước": "When the freight bill is locked",
 "Tổng tiền hàng đang hoàn": "Total value of returns in transit",
 "Hàng đang hoàn, chưa về kho": "Returns in transit, not back in warehouse",
 "Hàng đang hoàn": "Returns in transit",
