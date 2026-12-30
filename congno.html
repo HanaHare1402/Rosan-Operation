@@ -9,7 +9,7 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Be+Vietnam+Pro:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap">
-<script src="js/i18n.js?v=20261230f"></script>
+<script src="js/i18n.js?v=20261230g"></script>
 <link rel="icon" type="image/png" href="img/favicon.png">
 <link rel="stylesheet" href="css/app.css?v=20261229b">
 </head>
@@ -106,7 +106,7 @@
   // Số tự tính (J&T - Phi) theo tháng: "pid|tháng" → { ps_no, ps_co, php, rate, rate_closed, n_don, n_txn }.
   const AUTO = new Map(), AUTO_HAVE = new Set(); let autoErr = "", autoBusy = 0;
 
-  const parseHash = () => { const [t, d] = location.hash.slice(1).split("/"); return TABS.some((x) => x[0] === t) ? { t, d: t === "mua" ? (d ? decodeURIComponent(d) : null) : BAN.some((x) => x.id === d) ? d : null } : null; };
+  const parseHash = () => { const [t, d] = location.hash.slice(1).split("/"); return TABS.some((x) => x[0] === t) ? { t, d: t === "mua" ? (d ? decodeURIComponent(d) : null) : BAN.some((x) => x.id === d) || d === "dang-giao" ? d : null } : null; };
   const h0 = parseHash();
   let tab = h0 ? h0.t : store.get("congno_tab", "ban"), sub = h0 ? h0.d : null;
   if (!TABS.some((t) => t[0] === tab)) tab = "ban";
@@ -119,6 +119,7 @@
     else { dbErr = ""; ROWS = r.data || []; loadedAt = new Date(); AUTO.clear(); AUTO_HAVE.clear(); }
     paint();
     if (!dbErr) loadAuto();
+    dgLoad();
   }
   const rowOf = (pid, m) => ROWS.find((x) => x.partner === pid && x.month === m) || null;
   // Tháng bắt đầu theo dõi: đối tác tự tính = tháng đầu có nhập số dư đầu kỳ; đối tác nhập tay = tháng đầu có số.
@@ -230,12 +231,13 @@
     $("#bar").innerHTML = tab === "mua" ? (AP && !apErr ? apBar() : "") : dbErr || (loading && !loadedAt) ? "" : `<div class="stkbar"><label class="sr-only" for="cnMon">Tháng</label>
       <select id="cnMon">${ms.slice().reverse().map((m) => `<option value="${m}" ${m === MON ? "selected" : ""}>Tháng ${mLabel(m)}${m === curMonth ? " (tháng này)" : ""}</option>`).join("")}</select>
       ${sub ? "" : '<button type="button" class="btn ghost sm" id="cnXls">Xuất Excel</button>'}</div>`;
+    if (tab === "ban" && sub === "dang-giao") $("#bar").innerHTML = "";
     const fT = tab === "mua" ? apAt : loadedAt;
     $("#fresh").innerHTML = (tab === "mua" ? apBusy : loading) ? '<span class="muted">Đang tải…</span>' : fT ? `<span class="muted">Cập nhật ${pad(fT.getHours())}:${pad(fT.getMinutes())}</span><button type="button" class="ibtn sm" id="reload" aria-label="Tải lại" title="Tải lại">${Shell.icon ? Shell.icon("refresh") : "↻"}</button>` : "";
     const keep = document.activeElement && document.activeElement.id;
     $("#view").innerHTML = tab === "ban" ? vBan() : vMua();
     if (keep && keep.startsWith("cf") && $("#" + keep)) $("#" + keep).focus();
-    else if (tab === "mua" && /^(ap(Ky|A|B)|pg)/.test(keep || "")) { const e = $("#" + keep); (e && !e.disabled ? e : $(".pager .on") || $("#apKy") || document.body).focus({ preventScroll: true }); }
+    else if (/^(ap(Ky|A|B)|pg|dgG)/.test(keep || "")) { const e = $("#" + keep); (e && !e.disabled ? e : $(".pager .on") || $("#apKy") || document.body).focus({ preventScroll: true }); }
   }
   // ---------- CÔNG NỢ MUA HÀNG (tài khoản 331, SQL 20261230000000_cong_no_mua_hang.sql) ----------
   // Số lấy từ Mua hàng (tiền hàng, cước đã chốt) và Sổ thu chi (đã trả). Dương = còn phải trả, âm = trả trước.
@@ -443,7 +445,68 @@
     if (loading && !loadedAt) return `<div class="kpis kpis4">${'<div class="kpi"><div class="skel" style="height:12px;width:55%"></div><div class="skel" style="height:26px;width:70%;margin-top:10px"></div></div>'.repeat(3)}</div><div class="card"><p class="muted" role="status">Đang tải công nợ…</p><div class="skel" style="height:160px;margin-top:10px"></div></div>`;
     if (dbErr === "sql") return `<div class="card">${Shell.empty("alert", "Chưa bật phần Công nợ trên database", "Admin chạy file SQL <b>20261224000000_cong_no.sql</b> trong Supabase → SQL Editor, rồi tải lại trang.", '<button type="button" class="btn ghost sm" id="reload2">Tải lại</button>')}</div>`;
     if (dbErr) return `<div class="card">${Shell.empty("alert", "Không tải được công nợ", esc(dbErr) + ". Thử tải lại trang; nếu vẫn lỗi, gửi thông báo này cho người hỗ trợ.", '<button type="button" class="btn ghost sm" id="reload2">Tải lại</button>')}</div>`;
-    return sub ? vPartner(BAN.find((x) => x.id === sub)) : vOverview();
+    return sub === "dang-giao" ? vDg() : sub ? vPartner(BAN.find((x) => x.id === sub)) : vOverview();
+  }
+  // ---------- HÀNG ĐANG GIAO (SQL 20261230050000_cong_no_hang_dang_giao.sql) ----------
+  // Đơn đã gửi cho đơn vị vận chuyển, chưa có kết quả giao, theo tiền COD. Số tại lúc xem; không cộng vào phải thu.
+  let DG = null, dgErr = "", dgRun = 0, dgLd = 0, dgG = "", dgT = "", dgPage = 0, dgPer = 50, dgRows = null, dgLErr = "", dgBusy = false;
+  const DGDEF = {
+    all: "Đơn đã gửi cho đơn vị vận chuyển nhưng POS vẫn để trạng thái Đã gửi hàng (chưa giao thành công, chưa hoàn), tính theo tiền COD, quy đổi theo tỷ giá thị trường. Cùng cách tính dòng “Đang giao (chưa có kết quả)” của KQKD, nhưng gộp mọi tháng.",
+    old: "Đơn tạo hơn 15 ngày mà vẫn chưa có kết quả: nên hỏi lại đơn vị vận chuyển, có thể thất lạc hoặc POS chưa cập nhật.",
+  };
+  const dgName = (g) => { const p = BAN.find((x) => x.id === g); if (p) return p.name; const x = (DG || []).find((y) => y.nhom === g); return "Khác" + (x && x.ten ? " · " + x.ten : ""); };
+  async function dgLoad() {
+    if (!SEE_AUTO) return; const me = ++dgLd, r = await sb.rpc("cong_no_dang_giao"); if (me !== dgLd) return;
+    if (r.error) dgErr = /cong_no_dang_giao|schema cache/i.test(r.error.message || "") ? "sql" : /timeout|57014/i.test(r.error.message || "") ? "Database đang bận nên quá giờ. Bấm nút tải lại ở góc trên để thử lại." : r.error.message;
+    else { dgErr = ""; DG = (r.data || []).map((x) => { ["n", "vnd", "na", "va", "nb", "vb", "nc", "vc"].forEach((k) => { x[k] = +x[k] || 0; }); x.thang = String(x.thang).slice(0, 10); return x; }); }
+    if (tab === "ban" && !form) paint(); if (sub === "dang-giao") dgList();
+  }
+  const dgSum = (rows) => rows.reduce((t, x) => { Object.keys(t).forEach((k) => { t[k] += x[k]; }); return t; }, { n: 0, vnd: 0, na: 0, va: 0, nb: 0, vb: 0, nc: 0, vc: 0 });
+  function dgGroups() { const m = new Map(); (DG || []).forEach((x) => { if (!m.has(x.nhom)) m.set(x.nhom, []); m.get(x.nhom).push(x); });
+    const ix = (g) => { const i = BAN.findIndex((p) => p.id === g); return i < 0 ? 99 : i; }; return [...m].map(([g, rows]) => ({ g, t: dgSum(rows) })).sort((a, b) => ix(a.g) - ix(b.g) || b.t.vnd - a.t.vnd); }
+  const dgCell = (n, v, warn) => n ? `${M(v)}<div class="sub2">${warn ? `<span class="pill p-warn">${N(n)} đơn</span>` : N(n) + " đơn"}</div>` : '<span class="muted">–</span>';
+  function vDgCard() {
+    if (!SEE_AUTO) return "";
+    const H = (x, act) => `<div class="card"><div class="cardhead"><div><h2>Hàng đang giao, chưa giao thành công ${tip(DGDEF.all)}</h2></div>${act || ""}</div>${x}</div>`;
+    if (dgErr === "sql") return H(Shell.empty("alert", "Chưa bật phần này trên database", "Admin chạy file SQL <b>20261230050000_cong_no_hang_dang_giao.sql</b> trong Supabase → SQL Editor, rồi tải lại trang.", ""));
+    if (dgErr) return H(`<div class="msg warn" role="status">Chưa tải được: ${esc(dgErr)}</div>`);
+    if (!DG) return H('<p class="muted" role="status">Đang tính tiền hàng đang giao…</p><div class="skel" style="height:90px;margin-top:10px"></div>');
+    const G = dgGroups(), T = dgSum(DG), mo = dgSum(DG.filter((x) => x.thang === MON && x.nhom === "jt-phi"));
+    if (!T.n) return H(Shell.empty("check", "Không có đơn nào đang giao", "Mọi đơn đã gửi đều có kết quả giao hoặc hoàn.", ""));
+    const row = (x, name, b) => `<tr><td class="l">${name}</td><td>${b}${N(x.n)}${b && "</b>"}</td><td><b>${M(x.vnd)}</b></td><td>${dgCell(x.na, x.va)}</td><td>${dgCell(x.nb, x.vb)}</td><td>${dgCell(x.nc, x.vc, true)}</td></tr>`;
+    return H(`<div class="msg info keep" role="note">Số tại lúc xem, gộp mọi tháng và <b>chưa tính vào số phải thu</b>. Khi đơn giao thành công, tiền tự chuyển sang “Phải thu trong kỳ” của tháng tạo đơn.</div>
+      <div class="tw"><table><thead><tr><th class="l">Đối tác</th><th>Số đơn</th><th>Tiền COD (đồng)</th><th>Đến 7 ngày</th><th>8 – 15 ngày</th><th>Trên 15 ngày ${tip(DGDEF.old)}</th></tr></thead>
+      <tbody>${G.map(({ g, t }) => row(t, `<button type="button" class="lnk" data-dg="${esc(g)}" style="font-weight:600;padding-left:0">${esc(dgName(g))}</button>`, "")).join("")}</tbody><tfoot>${row(T, "<b>Tổng cộng</b>", "<b>")}</tfoot></table></div>
+      <p class="hint keep" style="margin-top:8px">Số ngày tính từ ngày tạo đơn. Riêng J&T - Phi, đơn tạo tháng ${mLabel(MON)}: ${N(mo.n)} đơn, ${M(mo.vnd)} đ.</p>`, '<div class="ctl"><button type="button" class="btn ghost sm" data-dg="">Xem từng đơn</button></div>');
+  }
+  const DGT = [["", "Tất cả"], ["a", "Đến 7 ngày"], ["b", "8 – 15 ngày"], ["c", "Trên 15 ngày"]];
+  function dgCount() { const t = dgSum((DG || []).filter((x) => !dgG || x.nhom === dgG)); return { "": [t.n, t.vnd], a: [t.na, t.va], b: [t.nb, t.vb], c: [t.nc, t.vc] }; }
+  async function dgList() {
+    const me = ++dgRun; dgBusy = true; dgLErr = ""; paint();
+    const r = await sb.rpc("cong_no_dang_giao_don", { p_nhom: dgG || null, p_tuoi: dgT || null, p_limit: dgPer, p_offset: dgPage * dgPer }); if (me !== dgRun) return;
+    dgBusy = false; if (r.error) dgLErr = "Chưa tải được danh sách. Bấm nút tải lại ở góc trên để thử lại."; else dgRows = r.data || []; if (sub === "dang-giao") paint();
+  }
+  function vDg() {
+    const cr = `<nav class="crumbs" aria-label="Đường dẫn"><button type="button" class="lnk" data-sub="">Công nợ bán hàng</button><span aria-hidden="true">›</span><span>Hàng đang giao</span></nav>`;
+    if (!SEE_AUTO || dgErr || !DG) return cr + (vDgCard() || `<div class="card">${Shell.empty("lock", "Tài khoản này không xem được phần này", "Chỉ admin, ban lãnh đạo và kế toán xem được tiền hàng đang giao.", "")}</div>`);
+    const G = dgGroups(), C = dgCount(), total = C[dgT][0];
+    const seg = `<div class="seg" role="group" aria-label="Lọc theo số ngày" style="margin:0 0 12px">${DGT.map(([k, l]) => `<button type="button" data-dgt="${k}" class="${dgT === k ? "on" : ""}" aria-pressed="${dgT === k}">${l} · ${N(C[k][0])}</button>`).join("")}</div>`;
+    const body = (dgRows || []).map((x) => `<tr><td class="l">${esc(x.van_don || "chưa có mã")}<div class="sub2">Đơn ${esc(x.ma_don)}</div></td><td class="l">${esc(dgName(x.nhom))}</td><td class="l">${dmy(String(x.ngay).slice(0, 10))}</td><td>${x.so_ngay > 15 ? `<span class="pill p-warn">${N(x.so_ngay)} ngày</span>` : N(x.so_ngay) + " ngày"}</td><td>${nf.format(+x.peso || 0)}</td><td><b>${M(x.vnd)}</b></td></tr>`).join("");
+    return `${cr}<div class="card"><div class="cardhead"><div><h2>Hàng đang giao, chưa giao thành công ${tip(DGDEF.all)}</h2></div><div class="ctl"><label class="sr-only" for="dgG">Đối tác</label><select id="dgG"><option value="">Mọi đối tác</option>${G.map(({ g }) => `<option value="${esc(g)}" ${g === dgG ? "selected" : ""}>${esc(dgName(g))}</option>`).join("")}</select><button type="button" class="btn ghost sm" id="dgXls">Xuất Excel</button></div></div>
+      <div class="msg muted" role="status"><b>${N(total)} đơn</b>, tổng <b>${M(C[dgT][1])} đ</b>. Đơn lâu nhất ở trên.</div>${seg}
+      ${dgLErr ? `<div class="msg warn" role="status">${dgLErr}</div>` : !dgRows ? '<p class="muted" role="status">Đang tải danh sách đơn…</p><div class="skel" style="height:160px;margin-top:10px"></div>' : !total ? Shell.empty("check", "Không có đơn nào", "Không có đơn đang giao khớp bộ lọc này.", "")
+        : `<div class="tw ${dgBusy ? "pgbusy" : ""}" aria-busy="${dgBusy}"><table><thead><tr><th class="l">Mã vận đơn</th><th class="l">Đối tác</th><th class="l">Ngày tạo đơn</th><th>Đã</th><th>COD (nguyên tệ)</th><th>COD (đồng)</th></tr></thead><tbody>${body}</tbody></table></div>${total > 25 ? Shell.pager({ page: dgPage, per: dgPer, total }) : ""}`}</div>`;
+  }
+  let dgX = false;
+  async function dgExport() {
+    if (typeof XLSX === "undefined" || dgX) return Shell.toast(dgX ? "Đang xuất, đợi một chút nhé." : "Chưa tải xong thư viện Excel, thử lại sau vài giây.");
+    dgX = true; Shell.toast("Đang lấy danh sách đơn để xuất Excel…"); const all = [], g = dgG, t = dgT;
+    for (let i = 0; ; i += 1000) { const r = await sb.rpc("cong_no_dang_giao_don", { p_nhom: g || null, p_tuoi: t || null, p_limit: 1000, p_offset: i }); if (r.error) { dgX = false; return Shell.toast("Chưa xuất được vì tải danh sách bị lỗi. Thử lại sau ít phút.", { err: true }); } all.push(...(r.data || [])); if ((r.data || []).length < 1000) break; }
+    dgX = false; const n = new Date(), rows = [["HÀNG ĐANG GIAO, CHƯA GIAO THÀNH CÔNG"], [`${g ? dgName(g) : "Mọi đối tác"}; ${DGT.find((x) => x[0] === t)[1]}; số lúc ${pad(n.getHours())}:${pad(n.getMinutes())} ngày ${dmy(isoD(n))}`], [], ["Mã vận đơn", "Mã đơn", "Đối tác", "Ngày tạo đơn", "Số ngày", "COD (nguyên tệ)", "COD (đồng)"],
+      ...all.map((x) => [x.van_don || "", x.ma_don, dgName(x.nhom), dmy(String(x.ngay).slice(0, 10)), +x.so_ngay, +x.peso || 0, +x.vnd || 0]), ["Tổng cộng", "", "", "", "", "", all.reduce((a, x) => a + (+x.vnd || 0), 0)]];
+    const ws = XLSX.utils.aoa_to_sheet(rows); ws["!cols"] = [20, 16, 18, 14, 10, 16, 18].map((wch) => ({ wch }));
+    for (let i = 4; i < rows.length; i++) for (const c of [5, 6]) { const q = ws[XLSX.utils.encode_cell({ r: i, c })]; if (q && typeof q.v === "number") q.z = c === 5 ? "#,##0.##" : "#,##0"; }
+    const wb = XLSX.utils.book_new(); XLSX.utils.book_append_sheet(wb, ws, "Dang giao"); XLSX.writeFile(wb, `hang-dang-giao-${isoD(n)}.xlsx`); Shell.toast(`Đã xuất ${N(all.length)} đơn.`);
   }
   function vOverview() {
     const T = total(MON), Pv = total(mAdd(MON, -1)), prev = Pv.has ? Pv : null;
@@ -464,7 +527,7 @@
       <div class="tw"><table><thead><tr><th class="l">Đối tác</th><th>Đầu kỳ ${tip(DEF.dau)}</th><th>Phải thu trong kỳ ${tip(DEF.no)}</th><th>Đã trả trong kỳ ${tip(DEF.co)}</th><th>Chi phí vận chuyển ${tip(DEF.vc)}</th><th>Còn phải thu cuối kỳ ${tip(DEF.cuoi)}</th>${CAN_EDIT ? '<th><span class="sr-only">Thao tác</span></th>' : ""}</tr></thead>
         <tbody>${rows}</tbody>
         <tfoot><tr><td class="l"><b>Tổng cộng</b></td><td><b>${T.has ? bal(T.dau) : "–"}</b></td><td><b>${T.has ? M(T.no) : "–"}</b></td><td><b>${T.has ? M(T.co) : "–"}</b></td><td><b>${T.has ? M(T.vc) : "–"}</b></td><td><b>${T.has ? bal(T.cuoi) : "–"}</b></td>${CAN_EDIT ? "<td></td>" : ""}</tr></tfoot>
-      </table></div>${T.wait ? '<p class="muted" role="status" style="margin-top:8px"><span class="spin" aria-hidden="true"></span>Đang tính chi phí vận chuyển J&T, có thể mất vài chục giây…</p>' : ""}${T.out.length ? `<p class="hint keep" style="margin-top:8px">Tổng cộng chưa gồm: ${T.out.map(esc).join(", ")} (chưa nhập số dư đầu kỳ${SEE_AUTO ? "" : " hoặc tháng chưa chốt"}).</p>` : ""}</div>`;
+      </table></div>${T.wait ? '<p class="muted" role="status" style="margin-top:8px"><span class="spin" aria-hidden="true"></span>Đang tính chi phí vận chuyển J&T, có thể mất vài chục giây…</p>' : ""}${T.out.length ? `<p class="hint keep" style="margin-top:8px">Tổng cộng chưa gồm: ${T.out.map(esc).join(", ")} (chưa nhập số dư đầu kỳ${SEE_AUTO ? "" : " hoặc tháng chưa chốt"}).</p>` : ""}</div>${vDgCard()}`;
   }
   // Ô số: số dư (đầu / cuối kỳ) và phát sinh, kèm lý do khi chưa có số.
   function balCell(x, k) {
@@ -694,6 +757,12 @@ Số của tháng này sẽ tự tính lại theo đơn hàng và sổ thu chi h
         return apOpen({ k: d.ap });
       }
     }
+    if (tab === "ban") {
+      const g = t.closest("[data-dg]"); if (g) { dgG = g.dataset.dg; dgT = ""; dgPage = 0; dgRows = null; go("dang-giao"); return dgList(); }
+      const a = t.closest("[data-dgt]"); if (a) { dgT = a.dataset.dgt; dgPage = 0; return dgList(); }
+      const pg = sub === "dang-giao" && t.closest("[data-pgto]"); if (pg) { dgPage = +pg.dataset.pgto; const c = $("#view .card"); if (c && c.getBoundingClientRect().top < 0) c.scrollIntoView({ block: "start" }); return dgList(); }
+      if (t.closest("#dgXls")) return dgExport();
+    }
     if (t.closest("#cnXls")) return exportXls();
     const sb_ = t.closest("#view [data-sub]"); if (sb_) return go(sb_.dataset.sub);
     // Nút "Nhập số" ở bảng tổng hợp: mở trang đối tác và mở luôn form nhập của tháng đang xem.
@@ -711,6 +780,11 @@ Số của tháng này sẽ tự tính lại theo đơn hàng và sổ thu chi h
       else { const a = $("#apA").value, b = $("#apB").value; if (!isDay(a) || !isDay(b)) return; if (a > b) return Shell.toast("Từ ngày đang sau đến ngày. Chọn lại giúp nhé.", { err: true }); KY = `r:${a}:${b}`; }
       apPage = 0; store.set("congno_ky", KY); return paint();
     }
+    if (tab === "ban" && sub === "dang-giao") {
+      const v = e.target.value; if (e.target.id === "dgG") { dgG = v; dgT = ""; dgPage = 0; dgRows = null; return dgList(); }
+      if (e.target.id === "pgPer") { dgPage = Math.floor(dgPage * dgPer / +v); dgPer = +v; return dgList(); }
+      if (e.target.id === "pgGo") { const n = parseInt(v, 10), l = Math.max(0, Math.ceil(dgCount()[dgT][0] / dgPer) - 1); if (isFinite(n)) { dgPage = Math.min(l, Math.max(0, n - 1)); dgList(); } return; }
+    }
     if (tab === "mua" && e.target.id === "pgPer") { apPage = Math.floor(apPage * apPer / +e.target.value); apPer = +e.target.value; store.set("congno_per", String(apPer)); return paint(); }
     if (tab === "mua" && e.target.id === "pgGo") { const v = parseInt(e.target.value, 10); if (isFinite(v)) { apPage = Math.max(0, v - 1); paint(); } return; }
     if (e.target.id === "cnMon") { MON = e.target.value; store.set("congno_mon", MON); paint(); return loadAuto(); }
@@ -723,8 +797,8 @@ Số của tháng này sẽ tự tính lại theo đơn hàng và sổ thu chi h
   });
   document.addEventListener("input", (e) => { if (e.target.closest && e.target.closest("#cnForm") && /^cf(Dau|No|Co|Vc)$/.test(e.target.id)) { readForm(); const st = $("#cfSum"); if (st) st.innerHTML = sumTxt(); } });
   document.addEventListener("submit", (e) => { if (e.target.id === "cnForm") { e.preventDefault(); saveForm(); } if (e.target.id === "apForm") { e.preventDefault(); apSave(); } });
-  window.addEventListener("hashchange", () => { const h = parseHash(); if (!h) return; tab = h.t; sub = h.d; form = null; apForm = null; store.set("congno_tab", tab); if (tab === "mua" && !AP) return apLoad(); paint(); });
-  window.addEventListener("popstate", () => { const h = parseHash() || { t: "ban", d: null }; tab = h.t; sub = h.d; form = null; apForm = null; if (tab === "mua" && !AP) return apLoad(); paint(); });
+  window.addEventListener("hashchange", () => { const h = parseHash(); if (!h) return; tab = h.t; sub = h.d; form = null; apForm = null; store.set("congno_tab", tab); if (tab === "mua" && !AP) return apLoad(); paint(); if (sub === "dang-giao" && DG && !dgRows) dgList(); });
+  window.addEventListener("popstate", () => { const h = parseHash() || { t: "ban", d: null }; tab = h.t; sub = h.d; form = null; apForm = null; if (tab === "mua" && !AP) return apLoad(); paint(); if (sub === "dang-giao" && DG && !dgRows) dgList(); });
 
   paint();
   await Promise.all([load(), tab === "mua" ? apLoad() : null]);
