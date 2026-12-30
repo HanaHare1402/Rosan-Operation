@@ -1,5 +1,17 @@
 // Từ điển Tiếng Việt → English cho js/i18n.js. Sinh tự động từ chữ trên các trang; sửa bản dịch ngay trong file này.
 window.I18N_EN = {
+"Đã trả trước": "Prepaid",
+"Còn phải trả": "Still owed",
+"trả trước": "prepaid",
+"Đã chuyển tiền": "Transferred",
+"Đã chuyển tiền trong kỳ": "Transferred in period",
+"Tiền hàng đã về + cước": "Goods arrived + freight",
+"Tiền hàng đã về + cước trong kỳ": "Goods arrived + freight in period",
+"Tiền hàng đã đặt + cước": "Goods ordered + freight",
+"Tiền hàng đã đặt + cước trong kỳ": "Goods ordered + freight in period",
+"Tiền hàng + cước": "Goods + freight",
+"Tiền hàng + cước trong kỳ": "Goods + freight in period",
+"Cước vận chuyển trong kỳ": "Freight in period",
 "Còn phải trả cuối kỳ": "Closing payable",
 "Phải trả thêm trong kỳ": "New payables in period",
 "Đã trả trong kỳ": "Paid in period",
