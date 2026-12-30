@@ -94,7 +94,7 @@
   const BAN = [
     { id: "jt-phi", name: "J&T - Phi", kind: "Đơn vị vận chuyển (thu hộ COD)", tk: "131", auto: true,
       how: "Phải thu trong kỳ = ô “Doanh thu (đơn đã giao)” của báo cáo Kết quả kinh doanh lọc kênh “Facebook, Mess” (Mess = đơn chưa gắn kênh): đơn tạo trong tháng, thị trường Philippines, mọi dự án, đổi Peso ra VNĐ theo tỷ giá của thị trường như KQKD. Đã trả trong kỳ = các giao dịch Thu “Thu tiền COD từ J&T” của quỹ J&T - Phi trên sổ thu chi. Chi phí vận chuyển (J&T trừ vào tiền COD) = dòng 1 + 3 của KQKD: cước vận chuyển theo file của hãng và phí dịch vụ vận chuyển 1,12% doanh thu, chỉ thị trường Philippines, không gồm Shopee và TikTok (không gồm phí NEMI). Cuối kỳ = đầu kỳ + phải thu − đã trả − chi phí vận chuyển. Kế toán bấm “Chốt” để giữ cố định số của tháng." },
-    { id: "thuan-phong", name: "Thuận Phong", kind: "Đối tác", tk: "131", auto: "co",
+    { id: "thuan-phong", name: "Thuận Phong", kind: "Đối tác", tk: "131", auto: "co", vnd: true,   // vnd: theo dõi bằng đồng, không có nguyên tệ khác
       how: "Đã trả trong kỳ = các giao dịch Thu “Thu tiền COD từ Thuận Phong” trên sổ thu chi (quỹ nào cũng được), theo ngày giao dịch. Phải thu trong kỳ, chi phí và số dư đầu kỳ: kế toán nhập. Kế toán bấm “Chốt” để giữ cố định số của tháng." },
     { id: "shopee", name: "Shopee", kind: "Sàn thương mại điện tử", tk: "131" },
     { id: "tiktok", name: "TikTok", kind: "Sàn thương mại điện tử", tk: "131" },
@@ -184,7 +184,7 @@
   const COP = new Map(); let copRun = 0;
   const phRate = () => { const m = MKT.find((x) => x.id === "ph"); return m && curOf(m) === "Peso" ? +m.rate_vnd : 0; };
   function pxOf(p, m, e) {
-    const R = phRate(); if (!R) return null; const a = e.a || {}, rt = +a.rate || R, c = COP.get(p.id + "|" + m), near = (x, y) => Math.abs(x - y) < 2;
+    const R = phRate(); if (!R || p.vnd) return null; const a = e.a || {}, rt = +a.rate || R, c = COP.get(p.id + "|" + m), near = (x, y) => Math.abs(x - y) < 2;
     return { no: p.auto === true && +a.php > 0 && near(a.php * rt, e.no) ? { v: +a.php } : { v: e.no / rt, ap: e.no !== 0 }, co: c && c.ok && near(c.vnd, e.co) ? { v: c.php } : { v: e.co / rt, ap: e.co !== 0 }, vc: { v: e.vc / rt, ap: p.auto !== true && e.vc !== 0 } };
   }
   const pxS = (o, ref) => o ? `<div class="sub2" style="font-weight:400;white-space:nowrap">${o.ap ? "≈ " : ""}${N(ref < 0 ? -o.v : o.v)} Peso</div>` : "";
@@ -214,7 +214,7 @@
   function at(pid, m) {
     const p = BAN.find((x) => x.id === pid), e = eff(p, m), st = startOf(p);
     if (!st || st > m) return { has: false, noStart: !!p.auto, dau: 0, no: e.no, co: e.co, vc: e.vc, cuoi: 0, e, unknown: UNK.includes(e.src) || !!e.vw, row: e.r };
-    let end = 0, open = 0, unknown = false, vw = "", uOpen = false, pe = { v: 0 }, po = { v: 0 }; const R = phRate();
+    let end = 0, open = 0, unknown = false, vw = "", uOpen = false, pe = { v: 0 }, po = { v: 0 }; const R = p.vnd ? 0 : phRate();
     for (let mm = st; mm <= m; mm = mAdd(mm, 1)) {
       const r = rowOf(pid, mm), ee = mm === m ? e : eff(p, mm);
       open = r && r.dau_ky != null ? +r.dau_ky : end;
@@ -228,7 +228,7 @@
     return { has: true, dau: open, no: e.no, co: e.co, vc: e.vc, cuoi: end, e, unknown, uOpen, vw, row: e.r, px: R ? { dau: po, ...e.px, cuoi: pe } : null };
   }
   // Tổng: chỉ gồm đối tác đã có số dư và biết đủ số (đối tác khác ghi rõ ở dưới bảng).
-  const total = (m) => BAN.reduce((t, p) => { const x = at(p.id, m); if (x.has && !x.unknown) { t.has = true; t.dau += x.dau; t.no += x.no; t.co += x.co; t.vc += x.vc; t.cuoi += x.cuoi; if (x.px) { t.px = t.px || {}; ["dau", "no", "co", "vc", "cuoi"].forEach((k) => { const o = t.px[k] = t.px[k] || { v: 0, ap: false }; o.v += x.px[k].v; o.ap = o.ap || !!x.px[k].ap; }); } } else if (x.vw === "wait" || x.e.src === "wait" && x.has) t.wait = true; else if (x.has || x.e.src) t.out.push(p.name); return t; }, { has: false, dau: 0, no: 0, co: 0, vc: 0, cuoi: 0, out: [] });
+  const total = (m) => BAN.reduce((t, p) => { const x = at(p.id, m); if (x.has && !x.unknown) { t.has = true; t.dau += x.dau; t.no += x.no; t.co += x.co; t.vc += x.vc; t.cuoi += x.cuoi; const R = phRate(); if (R) { t.px = t.px || {}; ["dau", "no", "co", "vc", "cuoi"].forEach((k) => { const o = t.px[k] = t.px[k] || { v: 0, ap: false }, q = x.px ? x.px[k] : { v: x[k] / R, ap: x[k] !== 0 }; o.v += q.v; o.ap = o.ap || !!q.ap; }); } } else if (x.vw === "wait" || x.e.src === "wait" && x.has) t.wait = true; else if (x.has || x.e.src) t.out.push(p.name); return t; }, { has: false, dau: 0, no: 0, co: 0, vc: 0, cuoi: 0, out: [] });
   function months() {
     const first = ROWS.reduce((a, r) => !a || r.month < a ? r.month : a, null);
     let m = first && first < mAdd(curMonth, -11) ? first : mAdd(curMonth, -11); const out = [];
@@ -646,7 +646,7 @@
     const vcMsg = x.vw === "err" ? '<div class="msg warn" role="status">Chưa tính được chi phí vận chuyển nên chưa có số cuối kỳ. Bấm nút tải lại ở góc trên.</div>' : old && old.length ? `<div class="msg warn" role="status">Tháng ${old.map(mLabel).join(", ")} chốt khi chưa có chi phí vận chuyển nên số cuối kỳ đang cao hơn thực tế. ${CAN_LOCK ? "Bấm Mở chốt rồi Chốt lại để tính thêm." : "Nhờ kế toán mở chốt rồi chốt lại."}</div>` : "";
     const startMsg = p.auto && !st ? `<div class="msg warn" role="status">Chưa có số dư đầu kỳ nên chưa tính được số còn phải thu. ${CAN_EDIT ? "Bấm “Nhập số dư đầu kỳ” và nhập số dư theo MISA của tháng bắt đầu theo dõi; các tháng sau web tự cộng dồn." : "Kế toán cần nhập số dư đầu kỳ."}</div>` : "";
     return `${crumbs}${how}${aerr}${tiles}${form ? vForm(p) : ""}<div class="card">${head}${startMsg}${vcMsg}
-      <div class="tw"><table><thead><tr><th class="l">Tháng</th><th>Đầu kỳ</th><th>Phải thu trong kỳ</th><th>Đã trả trong kỳ</th><th>Chi phí vận chuyển</th><th>Cuối kỳ</th>${CAN_EDIT || CAN_LOCK ? '<th><span class="sr-only">Thao tác</span></th>' : ""}</tr></thead><tbody>${rows}</tbody></table></div>${PXN()}
+      <div class="tw"><table><thead><tr><th class="l">Tháng</th><th>Đầu kỳ</th><th>Phải thu trong kỳ</th><th>Đã trả trong kỳ</th><th>Chi phí vận chuyển</th><th>Cuối kỳ</th>${CAN_EDIT || CAN_LOCK ? '<th><span class="sr-only">Thao tác</span></th>' : ""}</tr></thead><tbody>${rows}</tbody></table></div>${p.vnd ? "" : PXN()}
       <details class="mgdone" id="cnLog" ${lg && lg.open ? "open" : ""}><summary>Lịch sử sửa số</summary>${!lg || lg.loading ? '<p class="muted" role="status">Đang tải…</p>' : lg.err ? `<p class="neg">${esc(lg.err)}</p>` : !lg.rows.length ? '<p class="muted">Chưa có lần sửa nào.</p>'
         : `<div class="tw"><table><thead><tr><th class="l">Lúc</th><th class="l">Người</th><th class="l">Tháng</th><th class="l">Thay đổi</th></tr></thead><tbody>${lg.rows.map((l) => `<tr><td class="l">${fmtDT(l.at)}</td><td class="l">${esc(l.by_name || "")}</td><td class="l">${mLabel(l.month)}</td><td class="l">${logTxt(l)}</td></tr>`).join("")}</tbody></table></div>`}</details>
     </div>`;
@@ -770,10 +770,10 @@ Số của tháng này sẽ tự tính lại theo đơn hàng và sổ thu chi h
       ["Mã khách hàng", "Tên khách hàng", "TK công nợ", "Số dư đầu kỳ", "", "Phát sinh", "", "Số dư cuối kỳ", "", ...(phRate() ? ["Nguyên tệ (Peso)", "", "", ""] : [])],
       ["", "", "", "Nợ", "Có", "Nợ", "Có", "Nợ", "Có", ...(phRate() ? ["Đầu kỳ (dư Có ghi âm)", "Phát sinh Nợ", "Phát sinh Có", "Cuối kỳ (dư Có ghi âm)"] : [])]];
     const xp = (q) => q ? [q.dau.v, q.no.v, q.co.v + q.vc.v, q.cuoi.v].map((z) => Math.round(z)) : [];
-    const T = { dau: 0, no: 0, co: 0, cuoi: 0 };
+    const T = { dau: 0, no: 0, co: 0, cuoi: 0 }, XT = [0, 0, 0, 0];
     BAN.forEach((p) => { const x = at(p.id, MON); if (!x.has || x.unknown) return; ["dau", "no", "co", "cuoi"].forEach((k) => T[k] += x[k]);
-      rows.push([p.name, p.name, p.tk, ...sp(x.dau), rd(x.no), rd(x.co + x.vc), ...sp(x.cuoi), ...xp(x.px)]); });
-    rows.push(["Tổng cộng", "", "", ...sp(T.dau), rd(T.no), rd(T.co + T.vc), ...sp(T.cuoi), ...xp(total(MON).px)]);
+      rows.push([p.name, p.name, p.tk, ...sp(x.dau), rd(x.no), rd(x.co + x.vc), ...sp(x.cuoi), ...xp(x.px)]); if (x.px) xp(x.px).forEach((z, i) => { XT[i] += z; }); });
+    rows.push(["Tổng cộng", "", "", ...sp(T.dau), rd(T.no), rd(T.co + T.vc), ...sp(T.cuoi), ...(phRate() ? XT : [])]);
     const ws = XLSX.utils.aoa_to_sheet(rows);
     ws["!cols"] = [16, 22, 10, 18, 18, 18, 18, 18, 18, 22, 18, 18, 22].map((w) => ({ wch: w }));
     ws["!merges"] = [{ s: { r: 0, c: 0 }, e: { r: 0, c: 8 } }, { s: { r: 1, c: 0 }, e: { r: 1, c: 8 } }, { s: { r: 3, c: 3 }, e: { r: 3, c: 4 } }, { s: { r: 3, c: 5 }, e: { r: 3, c: 6 } }, { s: { r: 3, c: 7 }, e: { r: 3, c: 8 } }, ...(phRate() ? [{ s: { r: 3, c: 9 }, e: { r: 3, c: 12 } }] : []),
