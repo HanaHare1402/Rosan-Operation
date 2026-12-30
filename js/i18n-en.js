@@ -1,5 +1,6 @@
 // Từ điển Tiếng Việt → English cho js/i18n.js. Sinh tự động từ chữ trên các trang; sửa bản dịch ngay trong file này.
 window.I18N_EN = {
+"Đơn vị: đồng. Dòng nhỏ là nguyên tệ Peso; dấu ≈ là số quy đổi từ đồng theo tỷ giá {0}.": "Unit: VND. The small line is the original currency, Peso; ≈ marks amounts converted from VND at rate {0}.",
 "2. Tiền hàng mua hộ và cước": "2. Purchased goods and freight",
 "Tính cước vào số phải trả": "Add freight to payables",
 "Khi hàng về kho, theo cước nhập trên đơn": "When goods arrive, using freight entered on the order",
