@@ -9,7 +9,7 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Be+Vietnam+Pro:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap">
-<script src="js/i18n.js?v=20261229i"></script>
+<script src="js/i18n.js?v=20261230a"></script>
 <link rel="icon" type="image/png" href="img/favicon.png">
 <link rel="stylesheet" href="css/app.css?v=20261229b">
 </head>
@@ -431,10 +431,13 @@
   }
   const lastOut = (t) => { const w = (t.weeks || []).map((x, i) => [i, x]).filter(([, x]) => x && x.trim()); return t.result ? ["Kết quả tháng", t.result] : w.length ? [`Tuần ${w[w.length - 1][0] + 1}`, w[w.length - 1][1]] : null; };
   function vPlan() {
-    const list = filtered(), all = monTasks(MON), whoIds = [...new Set(all.map((t) => t.person_id || "none"))];
+    const list = filtered(), all = monTasks(MON), cntOf = (id) => all.filter((t) => (t.person_id || "none") === id).length;
+    // Quản lý thấy đủ nhân sự đang làm, kể cả người chưa có việc trong tháng.
+    const whoIds = [...new Set([...(IS_MGR ? PEOPLE.filter((p) => p.active).map((p) => p.id) : []), ...all.map((t) => t.person_id || "none")])].sort((a, b) => !cntOf(a) - !cntOf(b));
+    const noTask = FL.who && FL.who !== "none" && !cntOf(FL.who) ? pName(FL.who) : "";
     const nextFree = !monTasks(mAdd(MON, 1)).length;
     let bar = `<div class="stkbar">
-      <label class="sr-only" for="kWho">Người phụ trách</label><select id="kWho"><option value="">Mọi người</option>${whoIds.map((id) => `<option value="${esc(id)}" ${FL.who === id ? "selected" : ""}>${esc(id === "none" ? "Chưa giao" : pName(id))}</option>`).join("")}</select>
+      <label class="sr-only" for="kWho">Người phụ trách</label><select id="kWho"><option value="">Mọi người (${N(all.length)} việc)</option>${whoIds.map((id) => `<option value="${esc(id)}" ${FL.who === id ? "selected" : ""}>${esc(id === "none" ? "Chưa giao" : pName(id))} (${cntOf(id) ? N(cntOf(id)) + " việc" : "chưa có việc"})</option>`).join("")}</select>
       <label class="sr-only" for="kSt">Trạng thái</label><select id="kSt">${[["", "Mọi trạng thái"], ["open", "Chưa xong"], ["late", "Quá hạn"], ["todo", "Chưa bắt đầu"], ["doing", "Đang làm"], ["done", "Hoàn thành"], ["cancel", "Huỷ"]].map(([k, l]) => `<option value="${k}" ${FL.st === k ? "selected" : ""}>${l}</option>`).join("")}</select>
       <input type="search" id="kQ" placeholder="Tìm việc, kết quả…" aria-label="Tìm việc" value="${esc(FL.q)}">
       <span class="grow"></span>
@@ -445,7 +448,7 @@
         <button type="button" id="xlsx">Tải Excel tháng ${mLabel(MON)}</button></div></details></div>`;
     if (!HAS_OWN) bar += IS_MGR ? '<div class="msg warn" style="margin:0 0 12px">Nhân sự chưa tự thêm được việc của mình. Admin chạy file SQL <b>20261229010000_nhan_su_tu_them_viec.sql</b> trong Supabase → SQL Editor, rồi tải lại trang.</div>'
       : myPerson() ? '<div class="msg muted" style="margin:0 0 12px">Phần tự thêm việc chưa được bật nên chưa có nút Thêm việc. Nhờ quản lý bật giúp nhé.</div>' : "";
-    if (!list.length) return bar + `<div class="card">${Shell.empty("inbox", all.length ? "Không có việc khớp bộ lọc" : "Tháng này chưa có việc", all.length ? "Bỏ bớt bộ lọc để xem thêm." : IS_MGR ? "Thêm việc hoặc tạo kế hoạch từ tháng trước." : "Quản lý chưa giao việc cho tháng này.", all.length ? '<button type="button" class="btn ghost sm" id="kClr">Bỏ lọc</button>' : "")}</div>`;
+    if (!list.length) return bar + `<div class="card">${Shell.empty("inbox", noTask ? `${esc(noTask)} chưa có việc trong tháng ${mLabel(MON)}` : all.length ? "Không có việc khớp bộ lọc" : "Tháng này chưa có việc", noTask ? "Bấm “Thêm việc” để giao việc, hoặc bỏ lọc để xem mọi người." : all.length ? "Bỏ bớt bộ lọc để xem thêm." : IS_MGR ? "Thêm việc hoặc tạo kế hoạch từ tháng trước." : "Quản lý chưa giao việc cho tháng này.", all.length ? '<button type="button" class="btn ghost sm" id="kClr">Bỏ lọc</button>' : "")}</div>`;
     const secs = []; for (const t of list) { const s = t.section || "Việc khác"; let g = secs.find((x) => x.s === s); if (!g) secs.push(g = { s, items: [] }); g.items.push(t); }
     const me = myPerson();
     const cut = (x, n) => x.length > n ? x.slice(0, n) + "…" : x;
