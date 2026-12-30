@@ -1,5 +1,9 @@
 // Từ điển Tiếng Việt → English cho js/i18n.js. Sinh tự động từ chữ trên các trang; sửa bản dịch ngay trong file này.
 window.I18N_EN = {
+"Tổng tiền đang giao": "Total in delivery",
+"Trong đó trên 15 ngày": "Of which over 15 days",
+"{0} đơn, mọi đối tác": "{0} orders, all partners",
+"{0} đơn cần hỏi lại": "{0} orders to follow up",
 "Hàng đang giao, chưa giao thành công": "In delivery, not yet delivered",
 "Hàng đang giao": "In delivery",
 "Tiền COD (đồng)": "COD amount (VND)",
