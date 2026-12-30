@@ -1,5 +1,10 @@
 // Từ điển Tiếng Việt → English cho js/i18n.js. Sinh tự động từ chữ trên các trang; sửa bản dịch ngay trong file này.
 window.I18N_EN = {
+"Tiền hàng đã về": "Goods arrived",
+"Tiền hàng đã đặt": "Goods ordered",
+"Tiền hàng đã về trong kỳ": "Goods arrived in period",
+"Tiền hàng đã đặt trong kỳ": "Goods ordered in period",
+"Không gồm cước vận chuyển": "Freight not included",
 "Đã trả trước": "Prepaid",
 "Còn phải trả": "Still owed",
 "trả trước": "prepaid",
