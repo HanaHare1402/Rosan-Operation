@@ -625,12 +625,12 @@
     const cd = (title, h, body) => `<div class="card cfx"><h2>${title} ${tip(h)}</h2>${body}</div>`, no = (S) => S.err ? none("Chưa tải được", "Bấm nút tải lại ở góc trên để thử lại.") : "";
     const apNo = apErr ? none("Chưa tải được công nợ mua hàng", "Mở tab Công nợ mua hàng để xem lý do.") : "";
     return `${tiles}${T.out.length && !wT ? `<p class="hint keep" style="margin:-4px 0 12px">Còn phải thu chưa gồm: ${T.out.map(esc).join(", ")}.</p>` : ""}
-      ${at_.length ? `<div class="card attnbox"><h2>Cần chú ý</h2>${at_.join("")}</div>` : ""}
       <div class="grid2 even kdash">${cd("Phải thu và đã thu theo tháng", TDEF.cthu, dbErr ? none("Chưa tải được công nợ bán hàng", "Mở tab Công nợ bán hàng để xem lý do.") : hold(loadedAt && TG.thu, TG.thu && TG.thu.length, "tgThu", "Chưa có số theo tháng", "Cần nhập số dư đầu kỳ ở Công nợ bán hàng."))}
       ${cd("Phải trả và đã trả theo tháng", TDEF.ctra, apNo || hold(TG.tra, TG.tra && TG.tra.length, "tgTra", "Chưa có số theo tháng", "Cần nhập số dư đầu kỳ ở Công nợ mua hàng."))}</div>
       ${SEE_AUTO ? `<div class="grid2 even kdash">${cd("Hàng đang giao theo số ngày", DX["dang-giao"].def, no(DG) || hold(DG.S, DG.S && DG.S.n, "tgDG", "Không có đơn nào đang giao", ""))}
       ${cd("Hàng đang hoàn theo số ngày", DX["dang-hoan"].def, no(DH) || hold(DH.S, DH.S && DH.S.n, "tgDH", "Không có hàng đang hoàn", ""))}</div>` : ""}
-      ${cd("Số dư từng nhà cung cấp · Tháng " + mLabel(MON), TDEF.ncc, apNo || hold(TG.ncc, TG.ncc && TG.ncc.length, "tgNcc", "Chưa có nhà cung cấp nào có số", "Cần nhập số dư đầu kỳ ở Công nợ mua hàng."))}`;
+      ${cd("Số dư từng nhà cung cấp · Tháng " + mLabel(MON), TDEF.ncc, apNo || hold(TG.ncc, TG.ncc && TG.ncc.length, "tgNcc", "Chưa có nhà cung cấp nào có số", "Cần nhập số dư đầu kỳ ở Công nợ mua hàng."))}
+      ${at_.length ? `<div class="card attnbox"><h2>Cần chú ý</h2>${at_.join("")}</div>` : ""}`;
   }
   function drawTong() {
     if (!TG) return; const put = (id, f) => { const e = $("#" + id); if (e) e.innerHTML = f(e.clientWidth); };
