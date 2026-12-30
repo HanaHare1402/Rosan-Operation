@@ -9,7 +9,7 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Be+Vietnam+Pro:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap">
-<script src="js/i18n.js?v=20261230j"></script>
+<script src="js/i18n.js?v=20261230k"></script>
 <link rel="icon" type="image/png" href="img/favicon.png">
 <link rel="stylesheet" href="css/app.css?v=20261229b">
 </head>
@@ -116,7 +116,7 @@
     const r = await sb.from("cong_no").select("*").eq("kind", "ban").order("partner").order("month");
     loading = false;
     if (r.error) { dbErr = /cong_no|relation|schema cache|does not exist/i.test(r.error.message || "") ? "sql" : r.error.message; ROWS = []; }
-    else { dbErr = ""; ROWS = r.data || []; loadedAt = new Date(); AUTO.clear(); AUTO_HAVE.clear(); }
+    else { dbErr = ""; ROWS = r.data || []; loadedAt = new Date(); AUTO.clear(); AUTO_HAVE.clear(); COP.clear(); }
     paint();
     if (!dbErr) loadAuto();
     Object.values(DX).forEach((x) => x.load());
@@ -140,7 +140,7 @@
       if (r.error) { autoErr = /cong_no_auto_range|schema cache|function/i.test(r.error.message || "") ? "sql" : r.error.message; }
       else { autoErr = ""; for (let m = a; m < to; m = mAdd(m, 1)) AUTO_HAVE.add(p.id + "|" + m); (r.data || []).forEach((x) => { if (p.auto === true) x.vs = "new"; AUTO.set(p.id + "|" + String(x.month).slice(0, 10), x); }); }
     }
-    paint(); loadShipJT();
+    paint(); loadCop(); loadShipJT();
   }
   // Chi phí vận chuyển J&T - Phi = dòng 1 + 3 của KQKD: thị trường Philippines, kênh Facebook + Mess (không gồm Shopee, TikTok).
   // Dùng đúng nguồn của KQKD, hỏi từng đợt 7 ngày vì hỏi cả tháng thì database quá giờ. Lỗi hẳn thì báo lỗi, không thay bằng số ước tính.
@@ -176,7 +176,26 @@
 
   // Phát sinh của một tháng: nhập tay; hoặc (đối tác tự tính) số đã chốt / số tự tính.
   //   src: manual | locked | auto | hidden (người xem không được xem số tự tính) | wait (đang tải) | err | null (chưa có).
-  function eff(p, m) {
+  const eff = (p, m) => { const e = eff0(p, m); e.px = pxOf(p, m, e); return e; };
+  // Nguyên tệ (Peso) của phát sinh. Phải thu: tổng Peso của đơn; đã trả: Peso thật trên sổ thu chi; không có thì chia tỷ giá và ghi dấu ≈.
+  const COP = new Map(); let copRun = 0;
+  const phRate = () => { const m = MKT.find((x) => x.id === "ph"); return m && curOf(m) === "Peso" ? +m.rate_vnd : 0; };
+  function pxOf(p, m, e) {
+    const R = phRate(); if (!R) return null; const a = e.a || {}, rt = +a.rate || R, c = COP.get(p.id + "|" + m), near = (x, y) => Math.abs(x - y) < 2;
+    return { no: p.auto === true && +a.php > 0 && near(a.php * rt, e.no) ? { v: +a.php } : { v: e.no / rt, ap: e.no !== 0 }, co: c && c.ok && near(c.vnd, e.co) ? { v: c.php } : { v: e.co / rt, ap: e.co !== 0 }, vc: { v: e.vc / rt, ap: p.auto !== true && e.vc !== 0 } };
+  }
+  const pxS = (o, ref) => o ? `<div class="sub2" style="font-weight:400;white-space:nowrap">${o.ap ? "≈ " : ""}${N(ref < 0 ? -o.v : o.v)} Peso</div>` : "";
+  async function loadCop() {
+    const me = ++copRun, ps = BAN.filter((x) => x.auto && seeAuto(x)); if (!ps.length) return;
+    const nz = (x) => String(x || "").normalize("NFC").trim().toLowerCase(), a = [mAdd(MON, -1), ...ps.map(startOf)].filter(Boolean).reduce((x, y) => y < x ? y : x), b = mAdd(MON > curMonth ? MON : curMonth, 1), all = [];
+    const F = await sb.from("cash_funds").select("id,name"); if (F.error || me !== copRun) return;
+    for (let i = 0; ; i += 1000) { const q = await sb.from("cash_txns").select("id,day,cat,fund_id,currency,amount,vnd").eq("kind", "thu").ilike("cat", "%COD%").gte("day", a).lt("day", b).order("id").range(i, i + 999); if (q.error || me !== copRun) return; all.push(...(q.data || [])); if ((q.data || []).length < 1000) break; }
+    const jf = new Set((F.data || []).filter((f) => nz(f.name) === "j&t - phi").map((f) => f.id)); COP.clear();
+    all.forEach((t) => { const c = nz(t.cat), id = c === "thu tiền cod từ j&t" && jf.has(t.fund_id) ? "jt-phi" : c === "thu tiền cod từ thuận phong" ? "thuan-phong" : ""; if (!id) return;
+      const k = id + "|" + String(t.day).slice(0, 7) + "-01", o = COP.get(k) || { vnd: 0, php: 0, ok: true }; o.vnd += +t.vnd || 0; o.php += +t.amount || 0; if (!/^(peso|php)$/i.test(t.currency || "") || t.amount == null) o.ok = false; COP.set(k, o); });
+    if (tab === "ban" && !form) paint();
+  }
+  function eff0(p, m) {
     const r = rowOf(p.id, m);
     if (!p.auto) return r ? { no: +r.ps_no || 0, co: +r.ps_co || 0, vc: +r.ps_vc || 0, src: "manual", r } : { no: 0, co: 0, vc: 0, src: null, r: null };
     if (r && r.locked) return { no: +r.ps_no || 0, co: +r.ps_co || 0, vc: +r.ps_vc || 0, src: "locked", r, a: r.auto };
@@ -192,20 +211,21 @@
   function at(pid, m) {
     const p = BAN.find((x) => x.id === pid), e = eff(p, m), st = startOf(p);
     if (!st || st > m) return { has: false, noStart: !!p.auto, dau: 0, no: e.no, co: e.co, vc: e.vc, cuoi: 0, e, unknown: UNK.includes(e.src) || !!e.vw, row: e.r };
-    let end = 0, open = 0, unknown = false, vw = "", uOpen = false;
+    let end = 0, open = 0, unknown = false, vw = "", uOpen = false, pe = { v: 0 }, po = { v: 0 }; const R = phRate();
     for (let mm = st; mm <= m; mm = mAdd(mm, 1)) {
       const r = rowOf(pid, mm), ee = mm === m ? e : eff(p, mm);
       open = r && r.dau_ky != null ? +r.dau_ky : end;
+      if (R) { po = r && r.dau_ky != null ? { v: open / R, ap: open !== 0 } : pe; const q = ee.px; pe = { v: po.v + q.no.v - q.co.v - q.vc.v, ap: !!(po.ap || q.no.ap || q.co.ap || q.vc.ap) }; }
       if (r && r.dau_ky != null) { unknown = false; vw = ""; }   // số dư nhập tay: không phụ thuộc các tháng trước
       uOpen = unknown;
       if (UNK.includes(ee.src) || ee.vw) unknown = true;
       if (ee.vw && vw !== "err") vw = ee.vw;
       end = open + ee.no - ee.co - ee.vc;
     }
-    return { has: true, dau: open, no: e.no, co: e.co, vc: e.vc, cuoi: end, e, unknown, uOpen, vw, row: e.r };
+    return { has: true, dau: open, no: e.no, co: e.co, vc: e.vc, cuoi: end, e, unknown, uOpen, vw, row: e.r, px: R ? { dau: po, ...e.px, cuoi: pe } : null };
   }
   // Tổng: chỉ gồm đối tác đã có số dư và biết đủ số (đối tác khác ghi rõ ở dưới bảng).
-  const total = (m) => BAN.reduce((t, p) => { const x = at(p.id, m); if (x.has && !x.unknown) { t.has = true; t.dau += x.dau; t.no += x.no; t.co += x.co; t.vc += x.vc; t.cuoi += x.cuoi; } else if (x.vw === "wait" || x.e.src === "wait" && x.has) t.wait = true; else if (x.has || x.e.src) t.out.push(p.name); return t; }, { has: false, dau: 0, no: 0, co: 0, vc: 0, cuoi: 0, out: [] });
+  const total = (m) => BAN.reduce((t, p) => { const x = at(p.id, m); if (x.has && !x.unknown) { t.has = true; t.dau += x.dau; t.no += x.no; t.co += x.co; t.vc += x.vc; t.cuoi += x.cuoi; if (x.px) { t.px = t.px || {}; ["dau", "no", "co", "vc", "cuoi"].forEach((k) => { const o = t.px[k] = t.px[k] || { v: 0, ap: false }; o.v += x.px[k].v; o.ap = o.ap || !!x.px[k].ap; }); } } else if (x.vw === "wait" || x.e.src === "wait" && x.has) t.wait = true; else if (x.has || x.e.src) t.out.push(p.name); return t; }, { has: false, dau: 0, no: 0, co: 0, vc: 0, cuoi: 0, out: [] });
   function months() {
     const first = ROWS.reduce((a, r) => !a || r.month < a ? r.month : a, null);
     let m = first && first < mAdd(curMonth, -11) ? first : mAdd(curMonth, -11); const out = [];
@@ -449,6 +469,12 @@
   }
   // ---------- HÀNG ĐANG GIAO (SQL 20261230050000) và HÀNG ĐANG HOÀN (SQL 20261230060000): dùng chung một khung ----------
   // Số tại lúc xem, để riêng, không cộng vào phải thu. Cả hai tính theo tiền COD trên đơn.
+  // Nguyên tệ = số đồng chia lại đúng tỷ giá thị trường mà database đã nhân. Nhóm gộp nhiều thị trường khác tiền thì không hiện.
+  let MKT = [];
+  sb.from("markets").select("id,name,currency,rate_vnd").then(({ data }) => { MKT = (data || []).filter((m) => +m.rate_vnd > 0); if (MKT.length && tab === "ban" && !form && loadedAt) paint(); });
+  const curOf = (m) => { const c = String(m.currency || "").toUpperCase(); return c === "PHP" || (!c && m.id === "ph") ? "Peso" : c; };
+  const fxOf = (g) => { const id = g === "jt-phi" ? "ph" : g && g.startsWith("khac:") ? g.slice(5) : null, m = id ? MKT.find((x) => x.id === id) : MKT.length === 1 ? MKT[0] : null; return m && curOf(m) && curOf(m) !== "VND" ? m : null; };
+  const fxS = (g, v) => { const m = fxOf(g); return m ? `${N(v / +m.rate_vnd)} ${esc(curOf(m))}` : ""; };
   const mkDx = (C) => {
     let D = null, err = "", run = 0, ld = 0, G = "", T = "", page = 0, per = 50, list = null, lerr = "", busy = false, xl = false;
     const ages = [["", "Tất cả"], ["a", C.age[0]], ["b", C.age[1]], ["c", C.age[2]]];
@@ -477,14 +503,14 @@
       if (!D) return H(`<p class="muted" role="status">${C.wait}</p><div class="skel" style="height:90px;margin-top:10px"></div>`);
       const S = sum(D), mo = sum(D.filter((x) => x.thang === MON && x.nhom === "jt-phi"));
       if (!S.n) return H(Shell.empty("check", C.none[0], C.none[1], ""));
-      const row = (x, nm, b) => `<tr><td class="l">${nm}</td><td>${b}${N(x.n)}${b && "</b>"}</td><td><b>${M(x.vnd)}</b></td><td>${cell(x.na, x.va)}</td><td>${cell(x.nb, x.vb)}</td><td>${cell(x.nc, x.vc, true)}</td></tr>`;
+      const row = (x, nm, b, g) => `<tr><td class="l">${nm}</td><td>${b}${N(x.n)}${b && "</b>"}</td><td><b>${M(x.vnd)}</b>${fxS(g, x.vnd) ? `<div class="sub2">${fxS(g, x.vnd)}</div>` : ""}</td><td>${cell(x.na, x.va)}</td><td>${cell(x.nb, x.vb)}</td><td>${cell(x.nc, x.vc, true)}</td></tr>`;
       return H(`<div class="kpis" style="grid-template-columns:repeat(auto-fit,minmax(200px,1fr));margin-bottom:12px">
-        ${tile(C.total, M(S.vnd) + " đ", `<span class="muted">${N(S.n)} đơn, mọi đối tác</span>`, C.def)}
-        ${tile(C.oldTitle, M(S.vc) + " đ", S.nc ? `<span class="pill p-warn">${N(S.nc)} đơn cần hỏi lại</span>` : '<span class="pill p-good">✓ không có</span>', C.old)}
+        ${tile(C.total, M(S.vnd) + " đ", `${fxS("", S.vnd) ? `<span class="muted">${fxS("", S.vnd)}</span><br>` : ""}<span class="muted">${N(S.n)} đơn, mọi đối tác</span>`, C.def)}
+        ${tile(C.oldTitle, M(S.vc) + " đ", (S.nc && fxS("", S.vc) ? `<span class="muted">${fxS("", S.vc)}</span><br>` : "") + (S.nc ? `<span class="pill p-warn">${N(S.nc)} đơn cần hỏi lại</span>` : '<span class="pill p-good">✓ không có</span>'), C.old)}
       </div>
       <div class="msg info keep" role="note">${C.note}</div>
       <div class="tw"><table><thead><tr><th class="l">Đối tác</th><th>Số đơn</th><th>${C.col}</th><th>${C.age[0]}</th><th>${C.age[1]}</th><th>${C.age[2]} ${tip(C.old)}</th></tr></thead>
-      <tbody>${groups().map(({ g, t }) => row(t, `<button type="button" class="lnk" data-dk="${C.id}" data-dg="${esc(g)}" style="font-weight:600;padding-left:0">${esc(name(g))}</button>`, "")).join("")}</tbody><tfoot>${row(S, "<b>Tổng cộng</b>", "<b>")}</tfoot></table></div>
+      <tbody>${groups().map(({ g, t }) => row(t, `<button type="button" class="lnk" data-dk="${C.id}" data-dg="${esc(g)}" style="font-weight:600;padding-left:0">${esc(name(g))}</button>`, "", g)).join("")}</tbody><tfoot>${row(S, "<b>Tổng cộng</b>", "<b>")}</tfoot></table></div>
       <p class="hint keep" style="margin-top:8px">Số ngày tính từ ngày tạo đơn. Riêng J&T - Phi, đơn tạo tháng ${mLabel(MON)}: ${N(mo.n)} đơn, ${M(mo.vnd)} đ.</p>`, `<div class="ctl"><button type="button" class="btn ghost sm" data-dk="${C.id}" data-dg="">Xem từng đơn</button></div>`);
     }
     function view() {
@@ -493,7 +519,7 @@
       const Q = count(), total = Q[T][0];
       const seg = `<div class="seg" role="group" aria-label="Lọc theo số ngày" style="margin:0 0 12px">${ages.map(([k, l]) => `<button type="button" data-dgt="${k}" class="${T === k ? "on" : ""}" aria-pressed="${T === k}">${l} · ${N(Q[k][0])}</button>`).join("")}</div>`;
       return `${cr}<div class="card"><div class="cardhead"><div><h2>${C.title} ${tip(C.def)}</h2></div><div class="ctl"><label class="sr-only" for="dgG">Đối tác</label><select id="dgG"><option value="">Mọi đối tác</option>${groups().map(({ g }) => `<option value="${esc(g)}" ${g === G ? "selected" : ""}>${esc(name(g))}</option>`).join("")}</select><button type="button" class="btn ghost sm" id="dgXls">Xuất Excel</button></div></div>
-      <div class="msg muted" role="status"><b>${N(total)} đơn</b>, ${C.sumLbl} <b>${M(Q[T][1])} đ</b>. Đơn lâu nhất ở trên.</div>${seg}
+      <div class="msg muted" role="status"><b>${N(total)} đơn</b>, ${C.sumLbl} <b>${M(Q[T][1])} đ</b>${fxS(G, Q[T][1]) ? ` (${fxS(G, Q[T][1])})` : ""}. Đơn lâu nhất ở trên.</div>${seg}
       ${lerr ? `<div class="msg warn" role="status">${lerr}</div>` : !list ? '<p class="muted" role="status">Đang tải danh sách đơn…</p><div class="skel" style="height:160px;margin-top:10px"></div>' : !total ? Shell.empty("check", "Không có đơn nào", "Không có đơn nào khớp bộ lọc này.", "")
         : `<div class="tw ${busy ? "pgbusy" : ""}" aria-busy="${busy}"><table><thead><tr>${C.th}</tr></thead><tbody>${list.map((x) => `<tr>${C.td(x, name(x.nhom))}</tr>`).join("")}</tbody></table></div>${total > 25 ? Shell.pager({ page, per, total }) : ""}`}</div>`;
     }
@@ -533,12 +559,12 @@
       xr: (x, nm) => [x.van_don || "", x.ma_don, nm, x.hang || "", dxDay(x), +x.so_ngay, +x.peso || 0, +x.vnd || 0] }),
   };
   function vOverview() {
-    const T = total(MON), Pv = total(mAdd(MON, -1)), prev = Pv.has ? Pv : null;
+    const T = total(MON), Pv = total(mAdd(MON, -1)), prev = Pv.has ? Pv : null, tp = (k) => T.px ? pxS(T.px[k], T[k]) : "";
     const tiles = `<div class="kpis" style="grid-template-columns:repeat(auto-fit,minmax(160px,1fr))">
-      ${tile("Còn phải thu cuối kỳ", T.has ? bal(T.cuoi) : "–", T.has && prev ? delta(T.cuoi, prev.cuoi, true) : "", DEF.cuoi + " Tổng của các đối tác đã có số.")}
-      ${tile("Phải thu trong kỳ", T.has ? M(T.no) : "–", T.has && prev ? delta(T.no, prev.no) : "", DEF.no)}
-      ${tile("Đã trả trong kỳ", T.has ? M(T.co) : "–", T.has && prev ? delta(T.co, prev.co) : "", DEF.co)}
-      ${tile("Chi phí vận chuyển", T.has ? M(T.vc) : "–", T.has && prev ? delta(T.vc, prev.vc, true) : "", DEF.vc)}
+      ${tile("Còn phải thu cuối kỳ", T.has ? bal(T.cuoi) : "–", (T.has ? tp("cuoi") : "") + (T.has && prev ? delta(T.cuoi, prev.cuoi, true) : ""), DEF.cuoi + " Tổng của các đối tác đã có số.")}
+      ${tile("Phải thu trong kỳ", T.has ? M(T.no) : "–", (T.has ? tp("no") : "") + (T.has && prev ? delta(T.no, prev.no) : ""), DEF.no)}
+      ${tile("Đã trả trong kỳ", T.has ? M(T.co) : "–", (T.has ? tp("co") : "") + (T.has && prev ? delta(T.co, prev.co) : ""), DEF.co)}
+      ${tile("Chi phí vận chuyển", T.has ? M(T.vc) : "–", (T.has ? tp("vc") : "") + (T.has && prev ? delta(T.vc, prev.vc, true) : ""), DEF.vc)}
     </div>`;
     const rows = BAN.map((p) => { const x = at(p.id, MON);
       const tag = x.has ? srcPill(x.e) : x.noStart ? ' <span class="pill p-warn">Chưa nhập số dư đầu kỳ</span>' : ' <span class="pill p-mute">Chưa có số liệu</span>';
@@ -550,22 +576,22 @@
       ${none ? `<div class="msg info" role="status">Tháng ${mLabel(MON)} chưa đối tác nào có số. ${CAN_EDIT ? "Bấm tên đối tác rồi chọn “Nhập số” để nhập số dư đầu kỳ và phát sinh trong tháng." : "Kế toán chưa nhập số công nợ."}</div>` : ""}
       <div class="tw"><table><thead><tr><th class="l">Đối tác</th><th>Đầu kỳ ${tip(DEF.dau)}</th><th>Phải thu trong kỳ ${tip(DEF.no)}</th><th>Đã trả trong kỳ ${tip(DEF.co)}</th><th>Chi phí vận chuyển ${tip(DEF.vc)}</th><th>Còn phải thu cuối kỳ ${tip(DEF.cuoi)}</th>${CAN_EDIT ? '<th><span class="sr-only">Thao tác</span></th>' : ""}</tr></thead>
         <tbody>${rows}</tbody>
-        <tfoot><tr><td class="l"><b>Tổng cộng</b></td><td><b>${T.has ? bal(T.dau) : "–"}</b></td><td><b>${T.has ? M(T.no) : "–"}</b></td><td><b>${T.has ? M(T.co) : "–"}</b></td><td><b>${T.has ? M(T.vc) : "–"}</b></td><td><b>${T.has ? bal(T.cuoi) : "–"}</b></td>${CAN_EDIT ? "<td></td>" : ""}</tr></tfoot>
-      </table></div>${T.wait ? '<p class="muted" role="status" style="margin-top:8px"><span class="spin" aria-hidden="true"></span>Đang tính chi phí vận chuyển J&T, có thể mất vài chục giây…</p>' : ""}${T.out.length ? `<p class="hint keep" style="margin-top:8px">Tổng cộng chưa gồm: ${T.out.map(esc).join(", ")} (chưa nhập số dư đầu kỳ${SEE_AUTO ? "" : " hoặc tháng chưa chốt"}).</p>` : ""}</div>${Object.values(DX).map((x) => x.card()).join("")}`;
+        <tfoot><tr><td class="l"><b>Tổng cộng</b></td><td><b>${T.has ? bal(T.dau) + tp("dau") : "–"}</b></td><td><b>${T.has ? M(T.no) + tp("no") : "–"}</b></td><td><b>${T.has ? M(T.co) + tp("co") : "–"}</b></td><td><b>${T.has ? M(T.vc) + tp("vc") : "–"}</b></td><td><b>${T.has ? bal(T.cuoi) + tp("cuoi") : "–"}</b></td>${CAN_EDIT ? "<td></td>" : ""}</tr></tfoot>
+      </table></div>${PXN()}${T.wait ? '<p class="muted" role="status" style="margin-top:8px"><span class="spin" aria-hidden="true"></span>Đang tính chi phí vận chuyển J&T, có thể mất vài chục giây…</p>' : ""}${T.out.length ? `<p class="hint keep" style="margin-top:8px">Tổng cộng chưa gồm: ${T.out.map(esc).join(", ")} (chưa nhập số dư đầu kỳ${SEE_AUTO ? "" : " hoặc tháng chưa chốt"}).</p>` : ""}</div>${Object.values(DX).map((x) => x.card()).join("")}`;
   }
   // Ô số: số dư (đầu / cuối kỳ) và phát sinh, kèm lý do khi chưa có số.
   function balCell(x, k) {
     if (!x.has) return '<span class="muted">–</span>';
-    if (k === "dau" && !x.uOpen) return bal(x.dau);
+    if (k === "dau" && !x.uOpen) return bal(x.dau) + (x.px ? pxS(x.px.dau, x.dau) : "");
     if (x.unknown) return x.e.src === "wait" || x.vw === "wait" ? '<span class="skel" style="display:inline-block;width:72px;height:10px"></span>' : `<span class="muted" title="${x.vw === "err" ? "Chưa tính được chi phí vận chuyển nên chưa có số dư" : "Có tháng chưa chốt nên chưa tính được số dư"}">–</span>`;
-    return bal(x[k]);
+    return bal(x[k]) + (x.px ? pxS(x.px[k], x[k]) : "");
   }
   function psCell(e, k) {
     if (e.src === "wait") return '<span class="skel" style="display:inline-block;width:64px;height:10px"></span>';
     if (k === "vc" && e.vw) return e.vw === "err" ? '<span class="pill p-warn">chưa tính được</span>' : '<span class="skel" style="display:inline-block;width:64px;height:10px"></span>';
     if (e.src === "hidden") return '<span class="muted" title="Tháng chưa chốt: số tự tính chỉ kế toán, admin, ban lãnh đạo xem được">chưa chốt</span>';
     if (e.src === "err" || !e.src) return '<span class="muted">–</span>';
-    return M(e[k]);
+    return M(e[k]) + (e.px && e[k] ? pxS(e.px[k]) : "");
   }
   function srcPill(e) {
     const nof = e.a && e.a.n_cuoc === 0 && !e.a.ship ? ' <span class="pill p-warn">Chưa có file cước</span>' : "";
@@ -574,6 +600,7 @@
     if (e.src === "hidden") return ' <span class="pill p-mute">Chưa chốt</span>';
     return "";
   }
+  const PXN = () => phRate() ? `<p class="hint keep" style="margin-top:8px">Đơn vị: đồng. Dòng nhỏ là nguyên tệ Peso; dấu ≈ là số quy đổi từ đồng theo tỷ giá ${nf.format(phRate())}.</p>` : "";
   function vPartner(p) {
     const x = at(p.id, MON), pv = at(p.id, mAdd(MON, -1)), prev = pv.has && !pv.unknown ? pv : null, ok = x.has && !x.unknown;
     const crumbs = `<nav class="crumbs" aria-label="Đường dẫn"><button type="button" class="lnk" data-sub="">Công nợ bán hàng</button><span aria-hidden="true">›</span><span>${esc(p.name)}</span></nav>`;
@@ -589,12 +616,13 @@
       CAN_EDIT && !form ? `<button type="button" class="btn sm" id="cnAdd2">Nhập số tháng ${mLabel(MON)}</button>` : "")}</div>`;
     const v = (k) => k === "vc" && x.e.vw ? psCell(x.e, "vc") : k === "dau" && x.has && !x.uOpen ? bal(x.dau) : k === "dau" || k === "cuoi" ? (ok ? bal(x[k]) : x.has && (x.e.src === "wait" || x.vw === "wait") ? '<span class="skel" style="display:inline-block;width:120px;height:18px"></span>' : "–") : (UNK.includes(x.e.src) || !x.e.src ? (x.e.src === "wait" ? '<span class="skel" style="display:inline-block;width:100px;height:18px"></span>' : "–") : M(x[k]));
     const sub2 = (k) => k === "dau" ? (!x.has && x.noStart ? "Chưa nhập số dư đầu kỳ" : "") : "";
+    const kp = (k) => { const known = k === "dau" ? x.has && !x.uOpen : k === "cuoi" ? ok : !UNK.includes(x.e.src) && x.e.src && !(k === "vc" && x.e.vw); return known && x[k] ? pxS((x.px || x.e.px || {})[k], k === "dau" || k === "cuoi" ? x[k] : 0) : ""; };
     const tiles = `<div class="kpis" style="grid-template-columns:repeat(auto-fit,minmax(160px,1fr))">
-      ${tile("Đầu kỳ", v("dau"), sub2("dau"), DEF.dau)}
-      ${tile("Phải thu trong kỳ", v("no"), !UNK.includes(x.e.src) && x.e.src && prev ? delta(x.no, prev.no) : "", DEF.no)}
-      ${tile("Đã trả trong kỳ", v("co"), !UNK.includes(x.e.src) && x.e.src && prev ? delta(x.co, prev.co) : "", DEF.co)}
-      ${tile("Chi phí vận chuyển", v("vc"), !UNK.includes(x.e.src) && x.e.src && prev ? delta(x.vc, prev.vc, true) : "", DEF.vc)}
-      ${tile("Còn phải thu cuối kỳ", v("cuoi"), ok && prev ? delta(x.cuoi, prev.cuoi, true) : "", DEF.cuoi)}
+      ${tile("Đầu kỳ", v("dau"), kp("dau") + sub2("dau"), DEF.dau)}
+      ${tile("Phải thu trong kỳ", v("no"), kp("no") + (!UNK.includes(x.e.src) && x.e.src && prev ? delta(x.no, prev.no) : ""), DEF.no)}
+      ${tile("Đã trả trong kỳ", v("co"), kp("co") + (!UNK.includes(x.e.src) && x.e.src && prev ? delta(x.co, prev.co) : ""), DEF.co)}
+      ${tile("Chi phí vận chuyển", v("vc"), kp("vc") + (!UNK.includes(x.e.src) && x.e.src && prev ? delta(x.vc, prev.vc, true) : ""), DEF.vc)}
+      ${tile("Còn phải thu cuối kỳ", v("cuoi"), kp("cuoi") + (ok && prev ? delta(x.cuoi, prev.cuoi, true) : ""), DEF.cuoi)}
     </div>`;
     // Từng tháng: từ tháng bắt đầu (hoặc 5 tháng gần nhất khi chưa có số dư đầu kỳ) tới tháng đang chọn, mới nhất ở trên.
     const first = st || (p.auto ? mAdd(MON, -5) : mine[0].month), list = [];
@@ -609,13 +637,13 @@
       if (p.auto && CAN_LOCK && e.src === "locked") acts.push(`<button type="button" class="btn ghost sm" data-lock="${m}" data-on="0" aria-label="Mở chốt tháng ${mLabel(m)}">Mở chốt</button>`);
       if (p.auto && CAN_LOCK && e.src === "auto" && m <= curMonth) acts.push(`<button type="button" class="btn ghost sm" data-lock="${m}" data-on="1" aria-label="Chốt tháng ${mLabel(m)}">Chốt</button>`);
       return `<tr${m === MON ? ' class="sel"' : ""}><td class="l" style="white-space:normal;min-width:220px;max-width:360px"><b>${mLabel(m)}</b>${r && r.dau_ky != null ? ' <span class="pill p-info">Nhập số dư</span>' : ""}${p.auto ? srcPill(e) : ""}${det ? `<div class="sub2 muted">${det}</div>` : ""}${det2 ? `<div class="sub2 muted">${det2}</div>` : ""}${det3 ? `<div class="sub2 muted">${det3}</div>` : ""}${r && r.note ? `<div class="sub2">${esc(r.note)}</div>` : ""}${who ? `<div class="sub2 muted">${esc(who)}</div>` : ""}</td>
-        <td>${balCell(y, "dau")}</td><td>${p.auto ? psCell(e, "no") : r ? M(y.no) : '<span class="muted">–</span>'}</td><td>${p.auto ? psCell(e, "co") : r ? M(y.co) : '<span class="muted">–</span>'}</td><td>${p.auto ? psCell(e, "vc") : r ? M(y.vc) : '<span class="muted">–</span>'}</td><td><b>${balCell(y, "cuoi")}</b></td>
+        <td>${balCell(y, "dau")}</td><td>${p.auto ? psCell(e, "no") : r ? psCell(e, "no") : '<span class="muted">–</span>'}</td><td>${p.auto ? psCell(e, "co") : r ? psCell(e, "co") : '<span class="muted">–</span>'}</td><td>${p.auto ? psCell(e, "vc") : r ? psCell(e, "vc") : '<span class="muted">–</span>'}</td><td><b>${balCell(y, "cuoi")}</b></td>
         ${CAN_EDIT || CAN_LOCK ? `<td><div style="display:flex;gap:6px;justify-content:flex-end;flex-wrap:wrap">${acts.join("")}</div></td>` : ""}</tr>`; }).join("");
     const lg = LOG.get(p.id), old = p.id === "jt-phi" && list.filter((m) => { const e = eff(p, m); return e.src === "locked" && !(e.a && e.a.ship != null); });
     const vcMsg = x.vw === "err" ? '<div class="msg warn" role="status">Chưa tính được chi phí vận chuyển nên chưa có số cuối kỳ. Bấm nút tải lại ở góc trên.</div>' : old && old.length ? `<div class="msg warn" role="status">Tháng ${old.map(mLabel).join(", ")} chốt khi chưa có chi phí vận chuyển nên số cuối kỳ đang cao hơn thực tế. ${CAN_LOCK ? "Bấm Mở chốt rồi Chốt lại để tính thêm." : "Nhờ kế toán mở chốt rồi chốt lại."}</div>` : "";
     const startMsg = p.auto && !st ? `<div class="msg warn" role="status">Chưa có số dư đầu kỳ nên chưa tính được số còn phải thu. ${CAN_EDIT ? "Bấm “Nhập số dư đầu kỳ” và nhập số dư theo MISA của tháng bắt đầu theo dõi; các tháng sau web tự cộng dồn." : "Kế toán cần nhập số dư đầu kỳ."}</div>` : "";
     return `${crumbs}${how}${aerr}${tiles}${form ? vForm(p) : ""}<div class="card">${head}${startMsg}${vcMsg}
-      <div class="tw"><table><thead><tr><th class="l">Tháng</th><th>Đầu kỳ</th><th>Phải thu trong kỳ</th><th>Đã trả trong kỳ</th><th>Chi phí vận chuyển</th><th>Cuối kỳ</th>${CAN_EDIT || CAN_LOCK ? '<th><span class="sr-only">Thao tác</span></th>' : ""}</tr></thead><tbody>${rows}</tbody></table></div>
+      <div class="tw"><table><thead><tr><th class="l">Tháng</th><th>Đầu kỳ</th><th>Phải thu trong kỳ</th><th>Đã trả trong kỳ</th><th>Chi phí vận chuyển</th><th>Cuối kỳ</th>${CAN_EDIT || CAN_LOCK ? '<th><span class="sr-only">Thao tác</span></th>' : ""}</tr></thead><tbody>${rows}</tbody></table></div>${PXN()}
       <details class="mgdone" id="cnLog" ${lg && lg.open ? "open" : ""}><summary>Lịch sử sửa số</summary>${!lg || lg.loading ? '<p class="muted" role="status">Đang tải…</p>' : lg.err ? `<p class="neg">${esc(lg.err)}</p>` : !lg.rows.length ? '<p class="muted">Chưa có lần sửa nào.</p>'
         : `<div class="tw"><table><thead><tr><th class="l">Lúc</th><th class="l">Người</th><th class="l">Tháng</th><th class="l">Thay đổi</th></tr></thead><tbody>${lg.rows.map((l) => `<tr><td class="l">${fmtDT(l.at)}</td><td class="l">${esc(l.by_name || "")}</td><td class="l">${mLabel(l.month)}</td><td class="l">${logTxt(l)}</td></tr>`).join("")}</tbody></table></div>`}</details>
     </div>`;
@@ -736,17 +764,18 @@ Số của tháng này sẽ tự tính lại theo đơn hàng và sổ thu chi h
     const sp = (v) => { v = Math.round(+v || 0); return [v > 0 ? v : "", v < 0 ? -v : ""]; };
     const rd = (v) => Math.round(+v || 0) || "";
     const rows = [["TỔNG HỢP CÔNG NỢ PHẢI THU KHÁCH HÀNG"], [`Tài khoản: 131, Tháng ${mLabel(MON)}`], [],
-      ["Mã khách hàng", "Tên khách hàng", "TK công nợ", "Số dư đầu kỳ", "", "Phát sinh", "", "Số dư cuối kỳ", ""],
-      ["", "", "", "Nợ", "Có", "Nợ", "Có", "Nợ", "Có"]];
+      ["Mã khách hàng", "Tên khách hàng", "TK công nợ", "Số dư đầu kỳ", "", "Phát sinh", "", "Số dư cuối kỳ", "", ...(phRate() ? ["Nguyên tệ (Peso)", "", "", ""] : [])],
+      ["", "", "", "Nợ", "Có", "Nợ", "Có", "Nợ", "Có", ...(phRate() ? ["Đầu kỳ (dư Có ghi âm)", "Phát sinh Nợ", "Phát sinh Có", "Cuối kỳ (dư Có ghi âm)"] : [])]];
+    const xp = (q) => q ? [q.dau.v, q.no.v, q.co.v + q.vc.v, q.cuoi.v].map((z) => Math.round(z)) : [];
     const T = { dau: 0, no: 0, co: 0, cuoi: 0 };
     BAN.forEach((p) => { const x = at(p.id, MON); if (!x.has || x.unknown) return; ["dau", "no", "co", "cuoi"].forEach((k) => T[k] += x[k]);
-      rows.push([p.name, p.name, p.tk, ...sp(x.dau), rd(x.no), rd(x.co + x.vc), ...sp(x.cuoi)]); });
-    rows.push(["Tổng cộng", "", "", ...sp(T.dau), rd(T.no), rd(T.co + T.vc), ...sp(T.cuoi)]);
+      rows.push([p.name, p.name, p.tk, ...sp(x.dau), rd(x.no), rd(x.co + x.vc), ...sp(x.cuoi), ...xp(x.px)]); });
+    rows.push(["Tổng cộng", "", "", ...sp(T.dau), rd(T.no), rd(T.co + T.vc), ...sp(T.cuoi), ...xp(total(MON).px)]);
     const ws = XLSX.utils.aoa_to_sheet(rows);
-    ws["!cols"] = [16, 22, 10, 18, 18, 18, 18, 18, 18].map((w) => ({ wch: w }));
-    ws["!merges"] = [{ s: { r: 0, c: 0 }, e: { r: 0, c: 8 } }, { s: { r: 1, c: 0 }, e: { r: 1, c: 8 } }, { s: { r: 3, c: 3 }, e: { r: 3, c: 4 } }, { s: { r: 3, c: 5 }, e: { r: 3, c: 6 } }, { s: { r: 3, c: 7 }, e: { r: 3, c: 8 } },
+    ws["!cols"] = [16, 22, 10, 18, 18, 18, 18, 18, 18, 22, 18, 18, 22].map((w) => ({ wch: w }));
+    ws["!merges"] = [{ s: { r: 0, c: 0 }, e: { r: 0, c: 8 } }, { s: { r: 1, c: 0 }, e: { r: 1, c: 8 } }, { s: { r: 3, c: 3 }, e: { r: 3, c: 4 } }, { s: { r: 3, c: 5 }, e: { r: 3, c: 6 } }, { s: { r: 3, c: 7 }, e: { r: 3, c: 8 } }, ...(phRate() ? [{ s: { r: 3, c: 9 }, e: { r: 3, c: 12 } }] : []),
       { s: { r: 3, c: 0 }, e: { r: 4, c: 0 } }, { s: { r: 3, c: 1 }, e: { r: 4, c: 1 } }, { s: { r: 3, c: 2 }, e: { r: 4, c: 2 } }];
-    for (let r = 5; r < rows.length; r++) for (let c = 3; c <= 8; c++) { const a = XLSX.utils.encode_cell({ r, c }); if (ws[a] && typeof ws[a].v === "number") ws[a].z = "#,##0"; }
+    for (let r = 5; r < rows.length; r++) for (let c = 3; c <= 12; c++) { const a = XLSX.utils.encode_cell({ r, c }); if (ws[a] && typeof ws[a].v === "number") ws[a].z = "#,##0"; }
     const wb = XLSX.utils.book_new(); XLSX.utils.book_append_sheet(wb, ws, "Cong no phai thu");
     XLSX.writeFile(wb, `cong-no-phai-thu-${MON.slice(0, 7)}.xlsx`);
   }
