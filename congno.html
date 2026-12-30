@@ -9,7 +9,7 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Be+Vietnam+Pro:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap">
-<script src="js/i18n.js?v=20261230g"></script>
+<script src="js/i18n.js?v=20261230h"></script>
 <link rel="icon" type="image/png" href="img/favicon.png">
 <link rel="stylesheet" href="css/app.css?v=20261229b">
 </head>
@@ -474,7 +474,11 @@
     const G = dgGroups(), T = dgSum(DG), mo = dgSum(DG.filter((x) => x.thang === MON && x.nhom === "jt-phi"));
     if (!T.n) return H(Shell.empty("check", "Không có đơn nào đang giao", "Mọi đơn đã gửi đều có kết quả giao hoặc hoàn.", ""));
     const row = (x, name, b) => `<tr><td class="l">${name}</td><td>${b}${N(x.n)}${b && "</b>"}</td><td><b>${M(x.vnd)}</b></td><td>${dgCell(x.na, x.va)}</td><td>${dgCell(x.nb, x.vb)}</td><td>${dgCell(x.nc, x.vc, true)}</td></tr>`;
-    return H(`<div class="msg info keep" role="note">Số tại lúc xem, gộp mọi tháng và <b>chưa tính vào số phải thu</b>. Khi đơn giao thành công, tiền tự chuyển sang “Phải thu trong kỳ” của tháng tạo đơn.</div>
+    return H(`<div class="kpis" style="grid-template-columns:repeat(auto-fit,minmax(200px,1fr));margin-bottom:12px">
+        ${tile("Tổng tiền đang giao", M(T.vnd) + " đ", `<span class="muted">${N(T.n)} đơn, mọi đối tác</span>`, DGDEF.all)}
+        ${tile("Trong đó trên 15 ngày", M(T.vc) + " đ", T.nc ? `<span class="pill p-warn">${N(T.nc)} đơn cần hỏi lại</span>` : '<span class="pill p-good">✓ không có</span>', DGDEF.old)}
+      </div>
+      <div class="msg info keep" role="note">Số tại lúc xem, gộp mọi tháng và <b>chưa tính vào số phải thu</b>. Khi đơn giao thành công, tiền tự chuyển sang “Phải thu trong kỳ” của tháng tạo đơn.</div>
       <div class="tw"><table><thead><tr><th class="l">Đối tác</th><th>Số đơn</th><th>Tiền COD (đồng)</th><th>Đến 7 ngày</th><th>8 – 15 ngày</th><th>Trên 15 ngày ${tip(DGDEF.old)}</th></tr></thead>
       <tbody>${G.map(({ g, t }) => row(t, `<button type="button" class="lnk" data-dg="${esc(g)}" style="font-weight:600;padding-left:0">${esc(dgName(g))}</button>`, "")).join("")}</tbody><tfoot>${row(T, "<b>Tổng cộng</b>", "<b>")}</tfoot></table></div>
       <p class="hint keep" style="margin-top:8px">Số ngày tính từ ngày tạo đơn. Riêng J&T - Phi, đơn tạo tháng ${mLabel(MON)}: ${N(mo.n)} đơn, ${M(mo.vnd)} đ.</p>`, '<div class="ctl"><button type="button" class="btn ghost sm" data-dg="">Xem từng đơn</button></div>');
