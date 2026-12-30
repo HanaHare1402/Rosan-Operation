@@ -9,7 +9,7 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Be+Vietnam+Pro:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap">
-<script src="js/i18n.js?v=20261230l"></script>
+<script src="js/i18n.js?v=20261230m"></script>
 <link rel="icon" type="image/png" href="img/favicon.png">
 <link rel="stylesheet" href="css/app.css?v=20261229b">
 </head>
@@ -109,7 +109,7 @@
   // Số tự tính (J&T - Phi) theo tháng: "pid|tháng" → { ps_no, ps_co, php, rate, rate_closed, n_don, n_txn }.
   const AUTO = new Map(), AUTO_HAVE = new Set(); let autoErr = "", autoBusy = 0;
 
-  const parseHash = () => { const [t, d] = location.hash.slice(1).split("/"); return TABS.some((x) => x[0] === t) ? { t, d: t === "tong" ? null : t === "mua" ? (d ? decodeURIComponent(d) : null) : BAN.some((x) => x.id === d) || /^dang-(giao|hoan)$/.test(d) ? d : null } : null; };
+  const parseHash = () => { const [t, d] = location.hash.slice(1).split("/"); return TABS.some((x) => x[0] === t) ? { t, d: t === "tong" ? null : t === "mua" ? (d ? decodeURIComponent(d) : null) : BAN.some((x) => x.id === d) || /^(dang-(giao|hoan)|da-hoan)$/.test(d) ? d : null } : null; };
   const h0 = parseHash();
   let tab = h0 ? h0.t : store.get("congno_tab2", "tong"), sub = h0 ? h0.d : null;
   if (!TABS.some((t) => t[0] === tab)) tab = "tong";
@@ -255,7 +255,7 @@
     $("#bar").innerHTML = tab === "mua" ? (AP && !apErr ? apBar() : "") : dbErr || (loading && !loadedAt) ? "" : `<div class="stkbar"><label class="sr-only" for="cnMon">Tháng</label>
       <select id="cnMon">${ms.slice().reverse().map((m) => `<option value="${m}" ${m === MON ? "selected" : ""}>Tháng ${mLabel(m)}${m === curMonth ? " (tháng này)" : ""}</option>`).join("")}</select>
       ${sub || tab === "tong" ? "" : '<button type="button" class="btn ghost sm" id="cnXls">Xuất Excel</button>'}</div>`;
-    if (tab === "ban" && DX[sub]) $("#bar").innerHTML = "";
+    if (tab === "ban" && DX[sub] && sub !== "da-hoan") $("#bar").innerHTML = "";
     const fT = tab === "mua" ? apAt : loadedAt;
     $("#fresh").innerHTML = (tab === "mua" ? apBusy : loading || tab === "tong" && apBusy) ? '<span class="muted">Đang tải…</span>' : fT ? `<span class="muted">Cập nhật ${pad(fT.getHours())}:${pad(fT.getMinutes())}</span><button type="button" class="ibtn sm" id="reload" aria-label="Tải lại" title="Tải lại">${Shell.icon ? Shell.icon("refresh") : "↻"}</button>` : "";
     const keep = document.activeElement && document.activeElement.id;
@@ -562,6 +562,72 @@
       xh: [["Mã vận đơn", 20], ["Mã đơn", 16], ["Đối tác", 18], ["Hàng trong đơn", 44], ["Ngày tạo đơn", 14], ["Số ngày", 10], ["COD (nguyên tệ)", 16, "#,##0.##"], ["COD (đồng)", 18, "#,##0"]], xv: 7,
       xr: (x, nm) => [x.van_don || "", x.ma_don, nm, x.hang || "", dxDay(x), +x.so_ngay, +x.peso || 0, +x.vnd || 0] }),
   };
+  // Hàng hoàn đã về kho (SQL 20261230090000): theo tháng đang chọn, tháng này thì so với cùng số ngày của tháng trước.
+  DX["da-hoan"] = (() => {
+    const FN = "cong_no_da_hoan", TT = "Hàng hoàn đã về kho", HAVE = new Map(); let err = "", ld = 0, run = 0, G = "", page = 0, per = 50, list = null, lm = "", lerr = "", busy = false, xl = false;
+    const def = "Đơn khách không nhận và POS đã chuyển sang trạng thái Đã hoàn trong tháng đang chọn, tính theo ngày chuyển trạng thái, giống cột Nhập hoàn của báo cáo Nhập xuất tồn. Giá trị là tiền COD trên đơn, quy đổi theo tỷ giá thị trường. Chỉ để theo dõi, không cộng vào số phải thu. Đơn hoàn 1 phần không tính ở đây.";
+    const dDay = "Số ngày trung bình từ lúc gửi hàng đi tới lúc POS ghi Đã hoàn. Càng ngắn càng tốt. Đơn không có ngày gửi thì không tính vào trung bình.";
+    const range = (m) => { const e = mAdd(m, 1), pa = mAdd(m, -1); if (m !== curMonth) return { a: m, b: e, pa, pb: m }; const q = addD(pa, new Date().getDate()); return { a: m, b: e, pa, pb: q < m ? q : m }; };
+    const nums = (x) => { ["n", "vnd", "n_ngay", "tong_ngay", "n_cham"].forEach((k) => { x[k] = +x[k] || 0; }); return x; };
+    const sum = (rows) => rows.reduce((t, x) => { Object.keys(t).forEach((k) => { t[k] += x[k]; }); return t; }, { n: 0, vnd: 0, n_ngay: 0, tong_ngay: 0, n_cham: 0 });
+    const D = () => HAVE.get(MON), pvL = () => MON === curMonth ? "cùng kỳ tháng trước" : "tháng trước";
+    const name = (g) => { const p = BAN.find((x) => x.id === g), d = D(), x = d && [...d.cur, ...d.prev].find((y) => y.nhom === g); return p ? p.name : "Khác" + (x && x.ten ? " · " + x.ten : ""); };
+    const groups = () => { const d = D(), ix = (g) => { const i = BAN.findIndex((p) => p.id === g); return i < 0 ? 99 : i; }, z = (l, g) => sum(l.filter((x) => x.nhom === g)); return [...new Set([...d.cur, ...d.prev].map((x) => x.nhom))].map((g) => ({ g, t: z(d.cur, g), q: z(d.prev, g) })).sort((a, b) => ix(a.g) - ix(b.g) || b.t.vnd - a.t.vnd); };
+    const avg = (t) => t.n_ngay ? t.tong_ngay / t.n_ngay : null, dayS = (v) => v == null ? "–" : pf.format(v) + " ngày";
+    const cmp = (c, p, low) => { if (p == null || c == null) return ""; if (!p) return c ? `<span class="delta flat">${pvL()} chưa có</span>` : ""; const d = (c - p) / p; return Math.abs(d) < .0005 ? `<span class="delta flat">= ${pvL()}</span>` : `<span class="delta ${low ? (d < 0 ? "good" : "bad") : "flat"}"><span>${d > 0 ? "▲" : "▼"} ${P(Math.abs(d))}</span> <span class="muted">so với ${pvL()}</span></span>`; };
+    async function load() {
+      if (!SEE_AUTO) return; const me = ++ld, m = MON, w = range(m), q = (a, b) => sb.rpc(FN, { p_from: a, p_to: b }), [c, p] = await Promise.all([q(w.a, w.b), q(w.pa, w.pb)]); if (me !== ld) return;
+      const e = c.error || p.error; if (e) err = /cong_no_da_hoan|schema cache/i.test(e.message || "") ? "sql" : /timeout|57014/i.test(e.message || "") ? "Database đang bận nên quá giờ. Bấm nút tải lại ở góc trên để thử lại." : "Đường truyền hoặc database gặp trục trặc. Bấm nút tải lại ở góc trên để thử lại.";
+      else { err = ""; HAVE.set(m, { cur: (c.data || []).map(nums), prev: (p.data || []).map(nums) }); }
+      if (tab === "ban" && !form) paint(); if (tab === "ban" && sub === "da-hoan" && !err) { if (lm !== m) page = 0; fetchList(); }
+    }
+    async function fetchList() {
+      const me = ++run, w = range(MON), m = MON; if (lm !== m) list = null; busy = true; lerr = ""; paint();
+      const r = await sb.rpc(FN + "_don", { p_from: w.a, p_to: w.b, p_nhom: G || null, p_limit: per, p_offset: page * per }); if (me !== run) return;
+      busy = false; if (r.error) lerr = "Chưa tải được danh sách. Bấm nút tải lại ở góc trên để thử lại."; else { list = r.data || []; lm = m; } if (sub === "da-hoan") paint();
+    }
+    const H = (x, act) => `<div class="card"><div class="cardhead"><div><h2>${TT} · Tháng ${mLabel(MON)} ${tip(def)}</h2></div>${act || ""}</div>${x}</div>`;
+    function card() {
+      if (!SEE_AUTO) return ""; const d = D();
+      if (err === "sql") return H(Shell.empty("alert", "Chưa bật phần này trên database", "Admin chạy file SQL <b>20261230090000_cong_no_hang_hoan_da_ve_kho.sql</b> trong Supabase → SQL Editor, rồi tải lại trang.", ""));
+      if (err) return H(`<div class="msg warn" role="status">Chưa tải được: ${esc(err)}</div>`);
+      if (!d) return H('<p class="muted" role="status">Đang tính hàng hoàn đã về kho…</p><div class="skel" style="height:90px;margin-top:10px"></div>');
+      const S = sum(d.cur), Q = sum(d.prev); if (!S.n && !Q.n) return H(Shell.empty("inbox", "Chưa có hàng hoàn về kho trong tháng này", "Khi POS chuyển đơn sang Đã hoàn, đơn sẽ hiện ở đây.", ""));
+      const row = (t, q, nm, b, g) => `<tr><td class="l">${nm}</td><td>${b}${N(t.n)}${b && "</b>"}</td><td><b>${M(t.vnd)}</b>${fxS(g, t.vnd) ? `<div class="sub2">${fxS(g, t.vnd)}</div>` : ""}</td><td>${q.n ? `${M(q.vnd)}<div class="sub2">${N(q.n)} đơn</div>` : '<span class="muted">–</span>'}</td><td>${dayS(avg(t))}${t.n_cham ? `<div class="sub2"><span class="pill p-warn">${N(t.n_cham)} đơn trên 30 ngày</span></div>` : ""}</td></tr>`;
+      return H(`<div class="kpis" style="grid-template-columns:repeat(auto-fit,minmax(200px,1fr));margin-bottom:12px">
+        ${tile("Giá trị hàng đã về kho", M(S.vnd) + " đ", `${fxS("", S.vnd) ? `<span class="muted">${fxS("", S.vnd)}</span><br>` : ""}${cmp(S.vnd, Q.vnd)}`, def)}
+        ${tile("Số đơn đã về kho", N(S.n), cmp(S.n, Q.n), def)}
+        ${tile("Thời gian về kho trung bình", dayS(avg(S)), cmp(avg(S), avg(Q), true), dDay)}
+      </div>
+      <div class="msg info keep" role="note">Tính theo ngày POS ghi <b>Đã hoàn</b>, <b>không phải tiền phải thu</b>. Hàng còn trên đường xem ở bảng Hàng đang hoàn phía trên.</div>
+      <div class="tw"><table><thead><tr><th class="l">Đối tác</th><th>Số đơn</th><th>Tiền COD (đồng)</th><th>${MON === curMonth ? "Cùng kỳ tháng trước" : "Tháng trước"}</th><th>Thời gian về kho ${tip(dDay)}</th></tr></thead>
+      <tbody>${groups().map(({ g, t, q }) => row(t, q, `<button type="button" class="lnk" data-dk="da-hoan" data-dg="${esc(g)}" style="font-weight:600;padding-left:0">${esc(name(g))}</button>`, "", g)).join("")}</tbody><tfoot>${row(S, Q, "<b>Tổng cộng</b>", "<b>")}</tfoot></table></div>`, '<div class="ctl"><button type="button" class="btn ghost sm" data-dk="da-hoan" data-dg="">Xem từng đơn</button></div>');
+    }
+    const th = '<th class="l">Mã vận đơn</th><th class="l">Đối tác</th><th class="l">Hàng trong đơn</th><th>Ngày về kho</th><th>COD (nguyên tệ)</th><th>COD (đồng)</th>';
+    const td = (x) => `${dxCode(x)}${esc(name(x.nhom))}</td><td class="l" style="white-space:normal;min-width:180px">${x.hang ? `<span translate="no">${esc(x.hang)}</span>` : '<span class="muted">–</span>'}</td><td>${dxDay(x)}${x.so_ngay == null ? "" : `<div class="sub2">${x.so_ngay > 30 ? `<span class="pill p-warn">sau ${N(x.so_ngay)} ngày</span>` : `sau ${N(x.so_ngay)} ngày`}</div>`}</td><td>${nf.format(+x.peso || 0)}</td><td><b>${M(x.vnd)}</b></td>`;
+    const tot = () => sum(D().cur.filter((x) => !G || x.nhom === G));
+    function view() {
+      const cr = `<nav class="crumbs" aria-label="Đường dẫn"><button type="button" class="lnk" data-sub="">Công nợ bán hàng</button><span aria-hidden="true">›</span><span>${TT}</span></nav>`, d = D();
+      if (!SEE_AUTO || err || !d) return cr + (card() || `<div class="card">${Shell.empty("lock", "Tài khoản này không xem được phần này", "Chỉ admin, ban lãnh đạo và kế toán xem được phần này.", "")}</div>`);
+      const S = tot(), gs = groups().map((x) => x.g); if (G && !gs.includes(G)) gs.push(G);
+      return cr + H(`<div class="msg muted" role="status"><b>${N(S.n)} đơn</b>, tổng <b>${M(S.vnd)} đ</b>${fxS(G, S.vnd) ? ` (${fxS(G, S.vnd)})` : ""}. Đơn mới về nhất ở trên.</div>
+      ${lerr ? `<div class="msg warn" role="status">${lerr}</div>` : !list || lm !== MON ? '<p class="muted" role="status">Đang tải danh sách đơn…</p><div class="skel" style="height:160px;margin-top:10px"></div>' : !S.n ? Shell.empty("check", "Không có đơn nào", "Không có đơn nào khớp bộ lọc này.", "")
+        : `<div class="tw ${busy ? "pgbusy" : ""}" aria-busy="${busy}"><table><thead><tr>${th}</tr></thead><tbody>${list.map((x) => `<tr>${td(x)}</tr>`).join("")}</tbody></table></div>${S.n > 25 ? Shell.pager({ page, per, total: S.n }) : ""}`}`,
+        `<div class="ctl"><label class="sr-only" for="dgG">Đối tác</label><select id="dgG"><option value="">Mọi đối tác</option>${gs.map((g) => `<option value="${esc(g)}" ${g === G ? "selected" : ""}>${esc(name(g))}</option>`).join("")}</select><button type="button" class="btn ghost sm" id="dgXls">Xuất Excel</button></div>`);
+    }
+    async function xls() {
+      if (typeof XLSX === "undefined" || xl) return Shell.toast(xl ? "Đang xuất, đợi một chút nhé." : "Chưa tải xong thư viện Excel, thử lại sau vài giây.");
+      xl = true; Shell.toast("Đang lấy danh sách đơn để xuất Excel…"); const all = [], g = G, m = MON, w = range(m), nm = g ? name(g) : "Mọi đối tác";
+      for (let i = 0; ; i += 1000) { const r = await sb.rpc(FN + "_don", { p_from: w.a, p_to: w.b, p_nhom: g || null, p_limit: 1000, p_offset: i }); if (r.error) { xl = false; return Shell.toast("Chưa xuất được vì tải danh sách bị lỗi. Thử lại sau ít phút.", { err: true }); } all.push(...(r.data || [])); if ((r.data || []).length < 1000) break; }
+      xl = false; const hd = [["Mã vận đơn", 20], ["Mã đơn", 16], ["Đối tác", 18], ["Hàng trong đơn", 44], ["Ngày về kho", 14], ["Số ngày về kho", 14], ["COD (nguyên tệ)", 16], ["COD (đồng)", 18]];
+      const rows = [[`${TT.toUpperCase()} THÁNG ${mLabel(m)}`], [nm], [], hd.map((x) => x[0]), ...all.map((x) => [x.van_don || "", x.ma_don, name(x.nhom), x.hang || "", dxDay(x), x.so_ngay == null ? "" : +x.so_ngay, +x.peso || 0, +x.vnd || 0]), ["Tổng cộng", "", "", "", "", "", "", all.reduce((a, x) => a + (+x.vnd || 0), 0)]];
+      const ws = XLSX.utils.aoa_to_sheet(rows); ws["!cols"] = hd.map((x) => ({ wch: x[1] }));
+      for (let i = 4; i < rows.length; i++) [[6, "#,##0.##"], [7, "#,##0"]].forEach(([c, z]) => { const q = ws[XLSX.utils.encode_cell({ r: i, c })]; if (q && typeof q.v === "number") q.z = z; });
+      const wb = XLSX.utils.book_new(); XLSX.utils.book_append_sheet(wb, ws, "Da ve kho"); XLSX.writeFile(wb, `hang-hoan-da-ve-kho-${m.slice(0, 7)}.xlsx`); Shell.toast(`Đã xuất ${N(all.length)} đơn.`);
+    }
+    return { load, card, view, xls, def, resume: () => { if (D() && (!list || lm !== MON)) fetchList(); }, open: (g) => { G = g; page = 0; list = null; if (sub !== "da-hoan") go("da-hoan"); fetchList(); }, age: () => {}, page: (p) => { page = p; fetchList(); },
+      per: (v) => { page = Math.floor(page * per / v); per = v; fetchList(); }, goto: (n) => { page = Math.min(Math.max(0, Math.ceil(tot().n / per) - 1), Math.max(0, n - 1)); fetchList(); } };
+  })();
   function vOverview() {
     const T = total(MON), Pv = total(mAdd(MON, -1)), prev = Pv.has ? Pv : null, tp = (k) => T.px ? pxS(T.px[k], T[k]) : "";
     const tiles = `<div class="kpis" style="grid-template-columns:repeat(auto-fit,minmax(160px,1fr))">
@@ -910,7 +976,7 @@ Số của tháng này sẽ tự tính lại theo đơn hàng và sổ thu chi h
     }
     if (tab === "mua" && e.target.id === "pgPer") { apPage = Math.floor(apPage * apPer / +e.target.value); apPer = +e.target.value; store.set("congno_per", String(apPer)); return paint(); }
     if (tab === "mua" && e.target.id === "pgGo") { const v = parseInt(e.target.value, 10); if (isFinite(v)) { apPage = Math.max(0, v - 1); paint(); } return; }
-    if (e.target.id === "cnMon") { MON = e.target.value; store.set("congno_mon", MON); paint(); return loadAuto(); }
+    if (e.target.id === "cnMon") { MON = e.target.value; store.set("congno_mon", MON); paint(); DX["da-hoan"].load(); return loadAuto(); }
     if (e.target.closest && e.target.closest("#cnForm")) {
       readForm();
       if (/^cf(Dau|No|Co|Vc|Note)$/.test(e.target.id)) { const st = $("#cfSum"); if (st) st.innerHTML = sumTxt(); return; }
