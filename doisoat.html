@@ -44,7 +44,9 @@
     return;
   }
   const CAN_UP = ["admin", "ke_toan", "ke_toan_vien"].includes(ME.role);   // tải file J&T
-  const CAN_DEL = ["admin", "ke_toan"].includes(ME.role);                  // xoá file (kế toán viên không được xoá)
+  // Tải file cước, xoá file: admin, kế toán, và kế toán viên được cấp riêng (bảng cod_full_users). Chưa chạy SQL 20261231020000 thì coi như chưa cấp.
+  let CAN_DEL = ["admin", "ke_toan"].includes(ME.role);
+  if (ME.role === "ke_toan_vien") { try { const r = await sb.rpc("cod_full"); CAN_DEL = !r.error && r.data === true; } catch (e) {} }
 
   // ---------- tiện ích ----------
   const esc = (s) => String(s == null ? "" : s).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
@@ -349,7 +351,7 @@
       : !ALL.length ? Shell.empty("inbox", "Chưa tải file J&T nào", CAN_UP ? "Chọn file COD và file cước J&T gửi ở ô bên trên." : "Kế toán tải file J&T gửi để đối soát.", "")
       : `<div class="tw" style="margin-top:12px"><table><thead><tr><th class="l">File J&amp;T</th><th class="l">Loại</th><th class="l">Ngày ${tip("File COD: ngày khách ký nhận. File cước: ngày của đợt.")}</th><th>Mã vận đơn</th><th>Tổng tiền</th><th></th></tr></thead><tbody>
         ${ALL.map((f) => { const sh = f.kind === "ship", id = (sh ? "ship:" : "cod:") + f.file; return `<tr><td class="l"><b>${esc(f.file || "(không tên)")}</b><div class="sub2">Tải ${esc(new Date(f.at).toLocaleString("vi-VN"))}${f.by ? " · " + esc(f.by) : ""}</div></td><td class="l">${sh ? "Cước" : "COD"}</td><td class="l">${f.d1 ? fmtD(f.d1) + (f.d2 && f.d2 !== f.d1 ? " – " + fmtD(f.d2) : "") : '<span class="muted">không có</span>'}</td><td>${N(f.n)}</td><td>${M(f.cod)}</td>
-          <td class="actions">${sh ? "" : `<button type="button" class="lnk" data-view="${esc(f.file)}">Xem từng đơn</button>`}${CAN_DEL ? ` <button type="button" class="lnk ${arm === id ? "danger" : ""}" data-del="${esc(id)}">${arm === id ? (sh ? "Bấm lần nữa: xoá cả cước trong Kết quả kinh doanh" : "Bấm lần nữa để xoá file này") : "Xoá"}</button>` : ""}</td></tr>`; }).join("")}</tbody></table></div>`;
+          <td class="actions" style="white-space:normal;min-width:130px">${sh ? "" : `<button type="button" class="lnk" data-view="${esc(f.file)}">Xem từng đơn</button>`}${CAN_DEL ? ` <button type="button" class="lnk ${arm === id ? "danger" : ""}" data-del="${esc(id)}">${arm === id ? (sh ? "Bấm lần nữa: xoá cả cước trong Kết quả kinh doanh" : "Bấm lần nữa để xoá file này") : "Xoá"}</button>` : ""}</td></tr>`; }).join("")}</tbody></table></div>`;
     if (BULK) up = vBulk();
     else if (READING) up = `<div class="msg" role="status" style="margin-top:12px"><span class="spin" aria-hidden="true"></span>Đang đọc file ${esc(READING)}, file lớn có thể mất khoảng một phút…</div>`;
     return `<div class="card"><div class="cardhead"><div><h2>File J&amp;T đã tải</h2><p class="hint keep">Mỗi đợt tải <b>file COD</b> và <b>file cước</b>, chọn được nhiều file một lúc. File Excel tổng hợp có nhiều sheet (VD COD 22.12, Ship 22.12) thì tải một lần, web tự tách từng đợt. Web tự nhận loại file, ghép với đơn theo mã vận đơn, và đưa cước từng đơn vào Kết quả kinh doanh.${CAN_DEL ? "" : " Xoá file: nhờ kế toán hoặc admin."}</p></div></div>
