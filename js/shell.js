@@ -55,7 +55,7 @@
     ["", [["tongquan", "Tổng quan", "home"]]],
     ["Vận hành", [["team", "Team", "users"], ["nhansu", "Nhân viên", "user"], ["sanpham", "Sản phẩm", "box"], ["donhang", "Đơn hàng", "receipt"], ["doisoat", "Đối soát COD", "check"], ["chiphi", "Chi phí ads", "pen"],
       ["kpi", "KPI", "target"], ["canhbao", "Cảnh báo", "bell", "alertCnt"], ["tonkho", "Kho hàng", "warehouse"]]],
-    ["Báo cáo", [["kqkd", "Kết quả kinh doanh", "chart"], ["bc", "Nhập xuất tồn", "list"], ["dongtien", "Dòng tiền", "coins"], ["muahang", "Mua hàng", "receipt"], ["congno", "Công nợ", "book"], ["taisan", "Báo cáo tài sản", "coins"], ["tygia", "Tỷ giá", "fx"], ["giavon", "Giá vốn", "tag"]]],
+    ["Báo cáo", [["kqkd", "Kết quả kinh doanh", "chart"], ["dongtien", "Dòng tiền", "coins"], ["taisan", "Báo cáo tài sản", "coins"], ["congno", "Công nợ", "book"], ["bc", "Nhập xuất tồn", "list"], ["muahang", "Mua hàng", "receipt"], ["tygia", "Tỷ giá", "fx"], ["giavon", "Giá vốn", "tag"]]],
     ["Công việc", [["congviec", "Kế hoạch công việc", "task"]]],
   ];
   const BC_ROLES = ["admin", "lanh_dao", "quan_ly", "ke_toan", "ke_toan_vien", "van_don"], WHCFG_ROLES = ["admin", "quan_ly", "ke_toan", "ke_toan_vien"];
@@ -137,7 +137,7 @@
     aside.querySelector("#logout").onclick = () => Auth.signOut();
     ME = me;
     if (!EMBED) joinPresence(me, page);
-    if (assetFlag(me) == null && !EMBED) checkAsset(me).then((ok) => { if (ok && !aside.querySelector('[data-nav="taisan"]')) { const a = ["congno", "muahang", "dongtien", "kqkd"].map((k) => aside.querySelector(`[data-nav="${k}"], nav a[href$="#${k}"]`)).find(Boolean) || aside.querySelector("nav").lastElementChild; if (a) a.insertAdjacentHTML("afterend", link("taisan", "Báo cáo tài sản", "coins")); } });
+    if (assetFlag(me) == null && !EMBED) checkAsset(me).then((ok) => { if (ok && !aside.querySelector('[data-nav="taisan"]')) { const a = ["dongtien", "kqkd"].map((k) => aside.querySelector(`[data-nav="${k}"], nav a[href$="#${k}"]`)).find(Boolean) || aside.querySelector("nav").lastElementChild; if (a) a.insertAdjacentHTML("afterend", link("taisan", "Báo cáo tài sản", "coins")); } });
     aside.querySelector("#pwBtn").onclick = () => pwDialog(false);
     aside.querySelector("#fbBtn").onclick = () => feedbackDialog();
     // Admin: số phản hồi mới trên menu Quản trị → Phản hồi.
