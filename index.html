@@ -9,7 +9,7 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Be+Vietnam+Pro:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap">
-<script src="js/i18n.js?v=20261230m"></script>
+<script src="js/i18n.js?v=20261231a"></script>
 <link rel="icon" type="image/png" href="img/favicon.png">
 <link rel="stylesheet" href="css/app.css?v=20261231a">
 </head>
@@ -272,11 +272,11 @@ const dkey=d=>isoD(d);
 const DEF={
   adsp:'Chi phí quảng cáo (USD × tỷ giá tháng, nhập ở màn Chi phí ads; khoản nhập bằng peso như Shopee quy theo tỷ giá peso) ÷ doanh số đơn tạo trong kỳ, bỏ đơn huỷ. Không lọc theo kênh.',
   rev:'Tổng COD (tiền thu hộ) các đơn đặt trong khoảng ngày, quy ra VNĐ, không tính đơn huỷ / đã xoá. Đơn sàn Shopee / TikTok tính COD + phí sàn; đơn không có COD lấy giá trị đơn. Cách tính giống KPI và Kết quả kinh doanh.',
-  ord:'Số đơn đặt trong khoảng ngày, không tính đơn huỷ / đã xoá.',
+  ord:'Mọi đơn đặt trong khoảng ngày, gồm cả đơn huỷ, giống ô “Tất cả” trên POS; không tính đơn đã xoá. Doanh số và giá trị TB / đơn thì không tính đơn huỷ.',
   ret:'Đơn hoàn ÷ (đơn đã giao + đơn hoàn). Đơn đang giao chưa tính vì chưa biết kết quả.',
   gp:'Lợi nhuận gộp = doanh thu (đơn đã giao) − giá vốn − vận chuyển − phí dịch vụ vận chuyển, GIP, fulfill − phí sàn − quảng cáo.',
   ok:'Tiền các đơn khách đã nhận hàng (POS báo đã giao / đã thu tiền).',
-  aov:'Doanh số ÷ số đơn.',
+  aov:'Doanh số ÷ số đơn không huỷ (đơn huỷ không có doanh số).',
   ship:'Đơn đã gửi cho đơn vị vận chuyển, chưa có kết quả giao.',
   neu:'Đơn mới, đã xác nhận, đang đóng gói… chưa gửi đi.',
   target:'Target doanh số tháng của các team (khai báo ở Quản trị → Danh mục → Team).',
@@ -330,7 +330,7 @@ function kpiCards(list,prevList,ads,g){
   const a=tot(list),p=tot(prevList),ds=days();
   const four=[
     ['rev','Doanh số',M(a.rev),delta(a.rev,p.rev),series(list,ds,x=>x.rev)],
-    ['ord','Số đơn',N(a.ord),delta(a.ord,p.ord),series(list,ds,x=>x.ord)],
+    ['ord','Số đơn',N(a.ord),delta(a.ord,p.ord),series(list,ds,x=>x.ord),a.cancel?`gồm ${N(a.cancel)} đơn huỷ`:''],
     ['ret','Tỷ lệ hoàn',P(retRate(a)),delta(retRate(a),retRate(p),{pp:1,lowerBetter:1}),null,`${N(a.ret)} đơn hoàn · ${N(a.ok)} đã giao`],
     SEE_COST?['gp','Lợi nhuận gộp',g?`<span class="${g.gp<0?'neg':''}">${M(g.gp)}</span>`:'<span class="skel" style="display:inline-block;height:22px;width:110px"></span>',g&&g.prev!=null?delta(g.gp,g.prev):'',null,!g?'Đang tính…':g.ok?`${P(g.gp/g.ok)} trên tiền đã giao`:'Chưa có đơn đã giao']
            :['ok','Tiền đã giao',M(a.okRev),delta(a.okRev,p.okRev),null,`${N(a.ok)} đơn đã giao`],
