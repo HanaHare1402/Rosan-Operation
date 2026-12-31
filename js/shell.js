@@ -77,7 +77,7 @@
   const esc = (s) => String(s == null ? "" : s).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
   const initials = (n) => String(n || "?").trim().split(/\s+/).slice(-2).map((w) => w[0]).join("").toUpperCase();
 
-  // Báo cáo tài sản: mở theo từng tài khoản (hàm asset_me trong database), có thể kèm vai trò. Đã được mở thì nhớ trong phiên để không hỏi lại ở mỗi trang.
+  // Báo cáo tài sản: admin luôn thấy (Auth.VIEWS); người khác mở theo từng tài khoản (hàm asset_me trong database), có thể kèm vai trò. Đã được mở thì nhớ trong phiên để không hỏi lại ở mỗi trang.
   // Chỉ để hiện / ẩn mục trên menu; số liệu do database chặn.
   const EMBED = (() => { try { return window.self !== window.top; } catch (e) { return true; } })();
   const assetKey = (me) => "tv_asset_" + me.id;
@@ -104,7 +104,7 @@
       return `<a href="${here ? "" : "./"}#${k}"${here ? ` data-v="${k}"` : ""} title="${esc(label)}">${icon(ic)}<span class="lbl">${esc(label)}</span>${cnt ? `<span class="cnt" id="${cnt}"></span>` : ""}</a>`;
     };
     const local = (h) => page === "admin" && h.startsWith("admin#") ? h.slice(5) : page === "tonkho" && h.startsWith("tonkho#") ? h.slice(6) : h;
-    const can = (k) => k === "taisan" ? assetFlag(me) === "1" : k === "bc" ? views.includes("tonkho") && BC_ROLES.includes(me.role) : views.includes(k);
+    const can = (k) => k === "taisan" ? views.includes(k) || assetFlag(me) === "1" : k === "bc" ? views.includes("tonkho") && BC_ROLES.includes(me.role) : views.includes(k);
     const groups = NAV.map(([title, items]) => { const its = items.filter(([k]) => can(k)); return its.length ? (title ? `<div class="nav-group">${title}</div>` : "") + its.map((x) => link(...x)).join("") : ""; }).join("");
     // Cài đặt: một mục duy nhất dẫn tới trang lưới; chỉ có một việc thì dẫn thẳng tới việc đó.
     const setLink = !sets.length ? "" : sets.length === 1
@@ -137,7 +137,7 @@
     aside.querySelector("#logout").onclick = () => Auth.signOut();
     ME = me;
     if (!EMBED) joinPresence(me, page);
-    if (assetFlag(me) !== "1" && !EMBED) checkAsset(me).then((ok) => { if (ok && !aside.querySelector('[data-nav="taisan"]')) { const a = ["dongtien", "kqkd"].map((k) => aside.querySelector(`[data-nav="${k}"], nav a[href$="#${k}"]`)).find(Boolean) || aside.querySelector("nav").lastElementChild; if (a) a.insertAdjacentHTML("afterend", link("taisan", "Báo cáo tài sản", "coins")); } });
+    if (!views.includes("taisan") && assetFlag(me) !== "1" && !EMBED) checkAsset(me).then((ok) => { if (ok && !aside.querySelector('[data-nav="taisan"]')) { const a = ["dongtien", "kqkd"].map((k) => aside.querySelector(`[data-nav="${k}"], nav a[href$="#${k}"]`)).find(Boolean) || aside.querySelector("nav").lastElementChild; if (a) a.insertAdjacentHTML("afterend", link("taisan", "Báo cáo tài sản", "coins")); } });
     aside.querySelector("#pwBtn").onclick = () => pwDialog(false);
     aside.querySelector("#fbBtn").onclick = () => feedbackDialog();
     // Admin: số phản hồi mới trên menu Quản trị → Phản hồi.

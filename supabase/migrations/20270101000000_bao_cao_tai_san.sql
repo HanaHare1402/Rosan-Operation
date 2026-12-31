@@ -1,8 +1,9 @@
 -- Báo cáo tài sản theo tháng (trang taisan.html).
+--   * Admin là chủ sở hữu: luôn xem, nhập số, khoá tháng được, không cần có tên trong bảng nào.
 --   * Tạm thời mở cho phòng kế toán (vai trò kế toán, kế toán viên) với đủ quyền: bảng asset_roles.
 --     Đóng lại: delete from public.asset_roles where true;
 --   * Người khác chỉ xem được khi có tên trong bảng asset_users; can_edit = true mới nhập số, lấy số từ web, khoá tháng.
---     Admin không có tên cũng KHÔNG xem được. Danh sách chỉ sửa bằng SQL Editor, không ai tự thêm mình trên web.
+--     Danh sách chỉ sửa bằng SQL Editor, không ai tự thêm mình trên web.
 --   * Không ai đọc / ghi thẳng được các bảng này, chỉ qua các hàm bên dưới. Mọi lần sửa, khoá, mở khoá đều ghi nhật ký.
 --   * Không sửa bảng hay hàm nào đang có. Chạy lại nhiều lần không lỗi, không mất số đã nhập.
 begin;
@@ -37,7 +38,8 @@ create or replace function public.asset_me() returns jsonb language sql stable s
   select jsonb_build_object('see', count(*) > 0, 'edit', coalesce(bool_or(x.can_edit), false))
   from public.profiles p cross join lateral (
     select a.can_edit from public.asset_users a where a.user_id = p.id
-    union all select r.can_edit from public.asset_roles r where r.role = p.role::text) x
+    union all select r.can_edit from public.asset_roles r where r.role = p.role::text
+    union all select true where p.role::text = 'admin') x   -- admin là chủ sở hữu: luôn đủ quyền, không phụ thuộc hai bảng trên
   where p.id = auth.uid() and p.role is not null
 $$;
 
@@ -93,6 +95,6 @@ grant execute on function public.asset_me(), public.asset_get(), public.asset_sa
 commit;
 notify pgrst, 'reload schema';
 select p.email as tai_khoan, p.role::text as vai_tro, 'Xem, nhập số, khoá tháng' as quyen_bao_cao_tai_san
-from public.profiles p join public.asset_roles r on r.role = p.role::text and r.can_edit
+from public.profiles p where p.role::text = 'admin' or exists (select 1 from public.asset_roles r where r.role = p.role::text and r.can_edit)
 union select p.email, p.role::text, case when a.can_edit then 'Xem, nhập số, khoá tháng' else 'Chỉ xem' end
-from public.asset_users a join public.profiles p on p.id = a.user_id order by 2, 1;
+from public.asset_users a join public.profiles p on p.id = a.user_id where p.role::text is distinct from 'admin' order by 2, 1;
