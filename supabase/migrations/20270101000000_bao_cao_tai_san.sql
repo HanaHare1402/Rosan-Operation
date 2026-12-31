@@ -1,5 +1,7 @@
 -- Báo cáo tài sản theo tháng (trang taisan.html).
---   * Chỉ người có tên trong bảng asset_users xem được; can_edit = true mới nhập số, lấy số từ web, khoá tháng.
+--   * Tạm thời mở cho phòng kế toán (vai trò kế toán, kế toán viên) với đủ quyền: bảng asset_roles.
+--     Đóng lại: delete from public.asset_roles where true;
+--   * Người khác chỉ xem được khi có tên trong bảng asset_users; can_edit = true mới nhập số, lấy số từ web, khoá tháng.
 --     Admin không có tên cũng KHÔNG xem được. Danh sách chỉ sửa bằng SQL Editor, không ai tự thêm mình trên web.
 --   * Không ai đọc / ghi thẳng được các bảng này, chỉ qua các hàm bên dưới. Mọi lần sửa, khoá, mở khoá đều ghi nhật ký.
 --   * Không sửa bảng hay hàm nào đang có. Chạy lại nhiều lần không lỗi, không mất số đã nhập.
@@ -8,6 +10,13 @@ create table if not exists public.asset_users (
   user_id uuid primary key references public.profiles(id) on delete cascade,
   can_edit boolean not null default false,
   created_at timestamptz not null default now());
+-- Chỉ mở cho phòng kế toán ở lần tạo bảng đầu tiên: đã đóng lại rồi thì chạy lại file này không tự mở ra.
+do $$ begin
+  if to_regclass('public.asset_roles') is null then
+    create table public.asset_roles (role text primary key, can_edit boolean not null default false);
+    insert into public.asset_roles (role, can_edit) values ('ke_toan', true), ('ke_toan_vien', true);
+  end if;
+end $$;
 create table if not exists public.asset_months (
   month date primary key check (extract(day from month) = 1 and month >= date '2026-11-01'),
   manual jsonb not null default '{}'::jsonb,   -- { mã khoản: số đồng }
@@ -19,13 +28,17 @@ create table if not exists public.asset_log (
   id bigint generated always as identity primary key,
   at timestamptz not null default now(), by_id uuid, by_name text, month date not null, act text not null, old jsonb, new jsonb);
 alter table public.asset_users enable row level security;
+alter table public.asset_roles enable row level security;
 alter table public.asset_months enable row level security;
 alter table public.asset_log enable row level security;
-revoke all on public.asset_users, public.asset_months, public.asset_log from public, anon, authenticated;
+revoke all on public.asset_users, public.asset_roles, public.asset_months, public.asset_log from public, anon, authenticated;
 
 create or replace function public.asset_me() returns jsonb language sql stable security definer set search_path = public as $$
-  select jsonb_build_object('see', u.user_id is not null, 'edit', coalesce(u.can_edit, false))
-  from (select 1) x left join (select a.user_id, a.can_edit from public.asset_users a join public.profiles p on p.id = a.user_id where a.user_id = auth.uid() and p.role is not null) u on true
+  select jsonb_build_object('see', count(*) > 0, 'edit', coalesce(bool_or(x.can_edit), false))
+  from public.profiles p cross join lateral (
+    select a.can_edit from public.asset_users a where a.user_id = p.id
+    union all select r.can_edit from public.asset_roles r where r.role = p.role::text) x
+  where p.id = auth.uid() and p.role is not null
 $$;
 
 create or replace function public.asset_get() returns jsonb language sql stable security definer set search_path = public as $$
@@ -79,4 +92,7 @@ revoke all on function public.asset_me(), public.asset_get(), public.asset_save(
 grant execute on function public.asset_me(), public.asset_get(), public.asset_save(date, text, jsonb), public.asset_ship(date) to authenticated;
 commit;
 notify pgrst, 'reload schema';
-select 'Đã tạo phần Báo cáo tài sản. Chạy tiếp đoạn cấp quyền cho từng người.' as ket_qua;
+select p.email as tai_khoan, p.role::text as vai_tro, 'Xem, nhập số, khoá tháng' as quyen_bao_cao_tai_san
+from public.profiles p join public.asset_roles r on r.role = p.role::text and r.can_edit
+union select p.email, p.role::text, case when a.can_edit then 'Xem, nhập số, khoá tháng' else 'Chỉ xem' end
+from public.asset_users a join public.profiles p on p.id = a.user_id order by 2, 1;

@@ -341,6 +341,19 @@ function tzOffsetMs(tz: string, at: number) {
     .formatToParts(new Date(at)).map((x) => [x.type, x.value]));
   return Date.UTC(+p.year, +p.month - 1, +p.day, +p.hour, +p.minute, +p.second) - at;
 }
+// Ngày bắt đầu chia ngày của đơn theo giờ Việt Nam (app_settings.order_day_vn, xem 20270101010000_ngay_don_gio_viet_nam.sql). Chưa đặt: null.
+async function orderDayCut(sb: any): Promise<string | null> {
+  const { data } = await sb.from("app_settings").select("value").eq("key", "order_day_vn").maybeSingle();
+  return data?.value?.from ? String(data.value.from) : null;
+}
+// Khoảng thời gian của một ngày, đúng như cột local_day trong database: từ mốc trở đi theo giờ Việt Nam, trước mốc theo giờ thị trường.
+function orderDayBounds(day: string, tz: string, cut: string | null): [number, number] {
+  if (!cut) return dayBounds(day, tz);
+  if (day >= cut) return dayBounds(day, "Asia/Ho_Chi_Minh");
+  const [from, to] = dayBounds(day, tz), [c] = dayBounds(cut, "Asia/Ho_Chi_Minh");
+  const next = new Date(Date.parse(day + "T00:00:00Z") + 864e5).toISOString().slice(0, 10);
+  return [from, next === cut ? c : to];
+}
 function dayBounds(day: string, tz: string): [number, number] {
   const [y, m, d] = day.split("-").map(Number), utc0 = Date.UTC(y, m - 1, d);
   const from = utc0 - tzOffsetMs(tz, utc0), to = Date.UTC(y, m - 1, d + 1) - tzOffsetMs(tz, Date.UTC(y, m - 1, d + 1));
@@ -654,7 +667,7 @@ async function handle(req: Request): Promise<Response> {
       return json({ ok: true, ...(await syncImages(sb, deadline)) });
     }
 
-    // Đối chiếu số đơn một ngày giữa POS và web, cắt ngày theo giờ của thị trường của shop (như POS và các báo cáo trên web).
+    // Đối chiếu số đơn một ngày giữa POS và web, cắt ngày giống các báo cáo trên web.
     if (body.action === "count") {
       if (!["admin", "quan_ly"].includes(role || "")) return json({ error: "Chỉ admin hoặc quản lý" }, 403);
       const day = String(body.day || "");
@@ -662,13 +675,14 @@ async function handle(req: Request): Promise<Response> {
       const { data: shops, error } = await sb.from("pos_shops").select("id, name, pos_shop_id, market_id, markets(timezone)")
         .eq("active", true).not("api_key_secret_id", "is", null).order("name");
       if (error) throw error;
+      const cut = await orderDayCut(sb);
       const results = await Promise.all((shops as any[]).map(async (s) => {
-        const shopTz = s.markets?.timezone || "Asia/Ho_Chi_Minh";
+        const mkTz = s.markets?.timezone || "Asia/Ho_Chi_Minh", shopTz = cut && day >= cut ? "Asia/Ho_Chi_Minh" : mkTz;
         const tzs = [shopTz];
         const { data: key } = await sb.rpc("internal_get_pos_key", { p_shop: s.id });
         const out: any = { shop: s.name, shop_id: s.id, shop_tz: shopTz, by_tz: [] };
         for (const tz of tzs) {
-          const [from, to] = dayBounds(day, tz);
+          const [from, to] = orderDayBounds(day, mkTz, cut);
           const q = { updateStatus: "inserted_at", startDateTime: Math.floor(from / 1000), endDateTime: Math.floor(to / 1000) - 1, page_number: 1, page_size: 1 };
           const path = `/shops/${encodeURIComponent(s.pos_shop_id)}/orders`;
           const row: any = { tz, from: new Date(from).toISOString(), to: new Date(to).toISOString() };
@@ -703,8 +717,8 @@ async function handle(req: Request): Promise<Response> {
       if (!s) return json({ error: "Không thấy shop" }, 404);
       const { data: key } = await sb.rpc("internal_get_pos_key", { p_shop: (s as any).id });
       if (!key) return json({ error: "Shop chưa có API key" }, 400);
-      const tz = (s as any).markets?.timezone || "Asia/Ho_Chi_Minh";
-      const [from, to] = dayBounds(day, tz);
+      const cut = await orderDayCut(sb), mkTz = (s as any).markets?.timezone || "Asia/Ho_Chi_Minh", tz = cut && day >= cut ? "Asia/Ho_Chi_Minh" : mkTz;
+      const [from, to] = orderDayBounds(day, mkTz, cut);
       const path = `/shops/${encodeURIComponent((s as any).pos_shop_id)}/orders`;
       const q = { updateStatus: "inserted_at", startDateTime: Math.floor(from / 1000), endDateTime: Math.floor(to / 1000) - 1, include_removed: 1, page_size: PAGE_SIZE };
       // Tải hết đơn của ngày trên POS (trang 1 cho biết số trang, các trang sau gọi song song).

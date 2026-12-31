@@ -26,14 +26,14 @@
 <script src="config.js?v=20261212c"></script>
 <script src="js/supabase-js-2.109.0.js"></script>
 <script src="js/auth.js?v=20261229a"></script>
-<script src="js/shell.js?v=20270101b"></script>
+<script src="js/shell.js?v=20270101c"></script>
 <script>
 (async function () {
   const ME = await Auth.requireAuth();
   if (!ME.role) { location.replace("login"); return; }
   const sb = Auth.sb, $ = (s) => document.querySelector(s);
   document.documentElement.classList.remove("auth-pending");
-  // Quyền theo từng tài khoản (bảng asset_users, file SQL 20270101000000_bao_cao_tai_san.sql). Database chặn y như vậy.
+  // Quyền theo vai trò (asset_roles) và từng tài khoản (asset_users), xem file SQL 20270101000000_bao_cao_tai_san.sql. Database chặn y như vậy.
   const q0 = await sb.rpc("asset_me"), NOSQL = !!q0.error && /asset_me|schema cache|could not find/i.test(q0.error.message || ""), A0 = q0.data || {}, SEE = !!A0.see, EDIT = !!A0.edit;
   if (!q0.error) try { sessionStorage.setItem("tv_asset_" + ME.id, SEE ? "1" : "0"); } catch (e) {}
   Shell.render(ME, "taisan");

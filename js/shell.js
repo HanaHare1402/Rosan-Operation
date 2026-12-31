@@ -77,7 +77,7 @@
   const esc = (s) => String(s == null ? "" : s).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
   const initials = (n) => String(n || "?").trim().split(/\s+/).slice(-2).map((w) => w[0]).join("").toUpperCase();
 
-  // Báo cáo tài sản: mở theo từng tài khoản (hàm asset_me trong database), không theo vai trò. Kết quả nhớ trong phiên để không hỏi lại ở mỗi trang.
+  // Báo cáo tài sản: mở theo từng tài khoản (hàm asset_me trong database), có thể kèm vai trò. Đã được mở thì nhớ trong phiên để không hỏi lại ở mỗi trang.
   // Chỉ để hiện / ẩn mục trên menu; số liệu do database chặn.
   const EMBED = (() => { try { return window.self !== window.top; } catch (e) { return true; } })();
   const assetKey = (me) => "tv_asset_" + me.id;
@@ -137,7 +137,7 @@
     aside.querySelector("#logout").onclick = () => Auth.signOut();
     ME = me;
     if (!EMBED) joinPresence(me, page);
-    if (assetFlag(me) == null && !EMBED) checkAsset(me).then((ok) => { if (ok && !aside.querySelector('[data-nav="taisan"]')) { const a = ["dongtien", "kqkd"].map((k) => aside.querySelector(`[data-nav="${k}"], nav a[href$="#${k}"]`)).find(Boolean) || aside.querySelector("nav").lastElementChild; if (a) a.insertAdjacentHTML("afterend", link("taisan", "Báo cáo tài sản", "coins")); } });
+    if (assetFlag(me) !== "1" && !EMBED) checkAsset(me).then((ok) => { if (ok && !aside.querySelector('[data-nav="taisan"]')) { const a = ["dongtien", "kqkd"].map((k) => aside.querySelector(`[data-nav="${k}"], nav a[href$="#${k}"]`)).find(Boolean) || aside.querySelector("nav").lastElementChild; if (a) a.insertAdjacentHTML("afterend", link("taisan", "Báo cáo tài sản", "coins")); } });
     aside.querySelector("#pwBtn").onclick = () => pwDialog(false);
     aside.querySelector("#fbBtn").onclick = () => feedbackDialog();
     // Admin: số phản hồi mới trên menu Quản trị → Phản hồi.
