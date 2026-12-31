@@ -4115,6 +4115,12 @@ window.I18N_EN = {
 "Mở khoá tháng {0}?": "Unlock {0}?",
 "Số của tháng được giữ nguyên, kể cả khi sau này sổ thu chi, công nợ hay kho có sửa. Mở khoá lại được khi cần.": "The month's figures stay as they are, even if the cash book, debts or stock are edited later. You can unlock it when needed.",
 "Sau khi mở, số của tháng có thể bị sửa, khác với số đã trình lãnh đạo.": "Once unlocked, the figures can change and differ from what management has seen.",
-"Tháng này chưa hết.": "This month is not over yet."
+"Tháng này chưa hết.": "This month is not over yet.",
+"Vốn còn lại": "Remaining equity",
+"Web tự tính": "Calculated",
+"✓ Đã đủ số.": "✓ All figures in.",
+"Vốn chủ sở hữu bằng Tổng tài sản trừ Nợ phải trả.": "Owner's equity equals total assets minus liabilities.",
+"✓ Đủ số": "✓ Complete",
+"Tình trạng": "Status"
 };
 if (window.I18N && I18N._start) I18N._start();
