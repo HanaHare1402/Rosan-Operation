@@ -2,9 +2,9 @@
 --   * Nhận ra cùng một đơn: cùng shop, cùng số nội bộ POS (system_id), cùng giờ tạo. Dòng cập nhật mới nhất là đơn thật, các dòng cũ là dòng thừa.
 --   * Dòng thừa KHÔNG bị xoá khỏi database: chuyển sang "Đã xoá" (mã 7) như đơn đã xoá trên POS, nên không vào số đơn, tồn kho, cước. Ghi nhật ký ở bảng order_id_changes.
 --   * Ngày xuất kho của đơn thật lấy ngày sớm nhất trong hai dòng (hàng rời kho từ lúc còn mã cũ).
+--   * Dòng thừa đang có được gộp dần ở nền, mỗi phút 200 đơn (lịch gop-don-doi-ma, xong thì tự tắt) nên file này chạy rất nhanh.
 --   * Từ nay POS đổi mã thì web tự gộp ngay khi nhận đơn. Chạy lại nhiều lần không lỗi.
 begin;
-set local statement_timeout = '110s';
 create table if not exists public.order_id_changes (
   shop_id text not null, old_id text not null, new_id text not null, system_id text not null,
   old_status int, old_shipped_at timestamptz, new_shipped_at timestamptz, changed_at timestamptz not null default now(),
@@ -15,15 +15,14 @@ grant select on public.order_id_changes to authenticated;
 drop policy if exists order_id_changes_read on public.order_id_changes;
 create policy order_id_changes_read on public.order_id_changes for select to authenticated using ((select public.has_role('admin', 'ke_toan')));
 
--- p_ids null: rà mọi đơn. Có p_ids: chỉ rà các đơn vừa nhận của shop đó.
-create or replace function public.internal_gop_don_doi_ma(p_shop text default null, p_ids text[] default null) returns int
+-- Gộp các đơn vừa nhận (p_ids) của một shop với dòng mang mã cũ của chính đơn đó.
+drop function if exists public.internal_gop_don_doi_ma(text, text[]);
+create or replace function public.internal_gop_don_doi_ma(p_shop text, p_ids text[]) returns int
 language plpgsql security definer set search_path = public as $$
 declare n int;
 begin
   with k as materialized (
-    select o.shop_id, o.inserted_at from public.orders o where p_ids is not null and o.shop_id = p_shop and o.pos_order_id = any(p_ids) and o.inserted_at is not null
-    union
-    select o.shop_id, o.inserted_at from public.orders o where p_ids is null and o.inserted_at is not null group by 1, 2 having count(*) > 1),
+    select o.shop_id, o.inserted_at from public.orders o where o.shop_id = p_shop and o.pos_order_id = any(p_ids) and o.inserted_at is not null group by 1, 2),
   x as (
     select o.shop_id, o.pos_order_id ma, o.status, o.shipped_at, o.raw->>'system_id' sid, o.updated_at, o.synced_at
     from k join public.orders o on o.inserted_at = k.inserted_at and o.shop_id = k.shop_id),
@@ -58,7 +57,21 @@ revoke all on function public.order_doi_ma_trg() from public, anon, authenticate
 drop trigger if exists orders_zz_doi_ma on public.orders;
 create trigger orders_zz_doi_ma after insert on public.orders referencing new table as new_rows for each statement execute function public.order_doi_ma_trg();
 
-select public.internal_gop_don_doi_ma();
+-- Dọn các dòng thừa đang có: mỗi lượt lập danh sách mã đơn thật còn dòng thừa rồi gộp tối đa p_n đơn. Hết thì tự tắt lịch.
+create or replace function public.internal_don_doi_ma_nen(p_n int default 200) returns int
+language plpgsql security definer set search_path = public as $$
+declare s record; n int := 0;
+begin
+  for s in
+    with x as (select o.shop_id, o.pos_order_id ma, o.status, o.raw->>'system_id' sid, o.updated_at, o.synced_at from public.orders o where o.channel_id = 'shopee'),
+    r as (select x.*, row_number() over w i, first_value(ma) over w ma_that from x where sid is not null window w as (partition by shop_id, sid order by updated_at desc nulls last, synced_at desc nulls last, ma))
+    select t.shop_id, array_agg(t.ma_that) ids from (select distinct shop_id, ma_that from r where i > 1 and coalesce(status, 0) <> 7 order by 1, 2 limit p_n) t group by 1 order by 1
+  loop n := n + public.internal_gop_don_doi_ma(s.shop_id, s.ids); end loop;
+  if n = 0 then perform cron.unschedule(jobname) from cron.job where jobname = 'gop-don-doi-ma'; end if;
+  return n;
+end $$;
+revoke all on function public.internal_don_doi_ma_nen(int) from public, anon, authenticated;
+select cron.unschedule(jobname) from cron.job where jobname = 'gop-don-doi-ma';
+select cron.schedule('gop-don-doi-ma', '* * * * *', 'select public.internal_don_doi_ma_nen(200)');
 commit;
-select 'Đã gộp đơn đổi mã' as ket_qua, count(*) as so_dong_thua, count(*) filter (where o.status = 7) as da_chuyen_da_xoa
-from public.order_id_changes c join public.orders o on o.shop_id = c.shop_id and o.pos_order_id = c.old_id;
+select 'Đã bật tự gộp đơn đổi mã. Các dòng thừa cũ đang được gộp ở nền, xong sau khoảng 10 phút.' as ket_qua;
