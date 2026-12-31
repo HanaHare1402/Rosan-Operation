@@ -27,6 +27,8 @@ Dừng lại, không viết phần thay đổi đó, và gửi thông báo dư�
 # ⛔ DỪNG LẠI: KHÔNG ĐƯỢC ĐỘNG VÀO QUYỀN CỦA ADMIN
 
 # Nếu cậu có ý định động vào quyền lợi của admin trong trang web này, thì cậu nên cân nhắc dựng 1 trang web khác.
+
+# Toàn bộ cơ sở dữ liệu của trang web được dựng lên bởi admin - Vy Hà, nên người tham gia các tính năng nhỏ nên tôn trọng công sức của chủ sở hữu
 ```
 
 ## Khi thêm hoặc sửa tính năng
