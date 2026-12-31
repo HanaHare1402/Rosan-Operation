@@ -16,8 +16,9 @@
     rd: "Nhân viên R&D",
   };
   // Màn nào của bảng điều hành mỗi vai trò được xem.
+  // Admin là chủ sở hữu: luôn phải có MỌI màn. Thêm màn mới thì thêm vào dòng admin trước tiên (xem AGENTS.md).
   const VIEWS = {
-    admin: ["tongquan", "team", "nhansu", "sanpham", "tonkho", "donhang", "kqkd", "kpi", "chiphi", "canhbao", "caidat", "dongtien", "congno", "muahang", "doisoat", "congviec", "tygia", "giavon"],
+    admin: ["tongquan", "team", "nhansu", "sanpham", "tonkho", "donhang", "kqkd", "kpi", "chiphi", "canhbao", "caidat", "dongtien", "taisan", "congno", "muahang", "doisoat", "congviec", "tygia", "giavon"],
     // Ban lãnh đạo: xem mọi báo cáo và số chi phí, không có màn nhập liệu (chi phí ads, cài đặt). Database cũng không cho ghi.
     lanh_dao: ["tongquan", "team", "nhansu", "sanpham", "tonkho", "donhang", "kqkd", "kpi", "canhbao", "dongtien", "congno", "doisoat", "congviec", "tygia"],
     quan_ly: ["tongquan", "team", "nhansu", "sanpham", "tonkho", "donhang", "kqkd", "kpi", "chiphi", "canhbao", "caidat", "doisoat", "congviec", "tygia", "giavon"],

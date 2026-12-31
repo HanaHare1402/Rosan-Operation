@@ -4102,6 +4102,7 @@ window.I18N_EN = {
 "(nếu có)": "(if any)",
 "Ghi tay thay cho số web tự lấy": "Enter by hand instead of the system figure",
 "Chỉ ghi số đồng, ví dụ 200.000.000": "Digits only, e.g. 200.000.000",
+"Database chưa mở Báo cáo tài sản cho admin": "The database has not opened the Asset report to admins yet",
 "Tài khoản này không xem được báo cáo tài sản": "This account cannot view the asset report",
 "Báo cáo chỉ mở cho một số người được chỉ định.": "The report is open only to named people.",
 "Người lập biểu": "Prepared by",

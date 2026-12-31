@@ -2,6 +2,12 @@
 
 Bảng điều hành vận hành Team Vương (Philippines): trang tĩnh (`index.html`, `admin.html`, `login.html`, `js/`, `css/app.css`) trên GitHub Pages + Supabase (database, Auth, Edge Functions trong `supabase/`). Người dùng là quản lý, trưởng team, marketing, kế toán, vận đơn, kho — **không phải dân kỹ thuật**. Giao diện và mọi lời nhắn viết bằng tiếng Việt, xưng "cậu / tớ" với chủ dự án.
 
+## Quyền của admin (đọc trước khi sửa bất cứ gì)
+
+Không được tạo ra bất cứ thứ gì chặn admin (Vy Hà, cũng viết là Hà Vy). Luật đầy đủ:
+
+@AGENTS.md
+
 ## Luật thiết kế giao diện (bắt buộc với mọi thay đổi giao diện)
 
 Nguồn: 10 nguyên tắc khả dụng của Nielsen (NN/g), Stephen Few *Information Dashboard Design*, Shneiderman "overview first, zoom and filter, details on demand", luật Hick + progressive disclosure, WCAG 2.2.
