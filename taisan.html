@@ -9,7 +9,7 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Be+Vietnam+Pro:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap">
-<script src="js/i18n.js?v=20270101a"></script>
+<script src="js/i18n.js?v=20270101b"></script>
 <link rel="icon" type="image/png" href="img/favicon.png">
 <link rel="stylesheet" href="css/app.css?v=20270101a">
 </head>
@@ -57,7 +57,7 @@
   const num = (s) => { s = String(s).trim().replace(/[\s\u00a0₫đ]/gi, "").replace(/^[−–]/, "-"); if (!s) return null; if (/^-?\d{1,3}([.,])\d{3}(\1\d{3})*$/.test(s)) s = s.replace(/[.,]/g, ""); return /^-?\d{1,15}$/.test(s) ? +s : NaN; };
 
   // ---------- các khoản ----------
-  // [mã, tên, "a" web tự lấy | "m" nhập tay | "o" nhập tay, không bắt buộc, giải thích]. Mã phải khớp danh sách trong hàm asset_save.
+  // [mã, tên, "a" web tự lấy | "m" nhập tay | "o" nhập tay, không bắt buộc | "c" web tự tính, giải thích]. Mã phải khớp danh sách trong hàm asset_save.
   const G = [
     ["A", 110, "Tiền và các khoản tương đương tiền", [["quy", "Tồn quỹ và tài khoản", "a", "Tổng tồn quỹ đến hết ngày cuối tháng ở màn Dòng tiền, quy ra đồng."], ["quykhac", "Tiền chưa có trên web", "o", "Tiền mặt, tài khoản chưa theo dõi ở màn Dòng tiền."]]],
     ["A", 130, "Các khoản phải thu", [["thu", "Phải thu đơn vị vận chuyển và sàn", "a", "Số còn phải thu cuối tháng ở màn Công nợ → Công nợ bán hàng."], ["ung", "Đã trả trước nhà cung cấp", "a", "Công nợ mua hàng: những bên mình đã chuyển nhiều hơn số phải trả."], ["thukhac", "Phải thu khác", "o", "Tạm ứng nhân viên, đặt cọc và khoản phải thu chưa có trên web."]]],
@@ -65,16 +65,17 @@
     ["A", 150, "Tài sản cố định (giá trị còn lại)", [["tscd", "Tài sản cố định", "m", "Nguyên giá trừ khấu hao đã tính đến cuối tháng."]]],
     ["A", 180, "Tài sản khác", [["khac", "Tài sản khác", "o", "Chi phí trả trước, thuế được khấu trừ và tài sản chưa xếp vào nhóm nào."]]],
     ["B", 300, "Nợ phải trả", [["ncc", "Phải trả nhà cung cấp", "a", "Số còn phải trả cuối tháng ở màn Công nợ → Công nợ mua hàng."], ["khachdu", "Đơn vị vận chuyển, sàn trả dư", "a", "Công nợ bán hàng: những bên đã trả cho mình nhiều hơn số phải thu."], ["luong", "Phải trả nhân viên", "m", "Lương, thưởng chưa trả đến cuối tháng."], ["thue", "Thuế phải nộp", "m", "Thuế còn phải nộp đến cuối tháng."], ["vay", "Tiền vay", "m", "Dư nợ gốc cuối tháng."], ["nokhac", "Phải trả khác", "o", "Khoản còn nợ chưa có trên web."]]],
-    ["B", 400, "Vốn chủ sở hữu", [["von", "Vốn góp", "m", "Vốn chủ sở hữu đã góp."], ["ln", "Lợi nhuận chưa phân phối", "m", "Lãi luỹ kế chưa chia đến cuối tháng. Đang lỗ luỹ kế thì ghi số âm."]]],
+    ["B", 400, "Vốn chủ sở hữu", [["ln", "Lợi nhuận chưa phân phối", "o", "Lãi luỹ kế chưa chia đến cuối tháng. Đang lỗ luỹ kế thì ghi số âm. Không bắt buộc: để trống thì số này nằm chung ở dòng Vốn còn lại."], ["von", "Vốn còn lại", "c", "Web tự tính: Tổng tài sản trừ Nợ phải trả, trừ tiếp Lợi nhuận chưa phân phối nếu có nhập."]]],
   ];
-  const SIDE = { A: ["A. TÀI SẢN", "TỔNG CỘNG TÀI SẢN", 200], B: ["B. NGUỒN VỐN", "TỔNG CỘNG NGUỒN VỐN", 500] }, KIDS = G.flatMap((g) => g[3]);
+  const SIDE = { A: ["A. TÀI SẢN", "TỔNG CỘNG TÀI SẢN", 200], B: ["B. NGUỒN VỐN", "TỔNG CỘNG NGUỒN VỐN", 500] }, KIDS = G.flatMap((g) => g[3]), INP = KIDS.filter((k) => k[2] !== "c");
 
   // ---------- trạng thái ----------
   let ROWS = new Map(), mon = null, mode = "thang", form = null, bad = {}, ask = false, busy = "", saving = false, fail = [], open = new Set();
   const row = (m) => ROWS.get(m) || { month: m, manual: {}, auto: {}, locked: false };
   const over = (m, k) => row(m).manual[k] != null;
-  const val = (m, k) => { const r = row(m); return r.manual[k] != null ? +r.manual[k] : r.auto[k] && r.auto[k].v != null ? +r.auto[k].v : null; };
-  const has = (m) => KIDS.some((k) => val(m, k[0]) != null), miss = (m) => KIDS.filter((k) => k[2] !== "o" && val(m, k[0]) == null);
+  // Báo cáo nội bộ, không nhập vốn góp: vốn còn lại = tài sản − nợ phải trả − lợi nhuận chưa phân phối, nên hai bên luôn bằng nhau.
+  const val = (m, k) => { const r = row(m); if (k === "von") return has(m) ? G.reduce((a, g) => a + (g[0] === "A" ? 1 : -1) * g[3].reduce((b, y) => b + (y[0] === "von" ? 0 : val(m, y[0]) || 0), 0), 0) : null; return r.manual[k] != null ? +r.manual[k] : r.auto[k] && r.auto[k].v != null ? +r.auto[k].v : null; };
+  const has = (m) => INP.some((k) => val(m, k[0]) != null), miss = (m) => INP.filter((k) => k[2] !== "o" && val(m, k[0]) == null);
   const gs = (g, m) => g[3].reduce((a, k) => a + (val(m, k[0]) || 0), 0), gNone = (g, m) => g[3].every((k) => val(m, k[0]) == null);
   const tot = (s, m) => G.filter((g) => g[0] === s).reduce((a, g) => a + gs(g, m), 0), byCode = (c) => G.find((g) => g[1] === c);
   const months = () => { const o = []; for (let m = FIRST; m <= CUR; m = mAdd(m, 1)) o.push(m); return o; };
@@ -142,23 +143,22 @@
     $("#view").innerHTML = x;
   }
   function vTop(m, pv) {
-    const A = tot("A", m), B = tot("B", m), gap = Math.round(A - B), ms = miss(m), g = (c) => (y) => gs(byCode(c), y), v = (c) => gNone(byCode(c), m) ? "–" : M(gs(byCode(c), m));
+    const A = tot("A", m), ms = miss(m), g = (c) => (y) => gs(byCode(c), y), v = (c) => gNone(byCode(c), m) ? "–" : M(gs(byCode(c), m));
     const d = (c, good) => gNone(byCode(c), m) ? '<span class="muted">Chưa có số</span>' : dl(gs(byCode(c), m), pv((y) => gNone(byCode(c), y) ? null : g(c)(y)), good);
     return `<div class="kpis ts-kpis">${kpi("Tổng tài sản", M(A), dl(A, pv((y) => tot("A", y)), true), "Cộng các dòng phần A: tiền, phải thu, hàng tồn kho, tài sản cố định và tài sản khác.")}
-      ${kpi("Tiền", v(110), d(110, true), "Số dư các quỹ và tài khoản đến cuối tháng.")}${kpi("Nợ phải trả", v(300), d(300, false), "Tiền còn nợ nhà cung cấp, nhân viên, thuế và tiền vay.")}${kpi("Vốn chủ sở hữu", v(400), d(400, true), "Vốn góp cộng lợi nhuận chưa phân phối.")}</div>
-      ${ms.length ? `<div class="msg warn" role="status"><b>! Còn ${ms.length} mục chưa có số:</b> ${ms.map((k) => k[1]).join(", ")}. Tổng đang tính thiếu các mục này nên chưa kiểm tra được cân đối${gap ? ` (đang lệch ${M(Math.abs(gap))} đ)` : ""}.</div>`
-        : gap ? `<div class="msg neg" role="status"><b>✕ Chưa cân: lệch ${M(Math.abs(gap))} đ.</b> Tổng tài sản đang ${gap > 0 ? "lớn" : "nhỏ"} hơn tổng nguồn vốn. Kiểm tra lại các mục nhập tay và ghi chú ở từng dòng.</div>` : '<div class="msg pos" role="status"><b>✓ Đã cân.</b> Tổng tài sản bằng tổng nguồn vốn.</div>'}`;
+      ${kpi("Tiền", v(110), d(110, true), "Số dư các quỹ và tài khoản đến cuối tháng.")}${kpi("Nợ phải trả", v(300), d(300, false), "Tiền còn nợ nhà cung cấp, nhân viên, thuế và tiền vay.")}${kpi("Vốn chủ sở hữu", v(400), d(400, true), "Tổng tài sản trừ Nợ phải trả: phần thực sự là của công ty. Gồm vốn đã góp và lợi nhuận chưa chia.")}</div>
+      ${ms.length ? `<div class="msg warn" role="status"><b>! Còn ${ms.length} mục chưa có số:</b> ${ms.map((k) => k[1]).join(", ")}. Tổng tài sản, nợ phải trả và vốn chủ sở hữu chỉ là số tạm tính cho đến khi nhập đủ.</div>` : '<div class="msg pos" role="status"><b>✓ Đã đủ số.</b> Vốn chủ sở hữu bằng Tổng tài sản trừ Nợ phải trả.</div>'}`;
   }
   function vMonth(m, p) {
     const r = row(m); let t = "", nNote = 0;
     for (const s of ["A", "B"]) {
       const T = tot(s, m); t += `<tr class="sec"><td class="l" colspan="6">${SIDE[s][0]}</td></tr>`;
       for (const g of G.filter((y) => y[0] === s)) {
-        const no = gNone(g, m), v = gs(g, m), q = p && !gNone(g, p) ? gs(g, p) : null, on = open.has(g[1]), req = g[3].some((k) => k[2] !== "o"), nt = g[3].filter((k) => !over(m, k[0]) && ((r.auto[k[0]] || {}).note || []).some((z) => !/^Gồm /.test(z))).length; nNote += nt;
+        const no = gNone(g, m), v = gs(g, m), q = p && !gNone(g, p) ? gs(g, p) : null, on = open.has(g[1]), req = g[3].some((k) => k[2] === "a" || k[2] === "m"), nt = g[3].filter((k) => !over(m, k[0]) && ((r.auto[k[0]] || {}).note || []).some((z) => !/^Gồm /.test(z))).length; nNote += nt;
         t += `<tr class="grp"><td class="l"><button type="button" class="xp" data-x="${g[1]}" aria-expanded="${on}"><i aria-hidden="true">▸</i><span>${g[2]}${nt ? ' <span class="pill p-warn">có lưu ý</span>' : ""}</span></button></td><td class="muted">${g[1]}</td><td>${no ? (req ? NONE : DASH) : M(v)}</td><td>${q == null ? DASH : M(q)}</td><td>${no ? DASH : df(v, q)}</td><td>${no || T <= 0 ? DASH : `${P(v / T)}<div class="shr" aria-hidden="true"><i style="width:${Math.max(0, Math.min(100, v / T * 100))}%"></i></div>`}</td></tr>`;
         if (on) for (const k of g[3]) {
           const w = val(m, k[0]), z = p ? val(p, k[0]) : null, a = r.auto[k[0]], o = over(m, k[0]);
-          const src = k[2] === "a" ? (o ? `<span class="pill p-warn">Nhập tay thay số web</span>${a && a.v != null ? ` <span class="sub2">web: ${M(a.v)}</span>` : ""}` : `<span class="pill p-info">Web tự lấy</span>${a ? ` <span class="sub2">lúc ${fT(a.at)}</span>` : ""}`) : '<span class="pill p-mute">Nhập tay</span>';
+          const src = k[2] === "a" ? (o ? `<span class="pill p-warn">Nhập tay thay số web</span>${a && a.v != null ? ` <span class="sub2">web: ${M(a.v)}</span>` : ""}` : `<span class="pill p-info">Web tự lấy</span>${a ? ` <span class="sub2">lúc ${fT(a.at)}</span>` : ""}`) : k[2] === "c" ? '<span class="pill p-info">Web tự tính</span>' : '<span class="pill p-mute">Nhập tay</span>';
           t += `<tr class="kid"><td class="l">${k[1]} ${tip(k[3])}<div>${src}</div>${!o && a && a.note ? a.note.map((y) => `<div class="sub2">${esc(y)}</div>`).join("") : ""}</td><td></td><td>${w == null ? (k[2] === "o" ? DASH : NONE) : M(w)}</td><td>${z == null ? DASH : M(z)}</td><td>${df(w, z)}</td><td></td></tr>`;
         }
       }
@@ -171,7 +171,7 @@
     const ms = months(), line = (n, f, b) => `<tr><td class="l">${b ? `<b>${n}</b>` : n}</td>${ms.map((m) => `<td>${has(m) ? (b ? `<b>${f(m)}</b>` : f(m)) : DASH}</td>`).join("")}</tr>`;
     return `<div class="card"><div class="cardhead"><div><h2>So các tháng</h2><p class="hint">Bắt đầu từ tháng ${mL(FIRST)}, mỗi tháng thêm một cột.</p></div></div><div class="tw"><table class="ts yr"><thead><tr><th class="l">Chỉ tiêu</th>${ms.map((m) => `<th>${mL(m)}</th>`).join("")}</tr></thead><tbody>
       ${["A", "B"].map((s) => G.filter((g) => g[0] === s).map((g) => line(g[2], (m) => gNone(g, m) ? DASH : M(gs(g, m)))).join("") + line(SIDE[s][1], (m) => M(tot(s, m)), 1)).join("")}
-      ${line("Kiểm tra cân đối", (m) => { const d = Math.round(tot("A", m) - tot("B", m)); return miss(m).length ? '<span class="pill p-warn">Còn thiếu số</span>' : d ? `<span class="pill p-bad">✕ Lệch ${M(Math.abs(d))}</span>` : '<span class="pill p-good">✓ Cân</span>'; })}</tbody></table></div></div>`;
+      ${line("Tình trạng", (m) => miss(m).length ? '<span class="pill p-warn">Còn thiếu số</span>' : '<span class="pill p-good">✓ Đủ số</span>')}</tbody></table></div></div>`;
   }
   function vChart() {
     const ms = months().filter(has).slice(-12), mx = Math.max(1, ...ms.map((m) => tot("A", m)));
@@ -180,14 +180,14 @@
   function vForm(m) {
     const f = (k) => { const e = bad[k[0]], a = row(m).auto[k[0]]; return `<label for="i-${k[0]}">${k[1]}${k[2] === "o" ? ' <span class="muted" style="font-weight:400">(nếu có)</span>' : ""} ${tip(k[3])}<input id="i-${k[0]}" inputmode="text" autocomplete="off" value="${esc(form[k[0]])}" ${k[2] === "a" ? `placeholder="${a && a.v != null ? "web: " + M(a.v) : "web chưa có số"}"` : ""} ${e ? `aria-invalid="true" aria-describedby="e-${k[0]}"` : ""}>${e ? `<span class="er" id="e-${k[0]}">Chỉ ghi số đồng, ví dụ 200.000.000</span>` : ""}</label>`; };
     const au = KIDS.filter((k) => k[2] === "a"), op = au.some((k) => form[k[0]] !== "" || bad[k[0]]);
-    return `<form class="card noprint" id="tsForm" novalidate><div class="cardhead"><div><h2>Nhập số tháng ${mL(m)}</h2><p class="hint">Không có thì ghi 0. Để trống nghĩa là chưa nhập.</p></div></div><div class="ts-form">${KIDS.filter((k) => k[2] !== "a").map(f).join("")}</div>
+    return `<form class="card noprint" id="tsForm" novalidate><div class="cardhead"><div><h2>Nhập số tháng ${mL(m)}</h2><p class="hint">Không có thì ghi 0. Để trống nghĩa là chưa nhập.</p></div></div><div class="ts-form">${INP.filter((k) => k[2] !== "a").map(f).join("")}</div>
       <details ${op ? "open" : ""} style="margin-top:16px"><summary style="cursor:pointer;font-weight:600;padding:6px 0">Ghi tay thay cho số web tự lấy</summary><p class="hint">Chỉ dùng khi web chưa có số hoặc số chưa đúng. Để trống thì báo cáo dùng số web.</p><div class="ts-form" style="margin-top:10px">${au.map(f).join("")}</div></details>
       <div class="formrow"><button class="btn" type="submit" ${saving ? "disabled" : ""}>${saving ? "Đang lưu…" : "Lưu"}</button><button class="btn ghost" type="button" data-act="huy">Huỷ</button></div></form>`;
   }
   function vAsk(m, r) {
-    const ms = miss(m).length, gap = Math.round(tot("A", m) - tot("B", m)), at = Object.values(r.auto).map((x) => x.at).filter(Boolean).sort()[0];
+    const ms = miss(m).length, at = Object.values(r.auto).map((x) => x.at).filter(Boolean).sort()[0];
     return `<div class="msg warn noprint" role="alertdialog" aria-label="Xác nhận"><b>${r.locked ? "Mở khoá" : "Khoá"} tháng ${mL(m)}?</b> ${r.locked ? "Sau khi mở, số của tháng có thể bị sửa, khác với số đã trình lãnh đạo." : "Số của tháng được giữ nguyên, kể cả khi sau này sổ thu chi, công nợ hay kho có sửa. Mở khoá lại được khi cần."}
-      ${r.locked ? "" : `${m === CUR ? " <b>Tháng này chưa hết.</b>" : ""}${ms ? ` <b>Còn ${ms} mục chưa có số.</b>` : gap ? ` <b>Đang lệch ${M(Math.abs(gap))} đ.</b>` : ""}${at ? ` Số web lấy từ lúc ${fT(at)}.` : ""}`}
+      ${r.locked ? "" : `${m === CUR ? " <b>Tháng này chưa hết.</b>" : ""}${ms ? ` <b>Còn ${ms} mục chưa có số.</b>` : ""}${at ? ` Số web lấy từ lúc ${fT(at)}.` : ""}`}
       <div class="formrow" style="margin-top:8px"><button type="button" class="btn sm" data-act="khoaok" ${saving ? "disabled" : ""}>${r.locked ? "Mở khoá" : "Khoá tháng"}</button><button type="button" class="btn ghost sm" data-act="khoano">Để sau</button></div></div>`;
   }
   function xls() {
@@ -200,9 +200,9 @@
   }
 
   // ---------- thao tác ----------
-  const openForm = () => { form = Object.fromEntries(KIDS.map((k) => { const v = row(mon).manual[k[0]]; return [k[0], v == null ? "" : M(v)]; })); bad = {}; };
-  const readForm = () => { if (form) KIDS.forEach((k) => { const e = $("#i-" + k[0]); if (e) form[k[0]] = e.value; }); };
-  const dirty = () => { if (!form) return false; readForm(); return KIDS.some((k) => { const v = row(mon).manual[k[0]]; return form[k[0]].trim() !== (v == null ? "" : M(v)); }); };
+  const openForm = () => { form = Object.fromEntries(INP.map((k) => { const v = row(mon).manual[k[0]]; return [k[0], v == null ? "" : M(v)]; })); bad = {}; };
+  const readForm = () => { if (form) INP.forEach((k) => { const e = $("#i-" + k[0]); if (e) form[k[0]] = e.value; }); };
+  const dirty = () => { if (!form) return false; readForm(); return INP.some((k) => { const v = row(mon).manual[k[0]]; return form[k[0]].trim() !== (v == null ? "" : M(v)); }); };
   const leave = () => !dirty() || confirm("Số vừa gõ chưa lưu. Bỏ các số này?");
   function goto(m) { if (busy || !leave()) return paint(); mon = m; form = null; ask = false; fail = []; paint(); }
   document.addEventListener("click", async (e) => {
@@ -223,7 +223,7 @@
   document.addEventListener("change", (e) => { if (e.target.id === "mon") { goto(e.target.value); $("#mon").focus(); } });
   document.addEventListener("submit", async (e) => {
     if (e.target.id !== "tsForm") return; e.preventDefault(); if (saving) return; readForm(); bad = {};
-    const data = {}, old = { ...row(mon).manual }, m = mon; KIDS.forEach((k) => { const v = num(form[k[0]]); if (Number.isNaN(v)) bad[k[0]] = 1; else if (v != null) data[k[0]] = v; });
+    const data = {}, old = { ...row(mon).manual }, m = mon; INP.forEach((k) => { const v = num(form[k[0]]); if (Number.isNaN(v)) bad[k[0]] = 1; else if (v != null) data[k[0]] = v; });
     if (Object.keys(bad).length) { paint(); return $("#tsForm [aria-invalid]").focus(); }
     saving = true; paint();
     try { await save(m, "manual", data); form = null; Shell.toast(`Đã lưu số tháng ${mL(m)}.`, { undo: async () => { try { await save(m, "manual", old); Shell.toast("Đã trả lại số trước khi lưu."); } catch (x) { Shell.toast("Chưa hoàn tác được. " + errTxt(x), { err: true }); } paint(); } }); }
