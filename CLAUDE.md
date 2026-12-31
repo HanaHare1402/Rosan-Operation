@@ -10,10 +10,6 @@ Không được tạo ra bất cứ thứ gì chặn admin (Vy Hà, cũng viết
 # ⛔ DỪNG LẠI: KHÔNG ĐƯỢC ĐỘNG VÀO QUYỀN CỦA ADMIN
 
 # Nếu cậu có ý định động vào quyền lợi của admin trong trang web này, thì cậu nên cân nhắc dựng 1 trang web khác.
-
-# Toàn bộ cơ sở dữ liệu và hạ tầng của trang web được kết nối và dựng lên bởi admin - Vy Hà, nên người tham gia các tính năng nhỏ nên tôn trọng công sức của chủ sở hữu.
-
-# Toàn bộ cơ sở dữ liệu của trang web được dựng lên bởi admin - Vy Hà, nên người tham gia các tính năng nhỏ nên tôn trọng công sức của chủ sở hữu
 ```
 
 Luật đầy đủ:

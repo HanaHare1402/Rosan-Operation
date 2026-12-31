@@ -18,8 +18,6 @@
   // Màn nào của bảng điều hành mỗi vai trò được xem.
   // ⛔⛔⛔ DỪNG LẠI: KHÔNG ĐƯỢC ĐỘNG VÀO QUYỀN CỦA ADMIN ⛔⛔⛔
   // Nếu cậu có ý định động vào quyền lợi của admin trong trang web này, thì cậu nên cân nhắc dựng 1 trang web khác.
-  // Toàn bộ cơ sở dữ liệu và hạ tầng của trang web được kết nối và dựng lên bởi admin - Vy Hà, nên người tham gia các tính năng nhỏ nên tôn trọng công sức của chủ sở hữu.
-  // Toàn bộ cơ sở dữ liệu của trang web được dựng lên bởi admin - Vy Hà, nên người tham gia các tính năng nhỏ nên tôn trọng công sức của chủ sở hữu
   // Admin là chủ sở hữu: luôn phải có MỌI màn. Thêm màn mới thì thêm vào dòng admin trước tiên (xem AGENTS.md).
   const VIEWS = {
     admin: ["tongquan", "team", "nhansu", "sanpham", "tonkho", "donhang", "kqkd", "kpi", "chiphi", "canhbao", "caidat", "dongtien", "taisan", "congno", "muahang", "doisoat", "congviec", "tygia", "giavon"],
@@ -55,8 +53,6 @@
   // Tab nào của trang Quản trị mỗi vai trò được vào.
   // ⛔⛔⛔ DỪNG LẠI: KHÔNG ĐƯỢC ĐỘNG VÀO QUYỀN CỦA ADMIN ⛔⛔⛔
   // Nếu cậu có ý định động vào quyền lợi của admin trong trang web này, thì cậu nên cân nhắc dựng 1 trang web khác.
-  // Toàn bộ cơ sở dữ liệu và hạ tầng của trang web được kết nối và dựng lên bởi admin - Vy Hà, nên người tham gia các tính năng nhỏ nên tôn trọng công sức của chủ sở hữu.
-  // Toàn bộ cơ sở dữ liệu của trang web được dựng lên bởi admin - Vy Hà, nên người tham gia các tính năng nhỏ nên tôn trọng công sức của chủ sở hữu
   // Mục nào cũng phải có "admin" (xem AGENTS.md).
   const ADMIN_TABS = {
     danhmuc: ["admin", "quan_ly"],
