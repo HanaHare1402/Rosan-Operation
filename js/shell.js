@@ -55,7 +55,7 @@
     ["", [["tongquan", "Tổng quan", "home"]]],
     ["Vận hành", [["team", "Team", "users"], ["nhansu", "Nhân viên", "user"], ["sanpham", "Sản phẩm", "box"], ["donhang", "Đơn hàng", "receipt"], ["doisoat", "Đối soát COD", "check"], ["chiphi", "Chi phí ads", "pen"],
       ["kpi", "KPI", "target"], ["canhbao", "Cảnh báo", "bell", "alertCnt"], ["tonkho", "Kho hàng", "warehouse"]]],
-    ["Báo cáo", [["kqkd", "Kết quả kinh doanh", "chart"], ["bc", "Nhập xuất tồn", "list"], ["dongtien", "Dòng tiền", "coins"], ["muahang", "Mua hàng", "receipt"], ["congno", "Công nợ", "book"], ["tygia", "Tỷ giá", "fx"], ["giavon", "Giá vốn", "tag"]]],
+    ["Báo cáo", [["kqkd", "Kết quả kinh doanh", "chart"], ["bc", "Nhập xuất tồn", "list"], ["dongtien", "Dòng tiền", "coins"], ["muahang", "Mua hàng", "receipt"], ["congno", "Công nợ", "book"], ["taisan", "Báo cáo tài sản", "coins"], ["tygia", "Tỷ giá", "fx"], ["giavon", "Giá vốn", "tag"]]],
     ["Công việc", [["congviec", "Kế hoạch công việc", "task"]]],
   ];
   const BC_ROLES = ["admin", "lanh_dao", "quan_ly", "ke_toan", "ke_toan_vien", "van_don"], WHCFG_ROLES = ["admin", "quan_ly", "ke_toan", "ke_toan_vien"];
@@ -77,6 +77,18 @@
   const esc = (s) => String(s == null ? "" : s).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
   const initials = (n) => String(n || "?").trim().split(/\s+/).slice(-2).map((w) => w[0]).join("").toUpperCase();
 
+  // Báo cáo tài sản: mở theo từng tài khoản (hàm asset_me trong database), không theo vai trò. Kết quả nhớ trong phiên để không hỏi lại ở mỗi trang.
+  // Chỉ để hiện / ẩn mục trên menu; số liệu do database chặn.
+  const EMBED = (() => { try { return window.self !== window.top; } catch (e) { return true; } })();
+  const assetKey = (me) => "tv_asset_" + me.id;
+  const assetFlag = (me) => { try { return sessionStorage.getItem(assetKey(me)); } catch (e) { return null; } };
+  function assetSet(me, on) { try { sessionStorage.setItem(assetKey(me), on ? "1" : "0"); } catch (e) {} }
+  async function checkAsset(me) {
+    if (!window.Auth || !Auth.sb || !me || !me.id) return false;
+    if (window.TVNet && TVNet.ignore) TVNet.ignore("asset_me");
+    try { const { data, error } = await Auth.sb.rpc("asset_me"); if (error) return false; const on = !!(data && data.see); assetSet(me, on); return on; } catch (e) { return false; }
+  }
+
   // page: "index" hoặc "admin". Trả về phần tử <aside> đã dựng.
   function render(me, page) {
     const app = document.querySelector(".app"), aside = app.querySelector("aside");
@@ -86,13 +98,13 @@
       // Kho hàng và Báo cáo nhập xuất tồn nằm ở trang riêng (tonkho.html).
       // Dòng tiền, Công nợ là trang riêng (dongtien.html, congno.html).
       // Kế hoạch công việc & KPI nhân sự cũng là trang riêng (congviec.html).
-      if (k === "dongtien" || k === "congno" || k === "muahang" || k === "doisoat" || k === "congviec" || k === "tygia" || k === "giavon") return `<a href="${k}" data-nav="${k}" title="${esc(label)}"${page === k ? on : ""}>${icon(ic)}<span class="lbl">${esc(label)}</span></a>`;
+      if (k === "dongtien" || k === "congno" || k === "muahang" || k === "doisoat" || k === "congviec" || k === "taisan" || k === "tygia" || k === "giavon") return `<a href="${k}" data-nav="${k}" title="${esc(label)}"${page === k ? on : ""}>${icon(ic)}<span class="lbl">${esc(label)}</span></a>`;
       if (k === "tonkho" || k === "bc") return `<a href="${page === "tonkho" ? "" : "tonkho"}#${k === "bc" ? "bc" : "ton"}" data-nav="${k}" title="${esc(label)}">${icon(ic)}<span class="lbl">${esc(label)}</span></a>`;
       const here = page === "index";
       return `<a href="${here ? "" : "./"}#${k}"${here ? ` data-v="${k}"` : ""} title="${esc(label)}">${icon(ic)}<span class="lbl">${esc(label)}</span>${cnt ? `<span class="cnt" id="${cnt}"></span>` : ""}</a>`;
     };
     const local = (h) => page === "admin" && h.startsWith("admin#") ? h.slice(5) : page === "tonkho" && h.startsWith("tonkho#") ? h.slice(6) : h;
-    const can = (k) => k === "bc" ? views.includes("tonkho") && BC_ROLES.includes(me.role) : views.includes(k);
+    const can = (k) => k === "taisan" ? assetFlag(me) === "1" : k === "bc" ? views.includes("tonkho") && BC_ROLES.includes(me.role) : views.includes(k);
     const groups = NAV.map(([title, items]) => { const its = items.filter(([k]) => can(k)); return its.length ? (title ? `<div class="nav-group">${title}</div>` : "") + its.map((x) => link(...x)).join("") : ""; }).join("");
     // Cài đặt: một mục duy nhất dẫn tới trang lưới; chỉ có một việc thì dẫn thẳng tới việc đó.
     const setLink = !sets.length ? "" : sets.length === 1
@@ -124,7 +136,8 @@
     aside.addEventListener("click", (e) => { if (e.target.closest("nav a")) close(); });
     aside.querySelector("#logout").onclick = () => Auth.signOut();
     ME = me;
-    joinPresence(me, page);
+    if (!EMBED) joinPresence(me, page);
+    if (assetFlag(me) == null && !EMBED) checkAsset(me).then((ok) => { if (ok && !aside.querySelector('[data-nav="taisan"]')) { const a = ["congno", "muahang", "dongtien", "kqkd"].map((k) => aside.querySelector(`[data-nav="${k}"], nav a[href$="#${k}"]`)).find(Boolean) || aside.querySelector("nav").lastElementChild; if (a) a.insertAdjacentHTML("afterend", link("taisan", "Báo cáo tài sản", "coins")); } });
     aside.querySelector("#pwBtn").onclick = () => pwDialog(false);
     aside.querySelector("#fbBtn").onclick = () => feedbackDialog();
     // Admin: số phản hồi mới trên menu Quản trị → Phản hồi.

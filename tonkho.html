@@ -9,9 +9,9 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Be+Vietnam+Pro:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap">
-<script src="js/i18n.js?v=20261231a"></script>
+<script src="js/i18n.js?v=20270101a"></script>
 <link rel="icon" type="image/png" href="img/favicon.png">
-<link rel="stylesheet" href="css/app.css?v=20261231a">
+<link rel="stylesheet" href="css/app.css?v=20270101a">
 </head>
 <body>
 <div class="app">
@@ -28,7 +28,7 @@
 <script src="config.js?v=20261212c"></script>
 <script src="js/supabase-js-2.109.0.js"></script>
 <script src="js/auth.js?v=20261229a"></script>
-<script src="js/shell.js?v=20261229a"></script>
+<script src="js/shell.js?v=20270101a"></script>
 <script>
 (async function () {
   const ME = await Auth.requireAuth();
@@ -1956,6 +1956,18 @@
     if (st && ST[st]) { S.st = st; S.page = 0; S.detail = null; }
     if (TABS.some(([k]) => k === t) && t !== tab) setTab(t); else { try { history.replaceState(null, "", "#" + tab); } catch (e) {} paint(); }
   });
+
+  // Trang Báo cáo tài sản (taisan.html) mở trang này trong khung ẩn để hỏi giá trị tồn cuối tháng m, đúng cột Cuối kỳ của báo cáo Nhập xuất tồn.
+  const soWait = async (ok, ms) => { const t0 = Date.now(); while (!ok()) { if (Date.now() - t0 > ms) throw new Error("Chờ quá lâu"); await new Promise((r) => setTimeout(r, 150)); } };
+  window.RosanSo = async (m) => {
+    await soWait(() => err || !loading && loadedAt && !COST_WAIT, 120000); if (err) throw new Error("Chưa tải được tồn kho");
+    if (!PV && WH.some((w) => w.code_variant) && await loadPV()) R.forEach(applyCostTo);
+    const [y, mo] = m.split("-").map(Number), e = isoD(new Date(y, mo, 0));
+    BC.preset = "custom"; BC.from = m; BC.to = e < today ? e : today; BC.wh = "all"; BC.key = ""; await loadBc(); await soWait(() => !BC.loading, 120000);
+    if (BC.err || !BC.rows) throw new Error("Chưa tính được nhập xuất tồn");
+    const ok = activeWH().filter((w) => asOf(w.id) && asOf(w.id) <= addDay(BC.to, 1)), nc = BC.rows.filter((r) => r.cost == null && r.close > 0);
+    return { ton: ok.length ? Math.round(BC.rows.reduce((a, r) => a + (r.cost == null ? 0 : r.close * r.cost), 0)) : null, thieu: activeWH().filter((w) => !ok.includes(w)).map((w) => w.name), nc: nc.length, am: BC.rows.filter((r) => r.close < 0).length };
+  };
 
   paint();
   await loadAll();
