@@ -1,5 +1,5 @@
 -- Chia ngày của đơn theo giờ Việt Nam để số đơn theo ngày / tháng trên web khớp màn hình POS (POS đang hiện giờ Việt Nam).
---   * Chạy file này CHƯA đổi số nào. Số chỉ đổi khi chạy tiếp: select public.order_day_run('ngày bắt đầu áp dụng');
+--   * Áp dụng cho đơn từ 01/11/2026. Dòng cuối file đổi dần từng đợt khoảng 20 giây: bấm Run lại cả file đến khi kết quả hiện XONG.
 --   * Chỉ đổi NGÀY của đơn tạo lúc 23:00 - 24:00 giờ Việt Nam (lùi về đúng ngày Việt Nam). Không tính lại giá vốn, nhân sự, kênh.
 --   * Tồn kho, đối soát COD tính theo ngày gửi / ngày hoàn nên giữ nguyên. Múi giờ của thị trường trong Cài đặt giữ nguyên.
 --   * Quay lại cách cũ: select public.order_day_run(null);
@@ -72,4 +72,4 @@ end $$;
 revoke all on function public.order_day_run(date), public.order_day_cut() from public, anon, authenticated;
 grant execute on function public.order_day_cut() to service_role;
 commit;
-select 'Đã cài xong, số trên web chưa đổi. Chạy tiếp câu chọn ngày bắt đầu.' as ket_qua;
+select public.order_day_run('2026-11-01') as ket_qua;
