@@ -16,7 +16,8 @@ create or replace function public.order_day_cut() returns date language sql stab
 $$;
 
 do $$
-declare s text; a text; b text;
+declare s text; a text; b text; re text := '([\n\r;][ \t]*begin)\M';
+  g text := E'\\1\n  if tg_op = ''UPDATE'' and current_setting(''app.only_day'', true) = ''1'' then return new; end if;';
 begin
   s := pg_get_functiondef('public.order_derive()'::regprocedure);
   if position('order_day_cut' in s) = 0 then
@@ -24,17 +25,16 @@ begin
     b := $b$new.local_day := public.order_day(coalesce(new.inserted_at, now()), coalesce((select m.timezone from public.markets m where m.id = new.market_id), 'Asia/Ho_Chi_Minh'), public.order_day_cut());$b$;
     if (length(s) - length(replace(s, a, ''))) <> length(a) then raise exception 'Hàm order_derive khác bản dự kiến nên chưa sửa gì.'; end if;
     s := replace(s, a, b);
-    a := E'\nbegin\n';
-    if position(a in s) = 0 then raise exception 'Hàm order_derive khác bản dự kiến nên chưa sửa gì.'; end if;
-    -- order_day_run chỉ đổi ngày: bỏ qua mọi phần tính lại khác.
-    s := overlay(s placing E'\nbegin\n  if tg_op = ''UPDATE'' and current_setting(''app.only_day'', true) = ''1'' then return new; end if;\n' from position(a in s) for length(a));
+    -- order_day_run chỉ đổi ngày: bỏ qua mọi phần tính lại khác. Chèn ngay sau chữ begin đầu tiên của thân hàm (chịu được mọi kiểu xuống dòng).
+    s := regexp_replace(s, re, g, 'i');
+    if position('app.only_day' in s) = 0 then raise exception 'Không tìm thấy chỗ mở đầu của hàm order_derive nên chưa sửa gì.'; end if;
     execute s;
   end if;
   s := pg_get_functiondef('public.order_utm_channel()'::regprocedure);
   if position('app.only_day' in s) = 0 then
-    a := E'\nbegin\n';
-    if position(a in s) = 0 then raise exception 'Hàm order_utm_channel khác bản dự kiến nên chưa sửa gì.'; end if;
-    execute overlay(s placing E'\nbegin\n  if tg_op = ''UPDATE'' and current_setting(''app.only_day'', true) = ''1'' then return new; end if;\n' from position(a in s) for length(a));
+    s := regexp_replace(s, re, g, 'i');
+    if position('app.only_day' in s) = 0 then raise exception 'Không tìm thấy chỗ mở đầu của hàm order_utm_channel nên chưa sửa gì.'; end if;
+    execute s;
   end if;
 end $$;
 
