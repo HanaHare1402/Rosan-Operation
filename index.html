@@ -11,7 +11,7 @@
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Be+Vietnam+Pro:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap">
 <script src="js/i18n.js?v=20261230m"></script>
 <link rel="icon" type="image/png" href="img/favicon.png">
-<link rel="stylesheet" href="css/app.css?v=20261229b">
+<link rel="stylesheet" href="css/app.css?v=20261231a">
 </head>
 <body>
 
@@ -1681,7 +1681,7 @@ async function loadAds(key){
   if(view==='chiphi')render();
 }
 function adRowsFor(){return AD.rows.filter(r=>r.day===adDay&&r.staff_id===adStaff).map(r=>({name:r.product_name,usd:String(adAmt(r)),ch:r.channel_id||'',cur:adCur(r)}))}
-function readAdForm(){return [...document.querySelectorAll('#adForm .adrow[data-i]')].map(r=>{const c=r.querySelector('.adCh');return {name:r.querySelector('.adName').value,usd:r.querySelector('.adUsd').value,ch:c?c.value:'',cur:r.dataset.cur||'USD'}})}
+function readAdForm(){return [...document.querySelectorAll('#cpForm .cprow[data-i]')].map(r=>{const c=r.querySelector('.cpCh');return {name:r.querySelector('.cpName').value,usd:r.querySelector('.cpUsd').value,ch:c?c.value:'',cur:r.dataset.cur||'USD'}})}
 // Kênh mặc định cho dòng mới: kênh người này dùng gần nhất, không có thì kênh đầu danh mục.
 function adDefCh(){if(AD.noCh)return '';const r=AD.rows.find(x=>x.staff_id===adStaff&&x.channel_id);return r?r.channel_id:((CAT.channels[0]||{}).id||'')}
 const adChName=id=>id?((byId(CAT.channels,id)||{}).name||id):'Chưa chọn kênh';
@@ -1898,34 +1898,34 @@ V.chiphi=()=>{
   const saved=adRowsFor(),dirty=adDirty();
   // Kênh nhập tiền khác USD (VD Shopee: peso) để ghi trong lời nhắc.
   const curCh=AD.noCur?[]:CAT.channels.filter(c=>adChCur(c.id)!=='USD').map(c=>`${esc(c.name)}: ${curSym(adChCur(c.id))} ${adChCur(c.id)==='PHP'?'peso':adChCur(c.id)}`);
-  const state=dirty?'<span class="pill p-warn" id="adState">Chưa lưu thay đổi</span>':saved.length?'<span class="pill p-good" id="adState">Đã lưu</span>':'<span class="pill p-mute" id="adState">Chưa nhập</span>';
+  const state=dirty?'<span class="pill p-warn" id="cpState">Chưa lưu thay đổi</span>':saved.length?'<span class="pill p-good" id="cpState">Đã lưu</span>':'<span class="pill p-mute" id="cpState">Chưa nhập</span>';
   // Chép danh sách sản phẩm từ ngày gần nhất trước đó đã nhập (số tiền để trống).
   const prevDay=[...byDay.keys()].filter(k=>k<adDay).sort().pop();
   const quick=[...new Map(mineRows.map(r=>[pkey(r.product_name)+'|'+(r.channel_id||''),[r.product_name,r.channel_id||'']])).entries()].filter(([k])=>!rows.some(r=>pkey(r.name)+'|'+(r.ch||'')===k)).map(([k,v])=>v).slice(0,8);
   const canNext=addD(d,1)<=new Date();
-  const form=`<form class="card" id="adForm" novalidate>
+  const form=`<form class="card" id="cpForm" novalidate>
     <div class="cardhead"><div><h2>Chi phí ${WD_LONG[d.getDay()]}, ${fmtDY(d)}</h2><p class="hint">${esc(staffName(adStaff))} · nhập số tiền đã chi (USD${curCh.length?'; '+curCh.join('; '):''})${AD.noCh?' cho từng sản phẩm':': Facebook và các kênh khác theo <b>sản phẩm</b>, Shopee / TikTok / Lazada theo <b>shop</b>'}. Chọn tên trong danh sách gợi ý để khớp đơn trên POS.</p></div>
       <div class="page-actions">${state}<button class="icon-btn" type="button" data-adshift="-1" aria-label="Ngày trước" title="Ngày trước">‹</button><button class="icon-btn" type="button" data-adshift="1" aria-label="Ngày sau" title="Ngày sau" ${canNext?'':'disabled'}>›</button></div></div>
     ${AD.err?`<div class="msg neg">Không tải được chi phí: ${esc(AD.err)}. Kiểm tra đã chạy file SQL 20261026000000_kpi.sql chưa.</div>`:''}
     ${AD.noCh?`<div class="warnrow"><span class="pill p-warn">Chưa tách được theo kênh ${tipT('Admin chạy file SQL 20261027020000_ad_channel.sql trên Supabase để có ô chọn kênh (Facebook, Shopee…) khi nhập chi phí.')}</span></div>`:''}
-    <div class="adrow adhead${AD.noCh?'':' ch'}" aria-hidden="true"><span>${AD.noCh?'Sản phẩm':'Sản phẩm / Shop'}</span>${AD.noCh?'':'<span>Kênh</span>'}<span style="text-align:right">Chi phí</span><span class="vnd" style="text-align:right">≈ VNĐ</span><span></span></div>
-    ${rows.map((r,i)=>`<div class="adrow${AD.noCh?'':' ch'}" data-i="${i}" data-cur="${esc(r.cur||'USD')}">
-      <input class="adName" type="text" autocomplete="off" role="combobox" aria-autocomplete="list" aria-expanded="false" aria-controls="acList" value="${esc(r.name)}" placeholder="${isMktCh(r.ch)?'Gõ tên shop…':'Gõ tên sản phẩm (tiếng Anh hoặc tiếng Việt)…'}" aria-label="${isMktCh(r.ch)?'Shop':'Sản phẩm'} dòng ${i+1}">
-      ${AD.noCh?'':`<select class="adCh" aria-label="Kênh dòng ${i+1}">${r.ch?'':'<option value="" selected>Chọn kênh…</option>'}${CAT.channels.map(c=>`<option value="${esc(c.id)}" ${c.id===r.ch?'selected':''}>${esc(c.name)}</option>`).join('')}${r.ch&&!byId(CAT.channels,r.ch)?`<option value="${esc(r.ch)}" selected>${esc(r.ch)}</option>`:''}</select>`}
-      <label class="adusd" title="${r.cur&&r.cur!=='USD'?'Nhập bằng '+esc(r.cur)+' (tiền nhập chi phí ads của kênh này)':'Nhập bằng USD'}"><span aria-hidden="true">${esc(curSym(r.cur||'USD'))}</span><input class="adUsd" type="number" step="0.01" min="0" inputmode="decimal" value="${esc(r.usd)}" placeholder="0,00" aria-label="Chi phí ${esc(r.cur||'USD')} dòng ${i+1}"></label>
+    <div class="cprow cphead${AD.noCh?'':' ch'}" aria-hidden="true"><span>${AD.noCh?'Sản phẩm':'Sản phẩm / Shop'}</span>${AD.noCh?'':'<span>Kênh</span>'}<span style="text-align:right">Chi phí</span><span class="vnd" style="text-align:right">≈ VNĐ</span><span></span></div>
+    ${rows.map((r,i)=>`<div class="cprow${AD.noCh?'':' ch'}" data-i="${i}" data-cur="${esc(r.cur||'USD')}">
+      <input class="cpName" type="text" autocomplete="off" role="combobox" aria-autocomplete="list" aria-expanded="false" aria-controls="acList" value="${esc(r.name)}" placeholder="${isMktCh(r.ch)?'Gõ tên shop…':'Gõ tên sản phẩm (tiếng Anh hoặc tiếng Việt)…'}" aria-label="${isMktCh(r.ch)?'Shop':'Sản phẩm'} dòng ${i+1}">
+      ${AD.noCh?'':`<select class="cpCh" aria-label="Kênh dòng ${i+1}">${r.ch?'':'<option value="" selected>Chọn kênh…</option>'}${CAT.channels.map(c=>`<option value="${esc(c.id)}" ${c.id===r.ch?'selected':''}>${esc(c.name)}</option>`).join('')}${r.ch&&!byId(CAT.channels,r.ch)?`<option value="${esc(r.ch)}" selected>${esc(r.ch)}</option>`:''}</select>`}
+      <label class="cpusd" title="${r.cur&&r.cur!=='USD'?'Nhập bằng '+esc(r.cur)+' (tiền nhập chi phí ads của kênh này)':'Nhập bằng USD'}"><span aria-hidden="true">${esc(curSym(r.cur||'USD'))}</span><input class="cpUsd" type="number" step="0.01" min="0" inputmode="decimal" value="${esc(r.usd)}" placeholder="0,00" aria-label="Chi phí ${esc(r.cur||'USD')} dòng ${i+1}"></label>
       <span class="vnd muted">${r.usd!==''?M(usdOf(r.usd)*adRate(r.cur||'USD')):'–'}</span>
       ${r.name||r.usd?`<button class="icon-btn" type="button" data-adrm="${i}" aria-label="Xoá dòng ${i+1}" title="Xoá dòng">×</button>`:'<span></span>'}
-      ${r.name&&unknownName(r.name,r.ch)?`<span class="adwarn">${isMktCh(r.ch)?'Chưa thấy shop nào tên này trong đơn 60 ngày qua, chọn tên shop trong danh sách gợi ý.':'Chưa thấy đơn nào có tên này trong 60 ngày qua, kiểm tra lại chính tả.'}</span>`:''}</div>`).join('')}
+      ${r.name&&unknownName(r.name,r.ch)?`<span class="cpwarn">${isMktCh(r.ch)?'Chưa thấy shop nào tên này trong đơn 60 ngày qua, chọn tên shop trong danh sách gợi ý.':'Chưa thấy đơn nào có tên này trong 60 ngày qua, kiểm tra lại chính tả.'}</span>`:''}</div>`).join('')}
     <div class="tools" style="margin:12px 0 0">
       ${prevDay&&!saved.length&&!(adEdit||[]).some(r=>r.name)?`<button class="btn ghost sm" type="button" data-adcopy="${prevDay}">Chép danh sách từ ngày ${fmtD(new Date(prevDay+'T00:00:00'))}</button>`:''}
       ${quick.length?`<span class="flabel">Thêm nhanh</span><div class="chips">${quick.map(([n,c])=>`<button type="button" class="chip" data-adadd="${esc(n)}" data-adch="${esc(c)}">+ ${esc(n)}${AD.noCh||!c?'':` · ${esc(adChName(c))}`}</button>`).join('')}</div>`:''}</div>
-    <div class="adbar"><div><span class="muted">Tổng ngày</span> <b id="adTotUsd">${curTxt(adFormCurs(rows))}</b> <span class="muted">≈ <span id="adTotVnd">${M(adFormVnd(rows))}</span> · tỷ giá ${[...new Set(['USD',...(AD.noCur?[]:CAT.channels.map(c=>adChCur(c.id)))])].map(c=>`1 ${c} = ${N(adRate(c))} đ`).join(', ')}</span></div>
-      <div class="formrow" style="margin:0"><span class="fmsg" id="adMsg"></span>${dirty?'<button class="btn ghost" type="button" id="adReset">Bỏ thay đổi</button>':''}<button class="btn" type="submit" ${AD.loading?'disabled':''}>Lưu chi phí</button></div></div>
+    <div class="cpbar"><div><span class="muted">Tổng ngày</span> <b id="cpTotUsd">${curTxt(adFormCurs(rows))}</b> <span class="muted">≈ <span id="cpTotVnd">${M(adFormVnd(rows))}</span> · tỷ giá ${[...new Set(['USD',...(AD.noCur?[]:CAT.channels.map(c=>adChCur(c.id)))])].map(c=>`1 ${c} = ${N(adRate(c))} đ`).join(', ')}</span></div>
+      <div class="formrow" style="margin:0"><span class="fmsg" id="cpMsg"></span>${dirty?'<button class="btn ghost" type="button" id="cpReset">Bỏ thay đổi</button>':''}<button class="btn" type="submit" ${AD.loading?'disabled':''}>Lưu chi phí</button></div></div>
   </form>`;
   const calCard=`<div class="card"><div class="cardhead"><div><h2>Lịch tháng ${fmtM(key)}</h2><p class="hint">${esc(staffName(adStaff))} · bấm một ngày để nhập / sửa.</p></div>
       <div class="page-actions"><button class="icon-btn" type="button" data-admon="-1" aria-label="Tháng trước" title="Tháng trước">‹</button><button class="icon-btn" type="button" data-admon="1" aria-label="Tháng sau" title="Tháng sau" ${atLatest?'disabled':''}>›</button></div></div>
-    <div class="adcal">${['T2','T3','T4','T5','T6','T7','CN'].map(w=>`<span class="wd">${w}</span>`).join('')}${'<span></span>'.repeat(lead)}${cal.join('')}</div>
-    <div class="adsum"><div><span class="l">Cả tháng</span><b>${curTxt(monthCur)}</b><span class="muted">≈ ${M(monthUsd*AD.usd)}</span></div>
+    <div class="cpcal">${['T2','T3','T4','T5','T6','T7','CN'].map(w=>`<span class="wd">${w}</span>`).join('')}${'<span></span>'.repeat(lead)}${cal.join('')}</div>
+    <div class="cpsum"><div><span class="l">Cả tháng</span><b>${curTxt(monthCur)}</b><span class="muted">≈ ${M(monthUsd*AD.usd)}</span></div>
       <div><span class="l">Ngày đã nhập</span><b>${done}/${past}</b>${missN?`<span class="pill p-warn">Còn ${missN} ngày chưa nhập</span>`:past?'<span class="pill p-good">Đủ ngày</span>':''}</div></div></div>`;
   // Người quản lý: ai đã nhập ngày đang chọn. Marketer: chi phí tháng theo sản phẩm.
   let side='';
@@ -1934,7 +1934,7 @@ V.chiphi=()=>{
     const st=list.map(s=>({s,v:dayBy.get(s.id)})).sort((a,b)=>(a.v!=null)-(b.v!=null)||a.s.name.localeCompare(b.s.name,'vi'));
     const n=st.filter(x=>x.v!=null).length;
     side=`<div class="card c-purple"><div class="cardhead"><div><h2>Ai đã nhập ngày ${fmtD(d)}</h2><p class="hint keep">${n}/${list.length} người đã nhập</p></div></div>
-      <div class="adwho">${st.map(x=>`<button type="button" class="${x.s.id===adStaff?'on':''}" data-adwho="${esc(x.s.id)}"><span>${esc(x.s.name)}<span class="sub2">${esc(teamName(x.s.team_id))}</span></span>${x.v!=null?`<span class="pill p-good">✓ ${curTxt(x.v,true)}</span>`:'<span class="pill p-warn">Chưa nhập</span>'}</button>`).join('')}</div></div>`;
+      <div class="cpwho">${st.map(x=>`<button type="button" class="${x.s.id===adStaff?'on':''}" data-adwho="${esc(x.s.id)}"><span>${esc(x.s.name)}<span class="sub2">${esc(teamName(x.s.team_id))}</span></span>${x.v!=null?`<span class="pill p-good">✓ ${curTxt(x.v,true)}</span>`:'<span class="pill p-warn">Chưa nhập</span>'}</button>`).join('')}</div></div>`;
   }else{
     const byP=new Map();mineRows.forEach(r=>{const o=byP.get(r.product_key)||{n:r.product_name,v:0,m:new Map()};o.v+= +r.usd;curAdd(o.m,adCur(r),adAmt(r));byP.set(r.product_key,o)});
     side=`<div class="card"><h2>Theo sản phẩm / shop · tháng ${fmtM(key)}</h2><p class="hint">Chi phí đã nhập của ${esc(staffName(adStaff))}.</p>
@@ -1950,16 +1950,16 @@ V.chiphi=()=>{
   // Xuất Excel: thêm cột loại tiền ngay sau cột chi phí.
   const xcols=cols.slice(1).flatMap(c=>c.k==='usd'?[c,{k:'cur',label:'Tiền',val:r=>adCur(r)}]:[c]);
   const sumT=tblRows.reduce((t,r)=>t+ +r.usd,0),sumC=tblRows.reduce((m,r)=>curAdd(m,adCur(r),adAmt(r)),new Map());
-  return `${multi||CAN_IMPORT_ADS?`<div class="tools">${multi?`<label class="flabel" for="adStaff">Nhân sự</label><select id="adStaff">${list.map(s=>`<option value="${esc(s.id)}" ${s.id===adStaff?'selected':''}>${esc(s.name)}</option>`).join('')}</select>`:''}
-    <span class="grow"></span>${CAN_IMPORT_ADS?`<button class="btn ghost sm" type="button" id="adImpBtn" aria-expanded="${adImpOpen}">Tải file Excel</button>`:''}</div>`:''}
+  return `${multi||CAN_IMPORT_ADS?`<div class="tools">${multi?`<label class="flabel" for="cpStaff">Nhân sự</label><select id="cpStaff">${list.map(s=>`<option value="${esc(s.id)}" ${s.id===adStaff?'selected':''}>${esc(s.name)}</option>`).join('')}</select>`:''}
+    <span class="grow"></span>${CAN_IMPORT_ADS?`<button class="btn ghost sm" type="button" id="cpImpBtn" aria-expanded="${adImpOpen}">Tải file Excel</button>`:''}</div>`:''}
   ${adImpOpen?adImportCard():''}${fbCard()}
-  <div class="grid2"><div>${form}</div><div class="adside">${calCard}${side}</div></div>
+  <div class="grid2"><div>${form}</div><div class="cpside">${calCard}${side}</div></div>
   <div class="card c-cyan"><div class="cardhead"><div><h2>Đã nhập trong tháng ${fmtM(key)}</h2><p class="hint keep">${N(tblRows.length)} dòng · ${curTxt(sumC)} ≈ ${M(sumT*AD.usd)}. </p></div>
     <div class="page-actions">${multi?`<div class="seg" role="group" aria-label="Phạm vi bảng"><button type="button" data-adtbl="0" class="${adTblAll?'':'on'}" aria-pressed="${!adTblAll}">${esc(staffName(adStaff))}</button><button type="button" data-adtbl="1" class="${adTblAll?'on':''}" aria-pressed="${adTblAll}">Cả ${list.length} người</button></div>`:''}${exportBtn('tAds')}</div></div>
   ${AD.loading&&!AD.rows.length?'<div class="skel" style="height:12px"></div>':dataTable('tAds',cols,tblRows,{name:'Chi phí ads',sortKey:'day',xcols,click:r=>'chiphi:'+r.day+'|'+r.staff_id})}</div>`;
 };
 async function saveAds(){
-  const msg=$('#adMsg'),bad=t=>{msg.className='fmsg neg';msg.textContent=t};
+  const msg=$('#cpMsg'),bad=t=>{msg.className='fmsg neg';msg.textContent=t};
   const rows=readAdForm().map((r,i)=>({i,name:r.name.trim(),usd:String(r.usd).trim(),ch:r.ch,cur:r.cur||'USD'})).filter(r=>r.name||r.usd);
   const seen=new Map();
   for(const r of rows){
@@ -1989,16 +1989,16 @@ async function saveAds(){
 // Tải file: mỗi dòng một khoản chi (ngày, nhân sự, sản phẩm, USD). File không có cột ngày thì ghi vào ngày đang chọn.
 function adImportCard(){
   const x=adImp;
-  return `<div class="card"><div class="cardhead"><div><h2>Tải chi phí từ file Excel</h2></div><button class="lnk" type="button" id="adImpClose">Đóng</button></div>
+  return `<div class="card"><div class="cardhead"><div><h2>Tải chi phí từ file Excel</h2></div><button class="lnk" type="button" id="cpImpClose">Đóng</button></div>
     <div class="msg warn gpnote" role="note"><b>Ghi chú</b><br>File .xlsx hoặc .csv, dòng đầu là tiêu đề, theo một trong hai kiểu:<br>
       · <b>Dọc</b>: mỗi dòng một khoản, cột <b>Ngày</b>, <b>Nhân sự</b>, <b>Sản phẩm / Shop</b>, <b>Kênh</b>, <b>Chi phí</b>. Không có cột Ngày thì ghi vào ngày ${fmtDY(new Date(adDay+'T00:00:00'))}.<br>
       · <b>Ngang</b>: mỗi dòng <b>Nhân sự</b> + <b>Sản phẩm / Shop</b> + <b>Kênh</b>, mỗi cột một ngày (01/11, 02/11…); ô trống hoặc 0 bỏ qua.<br>
       Nhân sự ghi tên hoặc mã (VD HUYND). Sản phẩm ghi tên như trên POS; kênh Shopee / TikTok / Lazada ghi <b>tên shop</b>.
       ${AD.noCur?'':(()=>{const l=CAT.channels.filter(c=>adChCur(c.id)!=='USD');return l.length?`Số tiền theo tiền của kênh: ${l.map(c=>`<b>${esc(c.name)}</b> là ${esc(adChCur(c.id)==='PHP'?'peso (₱)':adChCur(c.id))}`).join(', ')}, kênh khác USD. `:''})()}Tải lại cùng ngày, nhân sự, sản phẩm, kênh thì số mới thay số cũ.
       <br><button class="lnk" type="button" data-adsample="0">Tải file mẫu kiểu dọc</button> · <button class="lnk" type="button" data-adsample="1">Tải file mẫu kiểu ngang</button></div>
-    <div class="drop"><input type="file" id="adFile" accept=".xlsx,.xls,.csv" style="max-width:100%"></div>
+    <div class="drop"><input type="file" id="cpFile" accept=".xlsx,.xls,.csv" style="max-width:100%"></div>
     ${x?`<div class="msg ${x.err?'neg':x.rows.length?'muted':'neg'}">${x.err?esc(x.err):`Đọc được <b>${N(x.rows.length)}</b> khoản chi${x.wide?' (file kiểu ngang)':''}${x.days&&x.days.length?` · ngày ${fmtD(new Date(x.days[0]+'T00:00:00'))}${x.days.length>1?' – '+fmtD(new Date(x.days[x.days.length-1]+'T00:00:00')):''}`:''} · tổng <b>${curTxt(x.rows.reduce((m,r)=>curAdd(m,r.currency||'USD',r.amount??r.usd),new Map()))}</b>${x.noDate?' · không có cột ngày, ghi vào ngày đang chọn':''}${x.noCh?' · không có cột Kênh, các dòng sẽ ghi là “Chưa chọn kênh”':''}.${x.skip.length?`<br>Bỏ qua: ${esc(x.skip.slice(0,6).join('; '))}${x.skip.length>6?'…':''}`:''}`}</div>
-    ${x.rows.length?`<div class="formrow"><button class="btn" type="button" id="adImpGo">Ghi ${N(x.rows.length)} dòng</button><span class="fmsg" id="adImpMsg"></span></div>`:''}`:''}</div>`;
+    ${x.rows.length?`<div class="formrow"><button class="btn" type="button" id="cpImpGo">Ghi ${N(x.rows.length)} dòng</button><span class="fmsg" id="cpImpMsg"></span></div>`:''}`:''}</div>`;
 }
 function readAdFile(file){
   const fr=new FileReader();
@@ -2063,7 +2063,7 @@ function readAdFile(file){
   fr.readAsArrayBuffer(file);
 }
 async function runAdImport(){
-  const rows=adImp.rows,msg=$('#adImpMsg');
+  const rows=adImp.rows,msg=$('#cpImpMsg');
   for(let i=0;i<rows.length;i+=500){
     msg.className='fmsg muted';msg.textContent=`Đang ghi ${N(Math.min(rows.length,i+500))}/${N(rows.length)}…`;
     const {error}=await sbc.from('ad_spend').upsert(rows.slice(i,i+500).map(r=>Object.assign({updated_at:new Date().toISOString()},r)),{onConflict:AD.noCh?'day,staff_id,product_key':'day,staff_id,product_key,channel_id'});
@@ -2193,7 +2193,7 @@ function render(){
   document.querySelectorAll('#nav a[data-v]').forEach(a=>a.classList.toggle('on',a.dataset.v===view));document.querySelectorAll('#nav a[data-nav="caidat"]').forEach(a=>a.classList.toggle('on',view==='caidat'));
   renderFilters();
   $('#view').innerHTML=(catErr?`<div class="msg neg">Không đọc được danh mục: ${esc(catErr)}. Kiểm tra đã chạy đủ các file SQL trên Supabase chưa.</div>`:'')+V[view]();
-  if(keep.__view===view){Object.keys(before).forEach(id=>{if(id==='__focus')return;const e=document.getElementById(id);if(e&&!['pq','oq','staffSel','kWhoSel','adStaff','adDay'].includes(id)&&!e.classList.contains('adName')&&!e.classList.contains('adUsd'))e.value=before[id]});const fe=before.__focus&&document.getElementById(before.__focus);if(fe){fe.focus();if(fe.type==='search'||fe.type==='text')try{fe.setSelectionRange(fe.value.length,fe.value.length)}catch(x){}}}
+  if(keep.__view===view){Object.keys(before).forEach(id=>{if(id==='__focus')return;const e=document.getElementById(id);if(e&&!['pq','oq','staffSel','kWhoSel','cpStaff','adDay'].includes(id)&&!e.classList.contains('cpName')&&!e.classList.contains('cpUsd'))e.value=before[id]});const fe=before.__focus&&document.getElementById(before.__focus);if(fe){fe.focus();if(fe.type==='search'||fe.type==='text')try{fe.setSelectionRange(fe.value.length,fe.value.length)}catch(x){}}}
   keep={__view:view};
   if(PLGO&&view==='kqkd'&&$('#plForm')){PLGO=false;$('#plForm').scrollIntoView({block:'start'});const f=$('#pl_test');if(f)f.focus({preventScroll:true})}
   Shell.badge('alertCnt',alerts().length);
@@ -2238,13 +2238,13 @@ document.addEventListener('click',e=>{
     adDay=isoD(m.getFullYear()===t.getFullYear()&&m.getMonth()===t.getMonth()?(t.getDate()>1?addD(t,-1):t):m>t?t:new Date(m.getFullYear(),m.getMonth()+1,0));adEdit=null;render();return}
   const aw=e.target.closest('[data-adwho]');if(aw){if(aw.dataset.adwho!==adStaff&&adLeave()){adStaff=aw.dataset.adwho;store.set('adstaff',adStaff);adEdit=null;render()}return}
   const at=e.target.closest('[data-adtbl]');if(at){adTblAll=at.dataset.adtbl==='1';render();return}
-  if(e.target.id==='adReset'){adEdit=null;render();return}
-  const acp=e.target.closest('[data-adcopy]');if(acp){const names=[...new Map(AD.rows.filter(r=>r.staff_id===adStaff&&r.day===acp.dataset.adcopy).map(r=>[r.product_key+'|'+(r.channel_id||''),[r.product_name,r.channel_id||'']])).values()];adEdit=readAdForm().filter(x=>x.name||x.usd).concat(names.map(([n,c])=>({name:n,usd:'',ch:c,cur:adChCur(c)})));render();const u=document.querySelector('#adForm .adUsd');if(u)u.focus();return}
+  if(e.target.id==='cpReset'){adEdit=null;render();return}
+  const acp=e.target.closest('[data-adcopy]');if(acp){const names=[...new Map(AD.rows.filter(r=>r.staff_id===adStaff&&r.day===acp.dataset.adcopy).map(r=>[r.product_key+'|'+(r.channel_id||''),[r.product_name,r.channel_id||'']])).values()];adEdit=readAdForm().filter(x=>x.name||x.usd).concat(names.map(([n,c])=>({name:n,usd:'',ch:c,cur:adChCur(c)})));render();const u=document.querySelector('#cpForm .cpUsd');if(u)u.focus();return}
   const arm=e.target.closest('[data-adrm]');if(arm){const r=readAdForm();r.splice(+arm.dataset.adrm,1);adEdit=r;render();return}
-  const aa=e.target.closest('[data-adadd]');if(aa){const r=readAdForm().filter(x=>x.name||x.usd);{const ch=aa.dataset.adch||adDefCh();r.push({name:aa.dataset.adadd,usd:'',ch,cur:adChCur(ch)})}adEdit=r;render();const ins=document.querySelectorAll('#adForm .adUsd');if(ins.length>1)ins[ins.length-2].focus();return}
+  const aa=e.target.closest('[data-adadd]');if(aa){const r=readAdForm().filter(x=>x.name||x.usd);{const ch=aa.dataset.adch||adDefCh();r.push({name:aa.dataset.adadd,usd:'',ch,cur:adChCur(ch)})}adEdit=r;render();const ins=document.querySelectorAll('#cpForm .cpUsd');if(ins.length>1)ins[ins.length-2].focus();return}
   const asm=e.target.closest('[data-adsample]');if(asm){adSample(asm.dataset.adsample==='1');return}
   if(e.target.closest('#jtSample')){dlSample('mau-doi-soat-jt.xlsx','Doi soat',[['Mã vận đơn','Tên sản phẩm','COD','Order Status'],['JT0001234567','Six Lucks Charm',1290,'Delivered'],['JT0001234568','Oxy Descaling Tabs',990,'Returned'],['JT0001234569','Oxy Stain Remover',1190,'In Transit']],[18,30,10,16]);return}
-  if(e.target.id==='adImpBtn'){adImpOpen=!adImpOpen;render();return}
+  if(e.target.id==='cpImpBtn'){adImpOpen=!adImpOpen;render();return}
   if(e.target.id==='fbSync'){fbSync();return}
   if(e.target.closest('#fbTkBox > summary')){FB.tkOpen=!e.target.closest('#fbTkBox').open;return}
   if(e.target.id==='fbTkAdd'){FB.tk={id:'',name:''};FB.tkOpen=true;render();const el=$('#fbTkName');if(el)el.focus();return}
@@ -2258,8 +2258,8 @@ document.addEventListener('click',e=>{
   const fbm=e.target.closest('[data-fbmore]');if(fbm){const k=fbm.dataset.fbmore;FB.more[k]=!FB.more[k];render();return}
   if(e.target.id==='fbMode'){FB.byCamp=!FB.byCamp;render();return}
   const fbk=e.target.closest('[data-fbskip]');if(fbk){fbSaveMap(fbk.dataset.fbskip,true);return}
-  if(e.target.id==='adImpClose'){adImpOpen=false;adImp=null;render();return}
-  if(e.target.id==='adImpGo'){e.target.disabled=true;runAdImport();return}
+  if(e.target.id==='cpImpClose'){adImpOpen=false;adImp=null;render();return}
+  if(e.target.id==='cpImpGo'){e.target.disabled=true;runAdImport();return}
   // Menu lọc sản phẩm: bấm ra ngoài thì đóng.
   if(pcMenu&&!e.target.closest('.pcwrap')&&!e.target.closest('.pcedit')){pcMenu=null;render()}
   if(e.target.closest('#pcToggle')){pcMenu=pcMenu?null:{m:null};render();pcFocus();return}
@@ -2295,7 +2295,7 @@ document.addEventListener('keydown',e=>{if(!pcMenu||!e.target.closest||!e.target
 document.addEventListener('keydown',e=>{if(e.key==='Escape'&&MP){closeM();return}if(e.key==='Enter'&&e.target.matches&&e.target.matches('tr[data-go]'))e.target.click();
   if(e.key==='Enter'&&e.target.matches&&e.target.matches('[data-pggo]')){e.preventDefault();pgGo(e.target)}});
 
-document.addEventListener('submit',e=>{e.preventDefault();if(e.target.id==='ffmForm')submitFfm();if(e.target.id==='kSetForm')saveKSet();if(e.target.id==='adForm')saveAds();if(e.target.id==='plForm')savePL();if(e.target.id==='fbTkForm')fbTkSave()});
+document.addEventListener('submit',e=>{e.preventDefault();if(e.target.id==='ffmForm')submitFfm();if(e.target.id==='kSetForm')saveKSet();if(e.target.id==='cpForm')saveAds();if(e.target.id==='plForm')savePL();if(e.target.id==='fbTkForm')fbTkSave()});
 document.addEventListener('change',e=>{
   if(e.target.matches&&e.target.matches('.psel')){const k=e.target.dataset.psel,on=e.target.checked;
     // Giữ Shift khi bấm: chọn (hoặc bỏ chọn) luôn mọi dòng nằm giữa ô bấm trước và ô này, theo thứ tự đang hiện trên bảng.
@@ -2320,10 +2320,10 @@ document.addEventListener('change',e=>{
   if(e.target.matches&&e.target.matches('[data-kshow]')){kShowHow=e.target.checked;render()}
   if(e.target.id==='kAllProds'){kAllProds=e.target.checked;store.set('kallp',kAllProds?'1':'0');render()}
   if(e.target.id==='adDay'&&e.target.value){adDay=e.target.value;adEdit=null;render()}
-  if(e.target.id==='adStaff'){if(adLeave()){adStaff=e.target.value;store.set('adstaff',adStaff);adEdit=null}render()}
-  if(e.target.id==='adFile'&&e.target.files[0])readAdFile(e.target.files[0]);
-  if(e.target.matches&&e.target.matches('#adForm .adCh')){adEdit=readAdForm();const i=+e.target.closest('.adrow').dataset.i;if(adEdit[i])adEdit[i].cur=adChCur(adEdit[i].ch);render();const n=document.querySelector(`#adForm .adrow[data-i="${i}"] .adName`);if(n)n.focus();return}
-  if(e.target.matches&&e.target.matches('#adForm .adName')){{const en=viToPos(e.target.value);if(en)e.target.value=en}const r=readAdForm();adEdit=r;const i=+e.target.closest('.adrow').dataset.i;if(i===r.length-1&&r[i].name){render();const n=document.querySelector(`#adForm .adrow[data-i="${i}"] .adUsd`);if(n)n.focus()}}
+  if(e.target.id==='cpStaff'){if(adLeave()){adStaff=e.target.value;store.set('adstaff',adStaff);adEdit=null}render()}
+  if(e.target.id==='cpFile'&&e.target.files[0])readAdFile(e.target.files[0]);
+  if(e.target.matches&&e.target.matches('#cpForm .cpCh')){adEdit=readAdForm();const i=+e.target.closest('.cprow').dataset.i;if(adEdit[i])adEdit[i].cur=adChCur(adEdit[i].ch);render();const n=document.querySelector(`#cpForm .cprow[data-i="${i}"] .cpName`);if(n)n.focus();return}
+  if(e.target.matches&&e.target.matches('#cpForm .cpName')){{const en=viToPos(e.target.value);if(en)e.target.value=en}const r=readAdForm();adEdit=r;const i=+e.target.closest('.cprow').dataset.i;if(i===r.length-1&&r[i].name){render();const n=document.querySelector(`#cpForm .cprow[data-i="${i}"] .cpUsd`);if(n)n.focus()}}
 });
 // Tải file mẫu .xlsx (thư viện Excel chưa tải xong thì tải dạng .csv).
 function dlSample(name,sheet,rows,widths){
@@ -2346,7 +2346,7 @@ let AC={inp:null,items:[],at:-1};
 function acBox(){let b=document.getElementById('acList');if(!b){b=document.createElement('div');b.id='acList';b.className='aclist';b.setAttribute('role','listbox');b.hidden=true;document.body.appendChild(b)}return b}
 function acClose(){const b=document.getElementById('acList');if(b)b.hidden=true;if(AC.inp)AC.inp.setAttribute('aria-expanded','false');AC={inp:null,items:[],at:-1}}
 function acOpen(inp){
-  const row=inp.closest('.adrow'),c=row&&row.querySelector('.adCh'),mkt=isMktCh(c?c.value:''),q=fold(inp.value);
+  const row=inp.closest('.cprow'),c=row&&row.querySelector('.cpCh'),mkt=isMktCh(c?c.value:''),q=fold(inp.value);
   const src=mkt?shopNames().map(p=>({v:p.shop,sub:adChName(p.channel_id),n:p.orders})):(PRODLIST||[]).map(p=>({v:p.name,sub:(VINAME&&VINAME.get(p.product_key))||'',n:p.orders}));
   const sc=x=>{if(!q)return 1;const a=fold(x.v),b=fold(x.sub);if(a.startsWith(q)||b.startsWith(q))return 3;if(a.split(' ').some(w=>w.startsWith(q))||b.split(' ').some(w=>w.startsWith(q)))return 2;return a.includes(q)||b.includes(q)?1:0};
   const items=src.map(x=>({...x,s:sc(x)})).filter(x=>x.s>0).sort((a,b)=>b.s-a.s||b.n-a.n).slice(0,40);
@@ -2369,11 +2369,11 @@ function acMove(d){const b=acBox();if(!AC.items.length)return;AC.at=(AC.at+d+AC.
   b.querySelectorAll('.acit').forEach((el,i)=>{el.classList.toggle('on',i===AC.at);el.setAttribute('aria-selected',String(i===AC.at))});
   const el=b.querySelector(`[data-aci="${AC.at}"]`);if(el){el.scrollIntoView({block:'nearest'});AC.inp.setAttribute('aria-activedescendant',el.id)}}
 // Chọn xong: ghi tên POS, báo cho form như khi gõ, rồi đưa con trỏ sang ô tiền của dòng đó (sau khi màn vẽ lại xong).
-function acPick(i){const x=AC.items[i],inp=AC.inp;if(!x||!inp)return;const ri=inp.closest('.adrow').dataset.i;inp.value=x.v;acClose();
+function acPick(i){const x=AC.items[i],inp=AC.inp;if(!x||!inp)return;const ri=inp.closest('.cprow').dataset.i;inp.value=x.v;acClose();
   inp.dispatchEvent(new Event('input',{bubbles:true}));inp.dispatchEvent(new Event('change',{bubbles:true}));
-  setTimeout(()=>{const u=document.querySelector(`#adForm .adrow[data-i="${ri}"] .adUsd`);if(u&&document.activeElement!==u)u.focus()},60)}
-document.addEventListener('focusin',e=>{if(e.target.matches&&e.target.matches('#adForm .adName'))acOpen(e.target)});
-document.addEventListener('input',e=>{if(e.target.matches&&e.target.matches('#adForm .adName')&&e.isTrusted)acOpen(e.target)});
+  setTimeout(()=>{const u=document.querySelector(`#cpForm .cprow[data-i="${ri}"] .cpUsd`);if(u&&document.activeElement!==u)u.focus()},60)}
+document.addEventListener('focusin',e=>{if(e.target.matches&&e.target.matches('#cpForm .cpName'))acOpen(e.target)});
+document.addEventListener('input',e=>{if(e.target.matches&&e.target.matches('#cpForm .cpName')&&e.isTrusted)acOpen(e.target)});
 document.addEventListener('focusout',e=>{if(e.target===AC.inp)setTimeout(()=>{if(document.activeElement!==AC.inp)acClose()},120)});
 document.addEventListener('mousedown',e=>{if(e.target.id==='acRetry'){e.preventDefault();SHOPST='';loadShopList();if(AC.inp)acOpen(AC.inp);return}
   const it=e.target.closest&&e.target.closest('#acList .acit');if(it){e.preventDefault();acPick(+it.dataset.aci)}});
@@ -2386,20 +2386,20 @@ window.addEventListener('resize',()=>{if(AC.inp)acPos()});
 function liveSearch(id,set){document.addEventListener('input',e=>{if(e.target.id!==id)return;set(e.target.value);const pos=e.target.selectionStart;render();const el=$('#'+id);if(el){el.focus();try{el.setSelectionRange(pos,pos)}catch(x){}}})}
 liveSearch('pq',v=>{pQ=v;pgState('prod').page=0});
 liveSearch('oq',v=>{oQ=v;pgState('orders').page=0;pgState('flags').page=0});
-document.addEventListener('input',e=>{if(!(e.target.matches&&e.target.matches('#adForm .adUsd, #adForm .adName, #adForm .adCh')))return;
+document.addEventListener('input',e=>{if(!(e.target.matches&&e.target.matches('#cpForm .cpUsd, #cpForm .cpName, #cpForm .cpCh')))return;
   // Gõ: chỉ cập nhật VNĐ, tổng và trạng thái "chưa lưu", không vẽ lại cả màn để giữ con trỏ.
   adEdit=readAdForm();
-  if(e.target.classList.contains('adUsd')){const row=e.target.closest('.adrow');row.querySelector('.vnd').textContent=e.target.value!==''?M(usdOf(e.target.value)*adRate(row.dataset.cur||'USD')):'–'}
-  $('#adTotUsd').textContent=curTxt(adFormCurs(adEdit));$('#adTotVnd').textContent=M(adFormVnd(adEdit));
-  const st=$('#adState');if(st&&adDirty()){st.className='pill p-warn';st.textContent='Chưa lưu thay đổi'}});
+  if(e.target.classList.contains('cpUsd')){const row=e.target.closest('.cprow');row.querySelector('.vnd').textContent=e.target.value!==''?M(usdOf(e.target.value)*adRate(row.dataset.cur||'USD')):'–'}
+  $('#cpTotUsd').textContent=curTxt(adFormCurs(adEdit));$('#cpTotVnd').textContent=M(adFormVnd(adEdit));
+  const st=$('#cpState');if(st&&adDirty()){st.className='pill p-warn';st.textContent='Chưa lưu thay đổi'}});
 // Enter: tên sản phẩm → ô USD; ô USD → dòng sau (thêm dòng mới nếu đang ở dòng cuối). Không gửi form khi bấm Enter.
 document.addEventListener('keydown',e=>{
-  if(e.key!=='Enter'||!e.target.closest||!e.target.closest('#adForm .adrow'))return;
-  e.preventDefault();const row=e.target.closest('.adrow');
-  if(e.target.classList.contains('adName')){(row.querySelector('.adCh')||row.querySelector('.adUsd')).focus();return}
-  if(e.target.classList.contains('adCh')){row.querySelector('.adUsd').focus();return}
-  const nx=row.nextElementSibling;if(nx&&nx.classList.contains('adrow')){nx.querySelector('.adName').focus();return}
-  const r=readAdForm();if(r[r.length-1].name||r[r.length-1].usd){const ch=adDefCh();r.push({name:'',usd:'',ch,cur:adChCur(ch)})}adEdit=r;render();const ins=document.querySelectorAll('#adForm .adName');if(ins.length)ins[ins.length-1].focus()});
+  if(e.key!=='Enter'||!e.target.closest||!e.target.closest('#cpForm .cprow'))return;
+  e.preventDefault();const row=e.target.closest('.cprow');
+  if(e.target.classList.contains('cpName')){(row.querySelector('.cpCh')||row.querySelector('.cpUsd')).focus();return}
+  if(e.target.classList.contains('cpCh')){row.querySelector('.cpUsd').focus();return}
+  const nx=row.nextElementSibling;if(nx&&nx.classList.contains('cprow')){nx.querySelector('.cpName').focus();return}
+  const r=readAdForm();if(r[r.length-1].name||r[r.length-1].usd){const ch=adDefCh();r.push({name:'',usd:'',ch,cur:adChCur(ch)})}adEdit=r;render();const ins=document.querySelectorAll('#cpForm .cpName');if(ins.length)ins[ins.length-1].focus()});
 ['dragover','dragleave','drop'].forEach(ev=>document.addEventListener(ev,e=>{const d=e.target.closest&&e.target.closest('#drop');if(!d)return;e.preventDefault();d.classList.toggle('over',ev==='dragover');if(ev==='drop'&&e.dataTransfer.files[0])runJT(e.dataTransfer.files[0])}));
 
 // Trang mở đầu theo vai trò: kế toán → KQKD, vận đơn / kho → Đơn hàng, còn lại → Tổng quan.
