@@ -9,7 +9,7 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Be+Vietnam+Pro:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap">
-<script src="js/i18n.js?v=20270101c"></script>
+<script src="js/i18n.js?v=20270102a"></script>
 <link rel="icon" type="image/png" href="img/favicon.png">
 <link rel="stylesheet" href="css/app.css?v=20270101a">
 </head>
@@ -271,7 +271,7 @@ const dkey=d=>isoD(d);
 // ---------- giải thích chỉ số ----------
 const DEF={
   adsp:'Chi phí quảng cáo (USD × tỷ giá tháng, nhập ở màn Chi phí ads; khoản nhập bằng peso như Shopee quy theo tỷ giá peso) ÷ doanh số đơn tạo trong kỳ, bỏ đơn huỷ. Không lọc theo kênh.',
-  rev:'Tổng COD (tiền thu hộ) các đơn đặt trong khoảng ngày, quy ra VNĐ, không tính đơn huỷ / đã xoá. Đơn sàn Shopee / TikTok tính COD + phí sàn; đơn không có COD lấy giá trị đơn. Cách tính giống KPI và Kết quả kinh doanh.',
+  rev:'Tổng COD (tiền thu hộ) các đơn đặt trong khoảng ngày, quy ra VNĐ, không tính đơn huỷ / đã xoá. Đơn TikTok tính COD + phí sàn; đơn Shopee tính COD + phí sàn + ví quảng cáo (phần ví cộng từ ngày admin áp dụng); đơn không có COD lấy giá trị đơn. Cách tính giống KPI và Kết quả kinh doanh.',
   ord:'Mọi đơn đặt trong khoảng ngày, gồm cả đơn huỷ, giống ô “Tất cả” trên POS; không tính đơn đã xoá. Doanh số và giá trị TB / đơn thì không tính đơn huỷ.',
   ret:'Đơn hoàn ÷ (đơn đã giao + đơn hoàn). Đơn đang giao chưa tính vì chưa biết kết quả.',
   gp:'Lợi nhuận gộp = doanh thu (đơn đã giao) − giá vốn − vận chuyển − phí dịch vụ vận chuyển, GIP, fulfill − phí sàn − quảng cáo.',
@@ -1012,7 +1012,7 @@ const KDEF={ship_local:60,dvvc_pct:1.12,gip_pct:1.25,ffm_pct:2.55,test_pct:0.7,p
 const KFIELDS=[['ship_local','Cước vận chuyển / đơn (₱)'],['dvvc_pct','Phí dịch vụ vận chuyển (% thành công)'],['gip_pct','Phí dịch vụ GIP (% thành công)'],['ffm_pct','Phí fulfill (% gửi đi)'],['test_pct','Chi phí test (% gửi đi)'],['pack_pct','Chi phí bao bì (% gửi đi)'],['usd_vnd','Tỷ giá 1 USD (VNĐ)']];
 const CAN_KSET=['admin','ke_toan'].includes(ME.role);
 let kShowHow=false,kMode=RD_ONLY||store.get('kmode','ads')==='rd'?'rd':'ads',kWho='',kSetOpen=false;
-const K={key:'',rows:[],prev:[],set:null,month:'',loading:false,err:''};
+const K={sd:null,sdErr:false,key:'',rows:[],prev:[],set:null,month:'',loading:false,err:''};
 const monthStart=d=>new Date(d.getFullYear(),d.getMonth(),1);
 const fmtM=iso=>iso?iso.slice(5,7)+'/'+iso.slice(0,4):'';
 const kRow=r=>({who:r.who||'~',pk:r.product_key,name:r.product,grp:r.grp,n:+r.orders,sent:+r.sent,ret:+r.ret,ok:+r.ok,cogs:+r.cogs,miss:+r.cogs_missing,sr:+r.ship_rate,usd:+r.ad_usd,okN:+r.ok_n||0,retN:+r.ret_n||0,fee:+r.platform_fee||0});
@@ -1026,6 +1026,11 @@ async function loadKpi(key){
   const [from,to]=rangeDates(),[pf,pt]=prevDates(),m=isoD(monthStart(from));
   const args=(f,t)=>({p_from:dayISO(f),p_to:dayISO(t),p_mode:kMode,p_project:F.proj||null});
   const rep=(f,t)=>rpcAll('kpi_report',args(f,t),['who','product_key']);
+  // Mã giảm giá shop chịu của đơn Shopee: chỉ hiện thêm, tải riêng để không làm chậm bảng KPI. Chưa chạy SQL 20270102000000 thì bỏ qua.
+  K.sd=null;K.sdErr=false;
+  if(kMode==='ads')sbc.rpc('shopee_discount',{p_from:isoD(from),p_to:isoD(to),p_project:F.proj||null}).then(({data,error})=>{if(key!==K.key)return;
+    if(error){K.sdErr=!/shopee_discount|schema cache|could not find/i.test(error.message||'')}else K.sd=new Map((data||[]).map(x=>[x.who||'~',{n:+x.orders||0,nd:+x.orders_disc||0,v:+x.disc_vnd||0}]));
+    if(view==='kpi'&&!K.loading)render()});
   const [cur,prev,set]=await Promise.all([rep(from,to),F.cmp?rep(pf,pt):Promise.resolve({data:[]}),getKSet(m),kMode==='rd'?loadRdNames():null]);
   if(key!==K.key)return;
   K.loading=false;K.month=m;K.set=set;if(KCAT.month&&KCAT.month!==m)KCAT.rows=null;
@@ -1047,7 +1052,9 @@ function kCalc(a,s){
   return Object.assign({},a,{proc,procN:Math.max(0,(a.n||0)-(a.okN||0)-(a.retN||0)),ship,dvvc,gip,ffm,plat,ads,test,pack,cost,lng:a.ok-cost,rr:a.ret+a.ok>0?a.ret/(a.ret+a.ok):NaN});
 }
 Object.assign(DEF,{
-  k_sent:'Tổng COD các đơn đã gửi hàng (đã giao cho đơn vị vận chuyển: đang giao, đã nhận, đang hoàn, đã hoàn), tạo trong kỳ, quy ra VNĐ. Đơn mới, đã xác nhận, chờ hàng, chờ in… chưa gửi thì chưa tính. Đơn sàn (Shopee, TikTok) tính COD + phí sàn.',
+  k_sent:'Tổng COD các đơn đã gửi hàng (đã giao cho đơn vị vận chuyển: đang giao, đã nhận, đang hoàn, đã hoàn), tạo trong kỳ, quy ra VNĐ. Đơn mới, đã xác nhận, chờ hàng, chờ in… chưa gửi thì chưa tính. Đơn TikTok tính COD + phí sàn; đơn Shopee tính COD + phí sàn + ví quảng cáo (phần ví cộng từ ngày admin áp dụng). Đây là số sau khi trừ mã giảm giá của shop.',
+  k_pre:'Doanh số gửi đi cộng lại phần mã giảm giá shop chịu, để so với giá bán ghi trên Shopee. Chỉ để tham khảo, không dùng tính KPI hay % quảng cáo.',
+  k_vou:'Tiền shop giảm cho khách bằng mã giảm giá của shop trên Shopee, của các đơn đã gửi hàng. Tiền này shop tự chịu nên không nằm trong doanh số.',
   k_plat:'Phí sàn Shopee / TikTok của các đơn đã giao (POS trả về cùng đơn). Doanh số đơn sàn đã cộng phí này nên trừ lại ở đây.',
   k_ok:'COD các đơn khách đã nhận hàng. Đây là gốc để tính lợi nhuận gộp.',
   k_proc:'Doanh số các đơn đang giao: đã gửi cho đơn vị vận chuyển, chưa có kết quả (= gửi đi − thành công − hoàn). Số này sẽ chuyển dần sang thành công hoặc hoàn.',
@@ -1084,6 +1091,7 @@ function kCards(a,p){
 function kWarn(a){
   const out=[],[f,t]=rangeDates();
   if(a.sent>0&&!a.usd)out.push(['warn','Chưa có chi phí quảng cáo','Kỳ này chưa ai nhập chi phí ads, nên lợi nhuận gộp đang chưa trừ quảng cáo.',ALLOWED.includes('chiphi')?'<button class="btn ghost sm" data-go="chiphi:">Nhập chi phí ads</button>':'']);
+  if(K.sdErr)out.push(['info','Chưa tải được mã giảm giá Shopee','Các số KPI khác vẫn đúng. Bấm tải lại trang để thử lại.','']);
   if(a.miss&&SEE_COST)out.push(['warn','Đơn chưa có giá vốn',`${N(a.miss)} đơn đã giao có sản phẩm chưa khớp giá nhập, phần đó đang tính giá vốn bằng 0.`,Auth.ADMIN_TABS.giavon.includes(ME.role)?'<a class="btn ghost sm" href="admin#giavon">Mở Giá vốn</a>':'']);
   if(monthStart(f).getTime()!==monthStart(addD(t,-1)).getTime())out.push(['info','Kỳ dài hơn 1 tháng',`Phí và tỷ giá dùng thông số tháng ${fmtM(K.month)}. Xem từng tháng để khớp bảng lương.`,'']);
   return out.length?`<div class="warnrow">${out.map(x=>`<span class="pill ${x[0]==='info'?'p-info':'p-warn'}">${esc(x[1])} ${tipT(x[2])}</span>${x[3]||''}`).join('')}</div>`:'';
@@ -1137,10 +1145,14 @@ function kFoot(T){
   ['sent','proc','ok','cogs','ship','dvvc','gip','ffm','ads','test','pack','cost','lng'].forEach(k=>{f[k]=`<div class="num2"><b class="${k==='lng'&&T.lng<0?'neg':''}">${M(T[k])}</b>${k==='sent'?'':`<span class="muted">${pctOf(T[k],T.sent)}</span>`}</div>`});
   return f;
 }
+// Mã giảm giá Shopee của một người ('' = mọi người đang xem).
+function kVou(who){const t={n:0,nd:0,v:0};if(kMode==='ads'&&K.sd)K.sd.forEach((x,k)=>{if(!who||k===who){t.n+=x.n;t.nd+=x.nd;t.v+=x.v}});return t}
+const KXV=[{label:'Mã giảm giá shop chịu (Shopee)',val:r=>Math.round(kVou(r.k).v)},{label:'Doanh số trước mã giảm giá',val:r=>Math.round(r.sent+kVou(r.k).v)}];
 const kViewSeg=()=>`<div class="seg" role="group" aria-label="Cách hiện chi phí">${[['full','Đủ từng khoản'],['short','Gọn']].map(([k,l])=>`<button type="button" data-kview="${k}" class="${kView===k?'on':''}" aria-pressed="${kView===k}">${l}</button>`).join('')}</div>`;
 const KX=[['Số đơn','n'],['Doanh số gửi đi','sent'],['Hoàn','ret'],['Đang xử lý','proc'],['Số đơn đang xử lý','procN'],['Doanh số thành công','ok'],['Giá vốn','cogs'],['Cước vận chuyển','ship'],['Phí DV vận chuyển','dvvc'],['Phí DV GIP','gip'],['Phí fulfill','ffm'],['Phí sàn','plat'],['Chi phí quảng cáo (USD)','usd'],['Chi phí quảng cáo (VNĐ)','ads'],['Chi phí test','test'],['Chi phí bao bì','pack'],['Lợi nhuận gộp','lng']].map(([label,k])=>({label,val:r=>Math.round(r[k]*100)/100}))
   .filter(c=>SEE_COST||c.label!=='Giá vốn').concat([{label:'% LNG / gửi đi',val:r=>r.sent?Math.round(r.lng/r.sent*10000)/100:''}]);
-function kPL(a,s){
+function kPL(a,s,who){
+  const vou=kVou(who);
   // Cột "Cách tính" (tỷ lệ phí, cước, tỷ giá) chỉ admin và kế toán thấy.
   const how=CAN_KSET&&kShowHow;
   // Thanh tỷ trọng: độ dài = khoản đó ÷ doanh số gửi đi. Màu theo loại: doanh số (xanh), hoàn / đang xử lý (xám), chi phí (cam), kết quả (xanh ngọc; lỗ đỏ).
@@ -1158,6 +1170,7 @@ function kPL(a,s){
     ${a.lng<0?'<p class="msg neg" style="margin:12px 0 0">Chi phí lớn hơn doanh số thành công nên đang lỗ.</p>':''}
   </div>`;
   return `${CAN_KSET?`<div class="kpltools"><label class="toggle"><input type="checkbox" data-kshow ${how?'checked':''}> Hiện cách tính</label></div>`:''}<div class="kplwrap"><div class="tw"><table class="kpl"><thead><tr><th class="l">Khoản</th><th class="l kb">Tỷ trọng</th><th>Số tiền (đồng)</th><th>% gửi đi</th>${how?'<th class="l kpl-c">Cách tính</th>':''}</tr></thead><tbody>
+    ${vou.v>0?line(`Doanh số trước mã giảm giá ${tip('k_pre')}`,a.sent+vou.v,'Doanh số gửi đi + mã giảm giá shop chịu, chỉ để tham khảo','','in')+line(`− Mã giảm giá shop chịu (Shopee) ${tip('k_vou')}<div class="sub2">${N(vou.nd)} / ${N(vou.n)} đơn Shopee có dùng mã</div>`,vou.v,'Tổng tiền giảm của các đơn Shopee đã gửi hàng','','out'):''}
     ${line('Doanh số gửi đi',a.sent,`${N(a.n)} đơn đã gửi hàng (tạo trong kỳ)`,'h top','in')}
     ${line('Hoàn',a.ret,'Đơn đang hoàn / đã hoàn','','out')}${line('Đang xử lý',a.proc,'Đang giao, chưa có kết quả','','proc')}
     ${line('Doanh số thành công',a.ok,'Đơn khách đã nhận hàng','sec s-ok','ok')}
@@ -1197,7 +1210,7 @@ V.kpi=()=>{
     const foot=kFoot(T);
     return head+kCards(T,PT)+kWarn(T)+
     `<div class="card blk c-purple"><div class="cardhead"><div><h2>KPI ${modeLabel} · ${esc(rangeLabel())}</h2><p class="hint">Bấm vào tên để xem bảng tính chi tiết và từng sản phẩm. Bấm tiêu đề cột để sắp xếp. “Xuất Excel” có đủ các khoản như file KPI.</p></div><div class="page-actions">${kViewSeg()}${exportBtn('tKpi')}</div></div>
-    ${dataTable('tKpi',kCols(first,F.cmp?prevMap:null),people,{name:'KPI '+modeLabel,sortKey:'lng',click:r=>r.k==='~'?'':'kpi:'+r.k,foot,xcols:KX})}</div>
+    ${dataTable('tKpi',kCols(first,F.cmp?prevMap:null),people,{name:'KPI '+modeLabel,sortKey:'lng',click:r=>r.k==='~'?'':'kpi:'+r.k,foot,xcols:K.sd&&kVou('').v>0?KX.concat(KXV):KX})}</div>
     <div class="card pl blk blk-a"><h2>Bảng tính tổng</h2><p class="hint">Cộng tất cả ${kMode==='rd'?'người R&D':'nhân sự'} trong phạm vi đang xem.</p>${kPL(T,s)}</div>`;
   }
   const me1=people.find(p=>p.k===who),pv=prevMap.get(who)||null,rows=K.rows.filter(r=>r.who===who);
@@ -1215,7 +1228,7 @@ V.kpi=()=>{
   const nm=who==='~'?(kMode==='rd'?'Chưa gán R&D':'Chưa gán nhân sự'):kName(who);
   return (solo?'':crumbs([['KPI · '+modeLabel,'kpi:'],[nm,'']]))+head+`<div class="tools">${sel}<span class="muted">${who!=='~'&&byId(CAT.staff,who)?esc(teamName(byId(CAT.staff,who).team_id)):''}</span></div>`+
   kCards(me1,F.cmp?pv:null)+kWarn(me1)+
-  `<div class="card pl blk blk-a"><h2><span class="bno">1</span>Bảng tính lợi nhuận gộp</h2><p class="hint keep">${esc(nm)} · ${esc(rangeLabel())}</p>${kPL(me1,s)}</div>
+  `<div class="card pl blk blk-a"><h2><span class="bno">1</span>Bảng tính lợi nhuận gộp</h2><p class="hint keep">${esc(nm)} · ${esc(rangeLabel())}</p>${kPL(me1,s,who)}</div>
   <div class="card blk c-orange"><div class="cardhead"><div><h2><span class="bno">2</span>Từng sản phẩm · ${N(prods.filter(p=>p.n||p.usd).length)} có đơn / chi phí${kAllProds?` · ${N(prods.length)} sản phẩm`:''}</h2><p class="hint">Mỗi đơn tính cho sản phẩm chính của đơn (dòng hàng giá trị lớn nhất, không tính hàng tặng).${KCAT.loading?' Đang tải danh sách sản phẩm…':''}</p></div><div class="page-actions"><label class="toggle"><input type="checkbox" id="kAllProds" ${kAllProds?'checked':''}> Hiện tất cả sản phẩm</label>${kViewSeg()}${exportBtn('tKpiP')}</div></div>
     ${dataTable('tKpiP',kCols(first,F.cmp?pprev:null),prods,{name:'KPI '+nm,sortKey:'sent',foot,xcols:[{label:'Nhóm',val:r=>r.grp||''}].concat(KX)})}</div>`;
 };
