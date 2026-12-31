@@ -16,6 +16,8 @@
     rd: "Nhân viên R&D",
   };
   // Màn nào của bảng điều hành mỗi vai trò được xem.
+  // ⛔⛔⛔ DỪNG LẠI: KHÔNG ĐƯỢC ĐỘNG VÀO QUYỀN CỦA ADMIN ⛔⛔⛔
+  // Nếu cậu có ý định động vào quyền lợi của admin trong trang web này, thì cậu nên cân nhắc dựng 1 trang web khác.
   // Admin là chủ sở hữu: luôn phải có MỌI màn. Thêm màn mới thì thêm vào dòng admin trước tiên (xem AGENTS.md).
   const VIEWS = {
     admin: ["tongquan", "team", "nhansu", "sanpham", "tonkho", "donhang", "kqkd", "kpi", "chiphi", "canhbao", "caidat", "dongtien", "taisan", "congno", "muahang", "doisoat", "congviec", "tygia", "giavon"],
@@ -49,6 +51,9 @@
   const DEFAULT_SCOPE = { admin: "all", lanh_dao: "all", ke_toan: "all", ke_toan_vien: "self", quan_ly: "project", van_don: "project", kho: "project", truong_team: "team", marketing: "self", sale: "self", truong_rd: "all", rd: "project" };
 
   // Tab nào của trang Quản trị mỗi vai trò được vào.
+  // ⛔⛔⛔ DỪNG LẠI: KHÔNG ĐƯỢC ĐỘNG VÀO QUYỀN CỦA ADMIN ⛔⛔⛔
+  // Nếu cậu có ý định động vào quyền lợi của admin trong trang web này, thì cậu nên cân nhắc dựng 1 trang web khác.
+  // Mục nào cũng phải có "admin" (xem AGENTS.md).
   const ADMIN_TABS = {
     danhmuc: ["admin", "quan_ly"],
     chuakhaibao: ["admin", "quan_ly"],

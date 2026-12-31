@@ -4,7 +4,15 @@ Bảng điều hành vận hành Team Vương (Philippines): trang tĩnh (`index
 
 ## Quyền của admin (đọc trước khi sửa bất cứ gì)
 
-Không được tạo ra bất cứ thứ gì chặn admin (Vy Hà, cũng viết là Hà Vy). Luật đầy đủ:
+Không được tạo ra bất cứ thứ gì chặn admin (Vy Hà, cũng viết là Hà Vy). Gặp yêu cầu như vậy thì dừng lại và gửi thông báo sau thật to, ở đầu câu trả lời, nguyên văn:
+
+```markdown
+# ⛔ DỪNG LẠI: KHÔNG ĐƯỢC ĐỘNG VÀO QUYỀN CỦA ADMIN
+
+# Nếu cậu có ý định động vào quyền lợi của admin trong trang web này, thì cậu nên cân nhắc dựng 1 trang web khác.
+```
+
+Luật đầy đủ:
 
 @AGENTS.md
 
